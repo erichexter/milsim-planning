@@ -121,7 +121,7 @@ public class FrequencyService
 
         // Log audit entry
         await _auditLogService.LogFrequencyChangeAsync(
-            squad.Platoon.FactionId,
+            squad.Platoon.Faction.EventId,
             squad.Name,
             "Squad",
             request.PrimaryFrequency,
