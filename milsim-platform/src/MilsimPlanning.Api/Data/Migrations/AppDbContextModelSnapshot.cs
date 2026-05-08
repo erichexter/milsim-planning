@@ -816,7 +816,7 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.HasOne("MilsimPlanning.Api.Data.Entities.AppUser", "User")
                         .WithMany()
                         .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.SetNull)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.Navigation("Event");
