@@ -259,7 +259,7 @@ namespace MilsimPlanning.Api.Data.Migrations
 
                     b.HasIndex("SquadId");
 
-                    b.ToTable("ChannelAssignments", (string)null);
+                    b.ToTable("ChannelAssignments");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.Event", b =>
@@ -292,7 +292,7 @@ namespace MilsimPlanning.Api.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Events", (string)null);
+                    b.ToTable("Events");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.EventMembership", b =>
@@ -322,7 +322,7 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.HasIndex("UserId", "EventId")
                         .IsUnique();
 
-                    b.ToTable("EventMemberships", (string)null);
+                    b.ToTable("EventMemberships");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.EventPlayer", b =>
@@ -374,7 +374,7 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.HasIndex("EventId", "Email")
                         .IsUnique();
 
-                    b.ToTable("EventPlayers", (string)null);
+                    b.ToTable("EventPlayers");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.Faction", b =>
@@ -407,7 +407,7 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.HasIndex("EventId")
                         .IsUnique();
 
-                    b.ToTable("Factions", (string)null);
+                    b.ToTable("Factions");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.FrequencyAuditLog", b =>
@@ -462,7 +462,7 @@ namespace MilsimPlanning.Api.Data.Migrations
 
                     b.HasIndex("EventId", "OccurredAt");
 
-                    b.ToTable("FrequencyAuditLogs", (string)null);
+                    b.ToTable("FrequencyAuditLogs");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.FrequencyConflict", b =>
@@ -519,7 +519,7 @@ namespace MilsimPlanning.Api.Data.Migrations
 
                     b.HasIndex("EventId", "Status");
 
-                    b.ToTable("FrequencyConflicts", (string)null);
+                    b.ToTable("FrequencyConflicts");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.InfoSection", b =>
@@ -545,7 +545,7 @@ namespace MilsimPlanning.Api.Data.Migrations
 
                     b.HasIndex("EventId", "Order");
 
-                    b.ToTable("InfoSections", (string)null);
+                    b.ToTable("InfoSections");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.InfoSectionAttachment", b =>
@@ -576,7 +576,7 @@ namespace MilsimPlanning.Api.Data.Migrations
 
                     b.HasIndex("InfoSectionId");
 
-                    b.ToTable("InfoSectionAttachments", (string)null);
+                    b.ToTable("InfoSectionAttachments");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.MagicLinkToken", b =>
@@ -603,7 +603,7 @@ namespace MilsimPlanning.Api.Data.Migrations
 
                     b.HasIndex("UserId", "TokenHash");
 
-                    b.ToTable("MagicLinkTokens", (string)null);
+                    b.ToTable("MagicLinkTokens");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.MapResource", b =>
@@ -637,7 +637,7 @@ namespace MilsimPlanning.Api.Data.Migrations
 
                     b.HasIndex("EventId", "Order");
 
-                    b.ToTable("MapResources", (string)null);
+                    b.ToTable("MapResources");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.NotificationBlast", b =>
@@ -667,7 +667,7 @@ namespace MilsimPlanning.Api.Data.Migrations
 
                     b.HasIndex("EventId");
 
-                    b.ToTable("NotificationBlasts", (string)null);
+                    b.ToTable("NotificationBlasts");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.Platoon", b =>
@@ -699,7 +699,7 @@ namespace MilsimPlanning.Api.Data.Migrations
 
                     b.HasIndex("FactionId", "Order");
 
-                    b.ToTable("Platoons", (string)null);
+                    b.ToTable("Platoons");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.RadioChannel", b =>
@@ -731,7 +731,7 @@ namespace MilsimPlanning.Api.Data.Migrations
 
                     b.HasIndex("EventId", "Order");
 
-                    b.ToTable("RadioChannels", (string)null);
+                    b.ToTable("RadioChannels");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.RadioChannelAssignment", b =>
@@ -777,7 +777,7 @@ namespace MilsimPlanning.Api.Data.Migrations
 
                     b.HasIndex("SquadId");
 
-                    b.ToTable("RadioChannelAssignments", (string)null);
+                    b.ToTable("RadioChannelAssignments");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.RosterChangeRequest", b =>
@@ -814,7 +814,7 @@ namespace MilsimPlanning.Api.Data.Migrations
 
                     b.HasIndex("EventPlayerId", "Status");
 
-                    b.ToTable("RosterChangeRequests", (string)null);
+                    b.ToTable("RosterChangeRequests");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.Squad", b =>
@@ -843,7 +843,7 @@ namespace MilsimPlanning.Api.Data.Migrations
 
                     b.HasIndex("PlatoonId", "Order");
 
-                    b.ToTable("Squads", (string)null);
+                    b.ToTable("Squads");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.UserProfile", b =>
@@ -869,7 +869,7 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.HasIndex("UserId")
                         .IsUnique();
 
-                    b.ToTable("UserProfiles", (string)null);
+                    b.ToTable("UserProfiles");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>

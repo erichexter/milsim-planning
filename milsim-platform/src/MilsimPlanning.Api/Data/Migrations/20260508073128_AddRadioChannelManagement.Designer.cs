@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MilsimPlanning.Api.Data.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20260508071939_AddRadioChannelManagement")]
+    [Migration("20260508073128_AddRadioChannelManagement")]
     partial class AddRadioChannelManagement
     {
         /// <inheritdoc />
