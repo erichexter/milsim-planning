@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MilsimPlanning.Api.Data.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20260508060728_FixAuditLogUserForeignKey")]
-    partial class FixAuditLogUserForeignKey
+    [Migration("20260508061539_CreateFrequencyAuditLog")]
+    partial class CreateFrequencyAuditLog
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
