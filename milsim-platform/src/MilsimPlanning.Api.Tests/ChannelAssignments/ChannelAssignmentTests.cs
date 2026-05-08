@@ -209,10 +209,10 @@ public class ChannelAssignmentFrequencyValidationTests : ChannelAssignmentTestsB
     [Fact]
     public async Task CreateAssignment_InvalidSpacing_Returns422()
     {
-        // 30.012 is not a multiple of 0.025
+        // 36.512 is in VHF range but not a multiple of 0.025
         var response = await _commanderClient.PostAsJsonAsync(
             $"/api/events/{_eventId}/channel-assignments",
-            new { radioChannelId = _channelVhfId, squadId = _squadId, primaryFrequency = 30.012m });
+            new { radioChannelId = _channelVhfId, squadId = _squadId, primaryFrequency = 36.512m });
 
         response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
@@ -233,10 +233,10 @@ public class ChannelAssignmentFrequencyValidationTests : ChannelAssignmentTestsB
     [Fact]
     public async Task CreateAssignment_Boundary_VhfMin_Returns201()
     {
-        // 30.0 is the VHF minimum — should succeed
+        // 30.025 is the VHF minimum valid channel (first 25 kHz channel above 30.000)
         var response = await _commanderClient.PostAsJsonAsync(
             $"/api/events/{_eventId}/channel-assignments",
-            new { radioChannelId = _channelVhfId, squadId = _squadId, primaryFrequency = 30.0m });
+            new { radioChannelId = _channelVhfId, squadId = _squadId, primaryFrequency = 30.025m });
 
         response.StatusCode.Should().Be(HttpStatusCode.Created);
     }

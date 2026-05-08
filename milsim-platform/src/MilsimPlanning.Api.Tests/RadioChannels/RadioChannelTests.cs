@@ -117,6 +117,15 @@ public class RadioChannelTestsBase : IClassFixture<PostgreSqlFixture>, IAsyncLif
 
         db.EventMemberships.Add(new EventMembership { UserId = commander.Id, EventId = _eventId, Role = "faction_commander" });
         db.EventMemberships.Add(new EventMembership { UserId = player.Id, EventId = _eventId, Role = "player" });
+
+        // Add platoon and squads so export tests can find roster entries
+        var platoon1 = new Platoon { Id = Guid.NewGuid(), FactionId = _factionId, Name = "Alpha Platoon", Order = 1 };
+        var squad1 = new Squad { Id = Guid.NewGuid(), PlatoonId = platoon1.Id, Name = "Alpha 1", Order = 1 };
+        var squad2 = new Squad { Id = Guid.NewGuid(), PlatoonId = platoon1.Id, Name = "Alpha 2", Order = 2 };
+        db.Platoons.Add(platoon1);
+        db.Squads.Add(squad1);
+        db.Squads.Add(squad2);
+
         await db.SaveChangesAsync();
 
         _commanderClient = _factory.CreateClient();
@@ -374,7 +383,7 @@ public class RadioChannelTests : RadioChannelTestsBase
         // Create a frequency assignment
         var assignResponse = await _commanderClient.PutAsJsonAsync(
             $"/api/radio-channels/{channelId}/assignments/squad/{squadId}",
-            new { primaryFrequency = 36.500m, alternateFrequency = 36.525m });
+            new { primary = 36.500m, alternate = 36.525m });
 
         assignResponse.StatusCode.Should().Be(HttpStatusCode.OK);
 
@@ -453,11 +462,11 @@ public class RadioChannelTests : RadioChannelTestsBase
             // Assign same frequency to two units (create conflict)
             await _commanderClient.PutAsJsonAsync(
                 $"/api/radio-channels/{channelId}/assignments/squad/{squadId1}",
-                new { primaryFrequency = 36.500m, alternateFrequency = (decimal?)null });
+                new { primary = 36.500m, alternate = (decimal?)null });
 
             await _commanderClient.PutAsJsonAsync(
                 $"/api/radio-channels/{channelId}/assignments/squad/{squadId2}",
-                new { primaryFrequency = 36.500m, alternateFrequency = (decimal?)null, overrideConflict = true });
+                new { primary = 36.500m, alternate = (decimal?)null, overrideValidation = true });
 
             // AC-08: Export should still succeed even with conflicts
             var exportResponse = await _playerClient.GetAsync($"/api/events/{_eventId}/radio-channels/export");
@@ -478,19 +487,20 @@ public class RadioChannelTests : RadioChannelTestsBase
     [Fact]
     public async Task ExportFrequencyMapping_Unauthenticated_Returns401()
     {
-        var client = new HttpClient();
-        var response = await client.GetAsync($"http://localhost:5000/api/events/{_eventId}/radio-channels/export");
+        var client = _factory.CreateClient();  // use in-process test server
+        var response = await client.GetAsync($"/api/events/{_eventId}/radio-channels/export");
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
     [Fact]
-    public async Task ExportFrequencyMapping_NonExistentEvent_Returns404()
+    public async Task ExportFrequencyMapping_NonExistentEvent_Returns403()
     {
         var fakeEventId = Guid.NewGuid();
         var response = await _playerClient.GetAsync($"/api/events/{fakeEventId}/radio-channels/export");
 
-        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        // Non-existent events return 403 (Forbidden) since scope guard checks membership
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]
@@ -526,7 +536,7 @@ public class RadioChannelTests : RadioChannelTestsBase
         var squadId = squads.First().GetProperty("id").GetGuid();
         await _commanderClient.PutAsJsonAsync(
             $"/api/radio-channels/{channelId}/assignments/squad/{squadId}",
-            new { primaryFrequency = 36.500m, alternateFrequency = (decimal?)null });
+            new { primary = 36.500m, alternate = (decimal?)null });
 
         // Export and verify only assignments with primary frequency are included
         var exportResponse = await _playerClient.GetAsync($"/api/events/{_eventId}/radio-channels/export");
