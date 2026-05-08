@@ -25,7 +25,7 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_URLS: http://+:5000
-      ConnectionStrings__DefaultConnection: "Host=db;Port=5432;Database=milsim_dev;Username=postgres;Password=postgres"
+      ConnectionStrings__DefaultConnection: "Host=db;Port=5432;Database=milsim_dev;Username=postgres;Password=postgres;Include Error Detail=true"
       Jwt__Issuer: milsim-platform
       Jwt__Audience: milsim-platform
       Jwt__Secret: dev-placeholder-secret-32-chars!!

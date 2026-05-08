@@ -107,6 +107,7 @@ public class FrequencyService
         var squad = await _db.Squads
             .Include(s => s.Platoon)
                 .ThenInclude(p => p.Faction)
+                    .ThenInclude(f => f.Event)
             .FirstOrDefaultAsync(s => s.Id == squadId)
             ?? throw new KeyNotFoundException($"Squad {squadId} not found");
 
@@ -121,7 +122,7 @@ public class FrequencyService
 
         // Log audit entry
         await _auditLogService.LogFrequencyChangeAsync(
-            squad.Platoon.Faction.EventId,
+            squad.Platoon.Faction.Event.Id,
             squad.Name,
             "Squad",
             request.PrimaryFrequency,
@@ -139,6 +140,7 @@ public class FrequencyService
     {
         var platoon = await _db.Platoons
             .Include(p => p.Faction)
+                .ThenInclude(f => f.Event)
             .FirstOrDefaultAsync(p => p.Id == platoonId)
             ?? throw new KeyNotFoundException($"Platoon {platoonId} not found");
 
@@ -153,7 +155,7 @@ public class FrequencyService
 
         // Log audit entry
         await _auditLogService.LogFrequencyChangeAsync(
-            platoon.Faction.EventId,
+            platoon.Faction.Event.Id,
             platoon.Name,
             "Platoon",
             request.PrimaryFrequency,
@@ -170,6 +172,7 @@ public class FrequencyService
     public async Task<FrequencyLevelDto> SetFactionFrequenciesAsync(Guid factionId, SetFrequenciesRequest request)
     {
         var faction = await _db.Factions
+            .Include(f => f.Event)
             .FirstOrDefaultAsync(f => f.Id == factionId)
             ?? throw new KeyNotFoundException($"Faction {factionId} not found");
 
@@ -184,7 +187,7 @@ public class FrequencyService
 
         // Log audit entry
         await _auditLogService.LogFrequencyChangeAsync(
-            faction.EventId,
+            faction.Event.Id,
             faction.Name,
             "Faction",
             request.PrimaryFrequency,
