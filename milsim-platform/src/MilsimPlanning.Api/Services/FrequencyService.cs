@@ -196,27 +196,22 @@ public class FrequencyService
 
     /// <summary>
     /// Infers the NATO channel scope (VHF or UHF) from a frequency value in MHz.
-    /// VHF: 30.0–87.975 MHz
-    /// UHF: 225.0–400.0 MHz
-    /// Throws if frequency is outside both ranges.
+    /// VHF Low: 30.025–87.975 MHz; VHF High: 136.000–173.975 MHz
+    /// UHF: 225.025–399.975 MHz
+    /// Throws if frequency is outside all bands.
     /// </summary>
     private ChannelScope InferChannelScope(decimal frequency)
     {
-        const decimal VhfMin = 30.000m;
-        const decimal VhfMax = 87.975m;
-        const decimal UhfMin = 225.000m;
-        const decimal UhfMax = 400.000m;
-
-        if (frequency >= VhfMin && frequency <= VhfMax)
+        if ((frequency >= 30.025m && frequency <= 87.975m) ||
+            (frequency >= 136.000m && frequency <= 173.975m))
             return ChannelScope.VHF;
 
-        if (frequency >= UhfMin && frequency <= UhfMax)
+        if (frequency >= 225.025m && frequency <= 399.975m)
             return ChannelScope.UHF;
 
-        // Frequency is in the gap or outside both bands
         throw new ArgumentException(
             $"Frequency {frequency} MHz is not within any NATO band. " +
-            "VHF must be 30.0–87.975 MHz; UHF must be 225–400 MHz.");
+            "VHF: 30.025–87.975 or 136.000–173.975 MHz; UHF: 225.025–399.975 MHz.");
     }
 
     private void AssertCommanderAccess(Data.Entities.Faction faction)

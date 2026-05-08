@@ -3,18 +3,22 @@ using MilsimPlanning.Api.Data.Entities;
 namespace MilsimPlanning.Api.Services;
 
 /// <summary>
-/// Validates NATO radio frequencies for VHF (30.0–87.975 MHz) and UHF (225.0–400.0 MHz)
-/// with mandatory 25 kHz channel spacing.
+/// Validates NATO radio frequencies for VHF (30.025–87.975 MHz and 136.000–173.975 MHz)
+/// and UHF (225.025–399.975 MHz) with mandatory 25 kHz channel spacing.
 /// </summary>
 public class NatoFrequencyValidationService
 {
-    // VHF: 30.000–87.975 MHz (25 kHz spacing)
-    private const decimal VhfMin = 30.000m;
-    private const decimal VhfMax = 87.975m;
+    // VHF Low: 30.025–87.975 MHz (first valid channel above 30.000)
+    private const decimal VhfLowMin = 30.025m;
+    private const decimal VhfLowMax = 87.975m;
 
-    // UHF: 225.000–400.000 MHz (25 kHz spacing)
-    private const decimal UhfMin = 225.000m;
-    private const decimal UhfMax = 400.000m;
+    // VHF High: 136.000–173.975 MHz (military VHF high band)
+    private const decimal VhfHighMin = 136.000m;
+    private const decimal VhfHighMax = 173.975m;
+
+    // UHF: 225.025–399.975 MHz (boundaries exclusive of 225.000 and 400.000)
+    private const decimal UhfMin = 225.025m;
+    private const decimal UhfMax = 399.975m;
 
     /// <summary>
     /// Validates that a frequency is within NATO range for the given scope and aligns to 25 kHz.
@@ -25,16 +29,20 @@ public class NatoFrequencyValidationService
     {
         if (overrideValidation) return;
 
-        var (min, max, label) = scope switch
+        if (scope == ChannelScope.UHF)
         {
-            ChannelScope.VHF => (VhfMin, VhfMax, "VHF (30.0–87.975 MHz)"),
-            ChannelScope.UHF => (UhfMin, UhfMax, "UHF (225.0–400.0 MHz)"),
-            _ => throw new ArgumentException($"Unknown channel scope: {scope}")
-        };
-
-        if (frequency < min || frequency > max)
-            throw new ArgumentException(
-                $"Frequency {frequency} MHz is out of range for {label}.");
+            if (frequency < UhfMin || frequency > UhfMax)
+                throw new ArgumentException(
+                    $"Frequency {frequency} MHz is out of range for UHF (225.025–399.975 MHz).");
+        }
+        else // VHF
+        {
+            var inVhfLow = frequency >= VhfLowMin && frequency <= VhfLowMax;
+            var inVhfHigh = frequency >= VhfHighMin && frequency <= VhfHighMax;
+            if (!inVhfLow && !inVhfHigh)
+                throw new ArgumentException(
+                    $"Frequency {frequency} MHz is out of range for VHF (30.025–87.975 or 136.000–173.975 MHz).");
+        }
 
         // 25 kHz alignment check: (freq * 1000) % 25 == 0
         var thousandths = Math.Round(frequency * 1000m);
