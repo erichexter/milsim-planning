@@ -21,7 +21,7 @@ T(own, 20, 18, "Where to change what", { size: 16, weight: 700, color: W.fg });
   T(own, 20, ry, t, { size: 14, color: W.fg }); chip(own, 420, ry - 2, w2, k); if (i < 5) hr(own, 20, ry + 30, 640); });
 const ov = card(c, 720, 116, 696, 320, { name: "overview" });
 T(ov, 20, 18, "Game", { size: 16, weight: 700, color: W.fg });
-[["Side", "Task Force Raven (the only side in this game)"], ["Players", "164 on the roster · checked in from game day"], ["Units", "5 platoons · 14 squads"], ["Event briefing", "6 sections, 2 files"], ["Map", "AO 2.4 km² · drone survey, zoom 13–18"]].forEach(([l, v], i) => { const ry = 56 + i * 44; T(ov, 20, ry, l, { size: 14, color: W.muted }); T(ov, 170, ry, v, { size: 14, color: W.fg }); });
+[["Side", "Task Force Raven · BLUFOR (the only side in this game)"], ["Players", "164 on the roster · checked in from game day"], ["Units", "5 platoons · 14 squads"], ["Event briefing", "6 sections, 2 files"], ["Map", "AO 2.4 km² · drone survey, zoom 13–18"]].forEach(([l, v], i) => { const ry = 56 + i * 44; T(ov, 20, ry, l, { size: 14, color: W.muted }); T(ov, 170, ry, v, { size: 14, color: W.fg }); });
 note(c, 24, 456, 1392, "A leader who moves a player here keeps that move. Planning shows it as a conflict in Send update and changes nothing until BARON or a co-leader chooses.", "info");
 newWork(c, 24, 530, "PROPOSED TRACKING CHANGE: switcher, banner, ownership card");
 return b.name;

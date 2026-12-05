@@ -4,7 +4,7 @@ const b = board("P02 · Join Raven (signed in) — mobile 390", 1540, 0, 390, 12
 let y = mHeader(b, { user: ["DR"] });
 const c = G(b, "content", 0, y, 390, b.height - y - 82, W.bg);
 const hero = G(c, "hero", 0, 0, 390, 180, null); aerial(hero, 0, 0, 390, 180, 33); R(hero, 0, 0, 390, 180, "#0B0D12", { op: 0.72 });
-R(hero, 16, 40, 5, 60, FX.blu, { r: 2.5 }); T(hero, 30, 36, "Join " + SIDE.name, { size: 24, weight: 800, color: "#FFFFFF", w: 340 }); T(hero, 30, 70, EV.name + " · Dec 12–13", { size: 14, color: "#E6E9EF" }); chip(hero, 16, 112, "Raven link open until Dec 10", "live", { dot: true });
+R(hero, 16, 40, 5, 60, FX.blu, { r: 2.5 }); T(hero, 30, 36, "Join " + SIDE.name, { size: 24, weight: 800, color: "#FFFFFF", w: 340 }); T(hero, 30, 70, "BLUFOR · " + EV.name + " · Dec 12–13", { size: 14, color: "#E6E9EF" }); chip(hero, 16, 112, "Raven link open until Dec 10", "live", { dot: true });
 const acc = card(c, 16, 196, 358, 60, { name: "account" }); ini(acc, 14, 14, "DR", 32); T(acc, 56, 10, "Signed in as Dana Ruiz", { size: 14, weight: 600, color: W.fg }); T(acc, 56, 31, "dana.ruiz@example.com", { size: 12.5, color: W.muted }); rlink(acc, 344, 20, "Not you?", { size: 13 });
 const tk = card(c, 16, 276, 358, 170, { name: "ticket (outside)" });
 IC(tk, "ext", 14, 16, 20, W.muted); T(tk, 44, 14, "Tickets: from the event", { size: 15, weight: 700, color: W.fg, w: 300 });

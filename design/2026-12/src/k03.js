@@ -13,7 +13,7 @@ const L = G(c, "about", 160, 340, 620, 820, null);
 T(L, 0, 0, "About the event", { size: 20, weight: 700, color: W.fg });
 T(L, 0, 36, "Our once-a-year winter op: five hours, two sides, 120 players. Pay at the gate ($30). Walk-ups welcome while places last.", { size: 15, color: W.fg, w: 600, lh: 1.6 });
 T(L, 0, 140, "Places (sides set by the field)", { size: 20, weight: 700, color: W.fg });
-[["Blue", "Side 1", 12, FX.blu, "48 of 60 taken"], ["Red", "Side 2", 12, FX.red, "48 of 60 taken"]].forEach(([n, s, left, col, t], i) => { const k = card(L, i * 308, 176, 292, 120, { name: "side: " + n });
+[["BLUFOR", "Side 1", 12, FX.blu, "48 of 60 taken"], ["OPFOR", "Side 2", 12, FX.red, "48 of 60 taken"]].forEach(([n, s, left, col, t], i) => { const k = card(L, i * 308, 176, 292, 120, { name: "side: " + n });
   R(k, 0, 0, 292, 5, col); T(k, 18, 22, n, { size: 17, weight: 700, color: W.fg }); T(k, 18, 48, t, { size: 13, color: W.muted }); bar(k, 18, 78, 256, 1 - left / 60, { color: col }); T(k, 18, 92, left + " places left", { size: 13, weight: 600, color: W.fg }); });
 T(L, 0, 328, "What you need", { size: 20, weight: 700, color: W.fg });
 ["Full-seal eye protection (ANSI Z87.1+)", "AEG max 400 FPS (0.20 g); DMR 450 FPS with 30 m minimum distance", "Optional: BLUFOR Tracking on your phone for the live map", "The field's waiver: read it at cedarhill.example/waiver; you sign it at the gate"].forEach((l, i) => { IC(L, "check", 0, 368 + i * 34, 18, W.ok, 2.4); T(L, 30, 366 + i * 34, l, { size: 14.5, color: W.fg, w: 570 }); });

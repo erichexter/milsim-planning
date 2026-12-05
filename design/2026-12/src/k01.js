@@ -12,7 +12,7 @@ radio(k, 24, 26, true); T(k, 56, 22, "Copy last year's event", { size: 17, weigh
 wSelect(k, 56, 60, 560, "Cedar Hill Winter Op · Sat Jan 17, 2026 · 104 players");
 wInput(k, 56, 112, "New date", { w: 270, value: "Sat, Jan 16, 2027", suffix: "calendar", req: true }); wInput(k, 342, 112, "Hours", { w: 274, value: "10:00 – 15:00 Central" });
 T(k, 56, 206, "Kept", { size: 14, weight: 700, color: W.fg });
-[["Field map and rules", "from the field page: AO, points, FPS limits, waiver link"], ["Two sides", "Blue and Red, 60 places each, you assign or auto-balance"], ["One-page briefing", "last year's text; dates updated for you"], ["Sign-up questions", "name, callsign, play-with, emergency contact"]].forEach(([t, s], i) => { const ry = 234 + i * 34;
+[["Field map and rules", "from the field page: AO, points, FPS limits, waiver link"], ["Two sides", "BLUFOR and OPFOR, 60 places each, you assign or auto-balance"], ["One-page briefing", "last year's text; dates updated for you"], ["Sign-up questions", "name, callsign, play-with, emergency contact"]].forEach(([t, s], i) => { const ry = 234 + i * 34;
   IC(k, "check", 56, ry + 1, 18, W.ok, 2.4); T(k, 84, ry, t, { size: 14, weight: 600, color: W.fg }); T(k, 260, ry, s, { size: 13.5, color: W.muted, w: 580 }); });
 wCheck(k, 56, 386, true, "Email last year's 104 players when you publish sign-up", { w: 600 });
 T(k, 56, 420, "Nothing is emailed until you publish. Players are never copied: each one signs up again.", { size: 13, color: W.muted });

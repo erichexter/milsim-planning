@@ -25,7 +25,7 @@ const mp = G(M, "map preview", 20, 52, 384, 190, null, { r: 8 }); aerial(mp, 0, 
 T(M, 20, 256, "2.4 km² · Kestrel drone survey · tile test passed", { size: 13, color: W.muted, w: 384 }); rlink(M, 404, 282, "Edit in map editor");
 const Fc = card(c, X + 616, 524, 424, 228, { name: "factions" });
 T(Fc, 20, 18, "Factions", { size: 16, weight: 700, color: W.fg });
-[["Task Force Raven", "cap 200", FX.blu], ["Red Cell", "cap 200", FX.red]].forEach(([n, cap, col], i) => { const ry = 56 + i * 50; R(Fc, 20, ry, 5, 32, col, { r: 2.5 }); T(Fc, 36, ry + 6, n, { size: 14.5, weight: 600, color: W.fg }); T(Fc, 404 - 80, ry + 6, cap, { size: 13.5, color: W.muted, w: 80, align: "right", font: MONO }); });
+[["Task Force Raven · BLUFOR", "cap 200", FX.blu], ["OPFOR", "cap 200", FX.red]].forEach(([n, cap, col], i) => { const ry = 56 + i * 50; R(Fc, 20, ry, 5, 32, col, { r: 2.5 }); T(Fc, 36, ry + 6, n, { size: 14.5, weight: 600, color: W.fg }); T(Fc, 404 - 80, ry + 6, cap, { size: 13.5, color: W.muted, w: 80, align: "right", font: MONO }); });
 link(Fc, 20, 160, "+ Add a faction", { size: 14 });
 T(Fc, 20, 190, "Each faction's leader sets their own, lower cap.", { size: 12.5, color: W.muted, w: 384 });
 note(c, X, 772, Wd, "Changing dates, the AO or the rules after faction leaders started emails them. Their plans show the change and must check the map again before sending to Tracking.", "warn");

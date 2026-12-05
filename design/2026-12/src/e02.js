@@ -3,7 +3,7 @@
 const b = board("E02 · Faction overview (Raven) — mobile 390", 1540, 0, 390, 1160);
 let y = mHeader(b);
 const hd = G(b, "event title", 0, y, 390, 92, W.bg);
-R(hd, 16, 14, 4, 26, FX.blu, { r: 2 }); T(hd, 28, 14, SIDE.name, { size: 20, weight: 800, color: W.fg }); T(hd, 16, 42, EV.name + " · Dec 12–13", { size: 13, color: W.muted });
+R(hd, 16, 14, 4, 26, FX.blu, { r: 2 }); T(hd, 28, 14, SIDE.name, { size: 20, weight: 800, color: W.fg }); T(hd, 16, 42, "BLUFOR · " + EV.name + " · Dec 12–13", { size: 13, color: W.muted });
 chip(hd, 16, 64, "Recruiting", "open", { dot: true });
 y = mTabs(b, y + 92, ["Overview", "Recruiting", "Roster", "Units", "Briefing", "Map"], "Overview");
 const c = G(b, "content", 0, y, 390, b.height - y - 82, W.bg);
@@ -16,6 +16,6 @@ const it = [["Event facts", "done"], ["Recruiting", "done"], ["Roster: 26 not as
 it.forEach(([t, s], i) => { const ry = 72 + i * 46; const col = s === "done" ? W.ok : s === "warn" ? W.warn : W.err;
   IC(rc, s === "done" ? "check" : "warn", 16, ry + 12, 18, col, 2.4); TC(rc, 46, ry, 46, t, { size: 14.5, color: s === "done" ? W.fg : col, weight: s === "done" ? 400 : 600 });
   IC(rc, "chevRight", 358 - 34, ry + 14, 16, W.muted); if (i < it.length - 1) hr(rc, 46, ry + 45, 296); });
-const gl = G(c, "send note", 16, 710, 358, 64, W.ink, { r: 10, stroke: W.line }); IC(gl, "info", 14, 22, 20, "#7FA6FF"); T(gl, 46, 12, "Sending and the map editor need a computer. Squads build best on a computer; you can move players here.", { size: 13.5, color: W.fg, w: 296, lh: 1.4 });
+const gl = G(c, "send note", 16, 710, 358, 64, W.ink, { r: 10, stroke: W.line }); IC(gl, "info", 14, 22, 20, "#7FA6FF"); T(gl, 46, 12, "Sending and the map editor need a computer; you can move players here.", { size: 13.5, color: W.fg, w: 296, lh: 1.4 });
 mUrl(b, PLAN_URL + "/f/raven-kestrel-ridge");
 return b.name;

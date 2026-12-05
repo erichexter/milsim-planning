@@ -20,7 +20,7 @@ const rn = card(c, 16, 514, 358, 112, { name: "my net" });
 kicker(rn, 16, 14, "Your radio nets"); 
 [["Viper (squad)", "FRS 8", "—"], ["Hammer (platoon)", "FRS 1", "FRS 2"]].forEach(([n, p, a], i) => { T(rn, 16, 40 + i * 30, n, { size: 14, color: W.fg }); T(rn, 190, 40 + i * 30, p, { size: 14, weight: 600, color: W.fg, font: MONO }); T(rn, 272, 40 + i * 30, a, { size: 14, color: W.muted, font: MONO }); });
 link(c, 16, 646, "Ask to change squad", { size: 14 }); link(c, 16, 680, "I can't come: give up my place", { size: 14, color: W.err });
-T(c, 16, 712, "Playing for the other side? Give up your place here first.", { size: 12.5, color: W.muted, w: 358 });
+T(c, 16, 712, "Playing for OPFOR instead? Give up your place here first.", { size: 12.5, color: W.muted, w: 358 });
 mPlayerTabs(b, "Home");
 mUrl(b, PLAN_URL + "/f/raven-kestrel-ridge");
 return b.name;

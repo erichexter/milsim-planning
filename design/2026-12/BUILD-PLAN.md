@@ -19,7 +19,7 @@ Paths: `PL/` = this repo's `milsim-platform/src/MilsimPlanning.Api/`, `web/` = t
 
 **Reworked 2026-12-05 for the faction leader** (README "Who plans"). Hex: "the plan my side is the primary use case.
 it's easier for a faction leader to pick a system then convert a whole event." The root of Planning is a **faction
-plan** (one side at one event), and one faction leader alone must get full value: no promoter, no other side, no
+plan** (one side at one event), and one faction leader alone must get full value: no promoter, no OPFOR, no
 event organizer on BLUFOR. Path B (a small field's once-a-year event) and a promoter listing come after the beta.
 
 Milestones: M0 foundations, then **M1 Plan my side, complete and shippable** (faction workspace, recruiting and
@@ -31,7 +31,7 @@ starts early in M1, because app review sets the critical path.
 
 Decisions already made and not reopened here: Planning is online only; one BLUFOR account; Planning lives at
 `blufor.hexception.com/plan` (same origin as Tracking); one Tracking game per side, created and owned by that side's
-faction leader (path B: the organizer owns both side games); the other side is only a name in path A; legal
+faction leader (path B: the organizer owns both side games); OPFOR is only a name in path A; legal
 radio channels; "Free during beta"; loadout and chrono are deferred; offline briefing reaches players through a NEW Tracking "Event briefing".
 
 ---
@@ -432,7 +432,7 @@ Acceptance tests:
 - G03 shows no sign-in count before game day; G05 counts match Tracking's check-in.
 - P02a works at 320 px wide.
 - A 1.0.2 and a 1.0.3 app join and play; a 1.0.4 app reads the Event briefing in airplane mode.
-- No path A screen mentions or requires a promoter or the other side, except C02's unticked invite.
+- No path A screen mentions or requires a promoter or OPFOR, except C02's unticked "Invite the OPFOR leader".
 
 ### 6.5 Beta with one real faction
 

@@ -5,7 +5,7 @@ const b = board("G08 · Tracking iOS: game from Planning (proposed) — iPhone 1
 iStatus(b);
 const g = G(b, "nav", 0, 54, 402, 44, null); IC(g, "chevLeft", 14, 10, 24, I.blue, 2.6); TC(g, 38, 0, 44, "Games", { size: 17, color: I.blue });
 stateChip(b, 20, 108, "SAT 9:00 AM", "up"); T(b, 140, 110, "Not started yet", { size: 15, color: I.sec });
-T(b, 20, 140, "OP: KESTREL RIDGE", { size: 30, weight: 800, color: I.fg }); T(b, 20, 180, "Task Force Raven · Sat, Dec 12 · Kestrel Ranch", { size: 15, color: I.sec });
+T(b, 20, 140, "OP: KESTREL RIDGE", { size: 30, weight: 800, color: I.fg }); T(b, 20, 180, "Task Force Raven (BLUFOR) · Sat, Dec 12", { size: 15, color: I.sec });
 const mp = G(b, "map preview", 20, 212, 362, 118, null, { r: 16 }); aerial(mp, 0, 0, 362, 118, 44); aoOverlay(mp, 0, 0, 362, 118, { cell: 60 });
 iBtn(b, 20, 342, 362, "Download map for the field", { icon: "download", h: 52 });
 T(b, 20, 402, "About 1.5 MB · do it before you drive out", { size: 14, color: I.sec, w: 362 });

@@ -8,8 +8,8 @@ const HOST = "blufor.hexception.com";
 const PLAN_URL = "blufor.hexception.com/plan";
 const EV = { name: "OP: KESTREL RIDGE", date: "Dec 12–13, 2026", where: "Kestrel Ranch, Dripping Springs, TX", cap: 400, reg: 312 };
 // Path A story (Hex 2026-12-05): BARON (Chris Tan) plans Task Force Raven ALONE for an outside event he typed in
-// (OP: KESTREL RIDGE at Kestrel Ranch). Nobody else needs BLUFOR: Red Cell is only the opponent's name.
-const SIDE = { name: "Task Force Raven", short: "Raven", leader: "BARON", players: 164, cap: 200, opponent: "Red Cell", event: "Kestrel Ranch Events" };
+// (OP: KESTREL RIDGE at Kestrel Ranch). Raven is the BLUFOR side; OPFOR is only a name (nobody there needs BLUFOR).
+const SIDE = { name: "Task Force Raven", short: "Raven", leader: "BARON", players: 164, cap: 200, opponent: "OPFOR", event: "Kestrel Ranch Events" };
 // Same role labels as BLUFOR Tracking 1.0.3 (server enum -> what people read), plus the Planning-only Organizer.
 const ROLES = ["Organizer", "Faction leader", "Platoon leader", "Squad leader", "Player", "Marshal"];
 // Faction colors: blue = BLUFOR side, red = OPFOR side (same hues as Tracking map markers).
@@ -192,7 +192,7 @@ function pSide(b, sel, o = {}) {
   IC(s, "chevLeft", 18, 19, 16, W.muted); T(s, 38, 18, o.back || "My plans", { size: 13, weight: 500, color: W.muted });
   R(s, 20, 48, 5, 40, o.sideColor || FX.blu, { r: 2.5 });
   T(s, 34, 46, o.name || SIDE.name, { size: 15.5, weight: 800, color: W.fg, w: 200 });
-  T(s, 34, 70, o.sub || (EV.name + " · Dec 12–13"), { size: 12.5, color: W.muted, w: 200 });
+  T(s, 34, 70, o.sub || ("BLUFOR · " + EV.name), { size: 12.5, color: W.muted, w: 200 });
   chip(s, 20, 100, o.status || "Recruiting", o.statusKind || "open", { dot: true });
   const items = o.items || NAV_FACTION; let y = 140;
   items.forEach(([ic, t, n]) => { const on = t === sel;
@@ -305,7 +305,7 @@ const PLAYERS = [
   ["Kim Vo", "kim.vo@example.com", "SPARROW", "—", "red", "2nd Plt · 2-3", "Player", "Active"],
   ["Lee Grant", "lee.g@example.com", "TANK", "Bravo-6", "blu", "2nd Plt · 2-1", "Player", "Active"],
 ];
-// Raven-only roster rows (path A: a faction workspace never holds the other side's players)
+// Raven-only roster rows (path A: a faction workspace never holds OPFOR's players)
 const RAVEN = PLAYERS.filter(r => r[4] === "blu").concat([
   ["Jo Park", "jo.park@example.com", "ATLAS", "Hill Country AS", "blu", "Command", "Co-leader", "Active"],
   ["Kai Lund", "kai.lund@example.com", "BISHOP", "Bravo-6", "blu", "—", "Player", "Not invited"],

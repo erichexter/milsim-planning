@@ -1,16 +1,16 @@
 // @page 04 · Faction workspace
 // E01 Faction overview (path A, the main case): BARON plans Task Force Raven alone for an outside event he typed in.
-// Everything is scoped to Raven. Nobody else (promoter, other side) has to use BLUFOR.
+// Everything is scoped to Raven. Nobody else (promoter, OPFOR) has to use BLUFOR.
 const b = board("E01 · Faction overview (Raven) — desktop 1440", 0, 0, 1440, 1000);
 pHeader(b);
 const c = pSide(b, "Overview");
-pTitle(c, SIDE.name, null);
+pTitle(c, SIDE.name + " · BLUFOR", null);
 T(c, 40, 72, EV.name + " · " + EV.date + " · " + EV.where, { size: 14.5, color: W.muted });
 wBtn(c, 1152 - 150, 30, "Player view", { kind: "ghost", w: 150, icon: "eye" });
 wBtn(c, 1152 - 150 - 12 - 220, 30, "Copy Raven link", { kind: "ghost", w: 220, icon: "link" });
 const ev = G(c, "event source", 40, 112, 1112, 44, W.ink, { r: 10, stroke: W.line });
 IC(ev, "flag", 14, 12, 20, W.muted);
-TC(ev, 44, 0, 44, "Event facts you typed in: OP: KESTREL RIDGE · Kestrel Ranch · Dec 12–13. Opponent: Red Cell (about 200). Tickets are the event's.", { size: 13.5, color: W.fg, w: 900 });
+TC(ev, 44, 0, 44, "Event facts you typed in: OP: KESTREL RIDGE · Kestrel Ranch · Dec 12–13. OPFOR: about 200. Tickets are the event's.", { size: 13.5, color: W.fg, w: 900 });
 rlink(ev, 1096, 13, "Edit");
 const y = 172;
 const stats = [["Signed up for Raven", "164", "of 200 Raven places (your cap)", 164 / 200, FX.blu], ["In a squad", "138", "26 not assigned yet", 138 / 164, W.ok],
@@ -23,7 +23,7 @@ const rc = card(c, 40, y + 152, 680, 600, { name: "readiness checklist" });
 cardHead(rc, "Ready to send Raven to Tracking?", { sub: "Sending creates Raven's game in BLUFOR Tracking. Only Raven is sent." });
 const steps0 = [
   ["Event facts", "Gate 06:30 · game Sat 09:00 – Sun 13:00 · Central time", "done", "View"],
-  ["Recruiting", "Raven link open until Dec 10 · 158 from your sign-up sheet · 6 approved link joins", "done", "Open"],
+  ["Recruiting", "Link open to Dec 10 · 158 imported · 6 link joins", "done", "Open"],
   ["Roster", "164 signed up · 138 in a squad · 26 not assigned", "warn", "Assign 26"],
   ["Units", "5 platoons · 14 squads · 2nd Plt “Anvil” and 2-2 have no leader", "warn", "Fix"],
   ["Briefing", "OPORD, comms and SOP: 6 sections published", "done", "Open"],

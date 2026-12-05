@@ -19,11 +19,11 @@ st.forEach(([l, v, sub], i) => { const k = card(c, 40 + i * 376, 132, 360, 104, 
 const sd = card(c, 40, 256, 1112, 300, { name: "sides" });
 cardHead(sd, "Sides", { sub: "You assign sides; players only say who they want to play with." });
 wBtn(sd, 1112 - 20 - 180, 18, "Auto-balance", { kind: "ghost", w: 180, icon: "swap" });
-[["Blue", FX.blu, 48, ["Alpha 8", "Bravo 8", "Charlie 8", "Delta 8", "Echo 8", "Foxtrot 8"]], ["Red", FX.red, 48, ["Alpha 8", "Bravo 8", "Charlie 8", "Delta 8", "Echo 8", "Foxtrot 8"]]].forEach(([n, col, cnt, sq], i) => { const x = 20 + i * 546;
+[["BLUFOR", FX.blu, 48, ["Alpha 8", "Bravo 8", "Charlie 8", "Delta 8", "Echo 8", "Foxtrot 8"]], ["OPFOR", FX.red, 48, ["Alpha 8", "Bravo 8", "Charlie 8", "Delta 8", "Echo 8", "Foxtrot 8"]]].forEach(([n, col, cnt, sq], i) => { const x = 20 + i * 546;
   R(sd, x, 92, 5, 26, col, { r: 2.5 }); T(sd, x + 16, 94, n + " · " + cnt + " players", { size: 16, weight: 700, color: W.fg });
   sq.forEach((q, j) => { const g = G(sd, "squad: " + n + " " + q, x + (j % 3) * 176, 136 + Math.floor(j / 3) * 52, 164, 42, W.ink, { r: 8, stroke: W.line }); TC(g, 14, 0, 42, q, { size: 13.5, color: W.fg, font: MONO }); }); });
 T(sd, 20, 256, "Friends who asked to play together stay in one squad. 4 pairs moved to keep them together.", { size: 13, color: W.muted, w: 1060 });
-const nx = [["book", "Briefing", "One page · last year's text, dates updated · not published", "Edit"], ["map", "Field map", "Cedar Hill AO and 6 points, reused · tile test passed", "Open"], ["radio", "Radio", "Optional · not set", "Add"], ["play", "Send to Tracking", "Two games, Blue and Red, the evening before", "Review"]];
+const nx = [["book", "Briefing", "One page · last year's text, dates updated · not published", "Edit"], ["map", "Field map", "Cedar Hill AO and 6 points, reused · tile test passed", "Open"], ["radio", "Radio", "Optional · not set", "Add"], ["play", "Send to Tracking", "Two games, BLUFOR and OPFOR, the evening before", "Review"]];
 nx.forEach(([ic, t, s2, a], i) => { const k = card(c, 40 + (i % 2) * 564, 576 + Math.floor(i / 2) * 84, 548, 72, { name: "row: " + t });
   iconTile(k, 16, 16, ic, W.fg, W.ink, 40); T(k, 72, 14, t, { size: 15, weight: 600, color: W.fg }); T(k, 72, 38, s2, { size: 13, color: W.muted, w: 400 }); rlink(k, 528, 26, a); });
 return b.name;

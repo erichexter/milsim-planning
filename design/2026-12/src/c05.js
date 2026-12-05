@@ -9,7 +9,7 @@ f(wInput(c, 16, f.y, "Event name", { w: 358, value: "OP: KESTREL RIDGE", req: tr
 f(wInput(c, 16, f.y, "Starts", { w: 358, value: "Sat, Dec 12, 2026 · 09:00", suffix: "calendar", req: true }));
 f(wInput(c, 16, f.y, "Ends", { w: 358, value: "Sun, Dec 13, 2026 · 13:00", suffix: "calendar" }));
 f(wInput(c, 16, f.y, "Field", { w: 358, value: "Kestrel Ranch, Dripping Springs, TX", suffix: "search", req: true }));
-T(c, 16, f.y, "Private to you. The event and the other side do not need BLUFOR.", { size: 13, color: W.muted, w: 358 });
+T(c, 16, f.y, "Private to you. The event and OPFOR do not need BLUFOR.", { size: 13, color: W.muted, w: 358 });
 wBtn(c, 16, f.y + 60, "Next: your side", { w: 358, h: 46 });
 mUrl(b, PLAN_URL + "/new");
 return b.name;

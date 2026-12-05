@@ -15,7 +15,7 @@ const hb = G(c, "header sample", 60, 436, 1320, 56, null, { r: 10, stroke: W.lin
 const sb = G(c, "sidebar sample", 60, 510, 252, 760, null, { r: 10, stroke: W.line }); pSide(sb, "Roster").remove();
 T(c, 60, 1282, "Sidebar: faction leader set shown. Players get My assignment · Briefing · Map · Roster · Radio; unit leaders add Units (view only).", { size: 12.5, color: W.muted, w: 248, lh: 1.45 });
 kicker(c, 340, 510, "Chips");
-let cx = 340; [["Draft", "draft"], ["Published", "open"], ["In Tracking", "ready"], ["Live in Tracking", "live"], ["Conflict", "err"], ["Raven", "blu"], ["Red Cell", "red"]].forEach(([l, k]) => { const g = chip(c, cx, 536, l, k, { dot: ["draft", "open", "live"].includes(k) }); cx += g.width + 10; });
+let cx = 340; [["Draft", "draft"], ["Published", "open"], ["In Tracking", "ready"], ["Live in Tracking", "live"], ["Conflict", "err"], ["BLUFOR · Raven", "blu"], ["OPFOR", "red"]].forEach(([l, k]) => { const g = chip(c, cx, 536, l, k, { dot: ["draft", "open", "live"].includes(k) }); cx += g.width + 10; });
 kicker(c, 340, 584, "Table (roster, radio plan, check-in)");
 table(c, 340, 610, 700, [["□", 48], ["Player", 230], ["Callsign", 120], ["Unit", 150], ["Account", 152]], [[{ check: true }, { t: "Dana Ruiz", sub: "dana.ruiz@example.com", av: "VI" }, { t: "VIPER", mono: true, weight: 700 }, "1st Plt · 1-1", { chip: ["Active", "ok"] }], [{ check: false }, { t: "Pat O'Neil", sub: "pat.oneil@example.com", av: "MO" }, { t: "MOOSE", mono: true, weight: 700 }, { t: "Not assigned", color: W.warn }, { chip: ["Not invited", "muted"] }]], { sel: [0] });
 kicker(c, 1060, 584, "Squad card + drag");

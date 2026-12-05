@@ -10,7 +10,7 @@ kicker(c, 60, 140, "Dark (the only app theme) · proposed for both products");
 kicker(c, 60, 450, "Brand (shared with every BLUFOR app)");
 [["#C6F28A", "lime (mark)"], ["#141C12", "mark tile"]].forEach(([h, n], i) => sw(60 + i * 166, 478, h, n));
 kicker(c, 412, 450, "Added by Planning (always shown with the side name)");
-[["#2EC4B6", "Raven (teal)"], ["#FF8A3D", "Red Cell (orange)"], ["#232733", "raised"], ["#0F2E2C", "teal chip bg"], ["#3A2312", "orange chip bg"]].forEach(([h, n], i) => sw(412 + i * 166, 478, h, n));
+[["#2EC4B6", "BLUFOR · Raven (teal)"], ["#FF8A3D", "OPFOR (orange)"], ["#232733", "raised"], ["#0F2E2C", "teal chip bg"], ["#3A2312", "orange chip bg"]].forEach(([h, n], i) => sw(412 + i * 166, 478, h, n));
 kicker(c, 60, 640, "Light (print only: the A4 briefing)");
 Object.entries(LIGHT).filter(([k]) => !["focus"].includes(k)).forEach(([n, h], i) => sw(60 + (i % 8) * 166, 668 + Math.floor(i / 8) * 136, h, n));
 kicker(c, 60, 950, "Type · Inter + JetBrains Mono (same as the BLUFOR kit)");

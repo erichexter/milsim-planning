@@ -5,7 +5,7 @@ const b = board("P02a · Join Raven, no account yet — mobile 390", 5040, 0, 39
 let y = mHeader(b, { signedOut: true });
 const c = G(b, "content", 0, y, 390, b.height - y - 82, W.bg);
 const hero = G(c, "hero", 0, 0, 390, 150, null); aerial(hero, 0, 0, 390, 150, 33); R(hero, 0, 0, 390, 150, "#0B0D12", { op: 0.72 });
-R(hero, 16, 30, 5, 58, FX.blu, { r: 2.5 }); T(hero, 30, 26, "Join " + SIDE.name, { size: 24, weight: 800, color: "#FFFFFF", w: 340 }); T(hero, 30, 60, EV.name + " · Dec 12–13", { size: 14, color: "#E6E9EF" }); chip(hero, 16, 104, "Open until Dec 10", "live", { dot: true });
+R(hero, 16, 30, 5, 58, FX.blu, { r: 2.5 }); T(hero, 30, 26, "Join " + SIDE.name, { size: 24, weight: 800, color: "#FFFFFF", w: 340 }); T(hero, 30, 60, "BLUFOR · " + EV.name + " · Dec 12–13", { size: 14, color: "#E6E9EF" }); chip(hero, 16, 104, "Open until Dec 10", "live", { dot: true });
 T(c, 16, 170, "1  Your BLUFOR account", { size: 15, weight: 700, color: W.fg });
 T(c, 16, 196, "One account for BLUFOR Planning and BLUFOR Tracking. New or returning: use the email you signed up with. New email? We make your account, then send a code to confirm it (P02b).", { size: 13, color: W.muted, w: 358, lh: 1.45 });
 const f = flow(268, 12);

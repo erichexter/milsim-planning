@@ -12,7 +12,7 @@ field doing a multi hour event once a year."
 Two personas:
 
 - **Path A, primary: the faction leader.** Leads one side at someone else's event and picks BLUFOR for that side alone.
-  The promoter and the other side may never use BLUFOR; the opponent is just a name.
+  The promoter and OPFOR may never use BLUFOR; OPFOR is just a name.
 - **Path B, secondary: the small-field organizer.** A local field's owner or staffer running one multi-hour special
   event a year (one day, 40–150 players). Copies last year's event, assigns two sides, checks people in at the gate.
 
@@ -23,10 +23,10 @@ fill in their own email and callsign ("names now, emails later", C03b). Nothing 
 units, OPORD/SOP, your map, radio nets, and Send to Tracking for your side only, plus updates after the send.
 Every email is confirmed by Planning before it can claim a place or a role (P02b, A05). People on BARON's imported list
 get in at once; other link joins wait for approval and see nothing of the plan until then.
-Nothing requires, assumes or nags about a promoter or the other side. The one growth hook is a soft, unticked
-"Invite their leader to plan with BLUFOR too" on C02; it never blocks anything, and plans stay private either way.
+Nothing requires, assumes or nags about a promoter or OPFOR. The one growth hook is a soft, unticked
+"Invite the OPFOR leader to plan with BLUFOR too" on C02; it never blocks anything, and plans stay private either way.
 
-**Path B in practice.** "Copy last year's event" is the main start: the field's map and rules are saved with the field;
+**Path B in practice.** The two sides are BLUFOR (blue/teal) and OPFOR (orange). "Copy last year's event" is the main start: the field's map and rules are saved with the field;
 sides, the one-page briefing and the questions are copied (K00, K01). Two sides, assigned by the organizer or
 auto-balanced (friends kept together), a single-level squad list, radio optional. Tracking is optional for players at a
 four-hour local game. The gate (check-in and walk-ups) runs in BLUFOR Tracking on the staffer's phone, because Tracking
@@ -36,7 +36,8 @@ listing for big events is a later, optional extra.
 
 Story on every path A board: **BARON** (Chris Tan) leads **Task Force Raven** at OP: KESTREL RIDGE, Sat Dec 12 – Sun Dec 13,
 at Kestrel Ranch. BARON typed the event in; nobody else uses BLUFOR. Co-leader ATLAS (Jo Park); 1st Platoon leader KNOX.
-Red Cell is only the opponent's name. Path B story: **Dee Marsh** at **Cedar Hill Airsoft** runs Winter Op 2027
+The opponent is **OPFOR**, only a name. Raven is shown as the BLUFOR side ("Task Force Raven · BLUFOR"); where a
+sentence also names a product, it reads "Raven (BLUFOR)" vs "BLUFOR Tracking". Path B story: **Dee Marsh** at **Cedar Hill Airsoft** runs Winter Op 2027
 (Sat Jan 16, 10:00–15:00, 120 places), copied from Winter Op 2026.
 
 - **Penpot:** file "BLUFOR Planning — screens (2026-12)", project "Ares Clone (agent)":
@@ -64,7 +65,7 @@ Red Cell is only the opponent's name. Path B story: **Dee Marsh** at **Cedar Hil
 | Q8 | **Path A:** players join a side through the faction leader's link, or come from the leader's own list (pasted sheet, form or Discord bot list, or CSV), joined by email; names with no email become places to claim. No tickets; cap and waitlist belong to the side. **Path B:** one event sign-up page; the field assigns sides, players only name who they play with. Payment always stays outside BLUFOR. |
 | Q9 | Billing undecided. Boards show only "Free during beta". |
 | Q10 | The app is dark only. Light theme exists only for the A4 print briefing. |
-| Q11 | **Path A:** the plan is private to the side's staff; the other side is only a name and never sees anything. **Path B:** players see only their own side; the organizer holds both. |
+| Q11 | **Path A:** the plan is private to the side's staff; OPFOR is only a name and never sees anything. **Path B:** players see only their own side; the organizer holds both. |
 | Q12 | Loadout and chrono are deferred. |
 | Q13 | Planning is online only. Offline briefing, radio nets and files reach players through a proposed Tracking **Event briefing**, one per side's game. NEW TRACKING WORK. |
 | Q14 | Radio channels are legal lists by region: US FRS/GMRS/MURS (GMRS needs a license), EU PMR446. The leader can mark the event's own marshal net (MURS 1) so Raven avoids it. Radio is optional in path B. |
@@ -174,7 +175,7 @@ Requirement references are to [REQUIREMENTS.md](../../REQUIREMENTS.md). Path A u
 | Board | What it shows |
 |---|---|
 | CV Cover | Built for one faction leader; page index (11 pages) |
-| DS1 Tokens | WCAG AA fixes; Raven teal, opponent orange; light set for print only |
+| DS1 Tokens | WCAG AA fixes; BLUFOR (Raven) teal, OPFOR orange; light set for print only |
 | DS2 Components | Header (My plans · Help), faction sidebar, chips, table, squad card, 3-step wizard, tabs, NEW tag |
 | DS3 RP0 → BLUFOR | Kept, changed, dropped |
 
@@ -192,7 +193,7 @@ Requirement references are to [REQUIREMENTS.md](../../REQUIREMENTS.md). Path A u
 | O02 First run | One big "Plan my side" card; joining a side; path B link |
 | O04 / O05 | Loading, could not load |
 | C01 Plan my side 1 of 3 | Event name, start, end, optional gate time, field (time zone from the field), optional event site; link to copy a past plan |
-| C02 Plan my side 2 of 3 | Side name, color, cap, optional co-leaders; the opponent as a name (optional color and size); soft unticked invite for their leader |
+| C02 Plan my side 2 of 3 | Side name, color, cap, optional co-leaders; OPFOR as a name (optional color and size); soft unticked "Invite the OPFOR leader" |
 | C03 Plan my side 3 of 3 | A real paste from Google Sheets (tab-separated, form headers, repeats, blanks): 176 rows → 158 players, 17 places to claim, 2 callsigns marked; "Email them now" unticked |
 | C03b Places to claim | A names-only Discord list: names now, emails later; claim links; name claims wait for approval |
 | C04 Raven is ready | Live Raven link, import result, next steps: email the 141, send 17 claim links, fix 2 callsigns |
@@ -224,7 +225,7 @@ Requirement references are to [REQUIREMENTS.md](../../REQUIREMENTS.md). Path A u
 | P02 / P02a / P02b | Join on a phone, signed in / no account yet / confirm the email, then "in" (on the list) or "waiting" (sees nothing) |
 | P03 / P03b | Raven full (Raven's waitlist), link closed, waiting for approval; waitlist states |
 | P04 | You joined Raven; Raven opens in Tracking "when BARON sends it" |
-| P05 / P06 / P08 | My assignment; ask to change squad; "playing for the other side? give up your place first" |
+| P05 / P06 / P08 | My assignment; ask to change squad; "playing for OPFOR instead? give up your place first" |
 
 ### 07 · Send to Tracking (handoff)
 | Board | What it shows |
@@ -236,7 +237,7 @@ Requirement references are to [REQUIREMENTS.md](../../REQUIREMENTS.md). Path A u
 | G06 | Send update to Raven's game (AO redrawn, briefing edit, role) |
 | G07 / G08 / G11 | Tracking web, iOS game and Event briefing (proposed) |
 | G09 | Handoff map: the same 21 rows as section 3 |
-| G10 (Path B) | Small-field organizer switches between Blue and Red games |
+| G10 (Path B) | Small-field organizer switches between the BLUFOR and OPFOR games |
 
 ### 08 · Settings + states
 | Board | What it shows |
@@ -261,7 +262,10 @@ Requirement references are to [REQUIREMENTS.md](../../REQUIREMENTS.md). Path A u
 |---|---|
 | PR1 A promoter lists a big event | Not needed by path A. Kept as one board for later. |
 
-**Review 2 (this round):** added P02b (confirm your email), C03b (places to claim), K00 (the field page); K04 moved
+**Terminology (Hex, 2026-12-05):** "the opposing side is opfor." The opponent is OPFOR everywhere; path B sides are
+BLUFOR and OPFOR.
+
+**Review 2:** added P02b (confirm your email), C03b (places to claim), K00 (the field page); K04 moved
 into Tracking; 64 existing boards changed (see section 8). Earlier rework: K01–K04 and PR1 added, PR2/PR3 removed.
 
 ## 6. Current app inventory
@@ -321,14 +325,14 @@ and parts of 17, 25, 26 (listed below).
 | Minor 23 | Deferred to M2: 360-px variants of P02a, P05, K04. |
 | Minor 24 | Deferred to M2: H01 platoon picker, R01 sort. Planning batches its own email by 100 (BUILD-PLAN). |
 | Minor 25 | Partly: "full" and "changed" text, print warn #9A6110. 24-px targets and the X01 scrim deferred to M2. |
-| Minor 26 | Partly: players line, "the promoter and the other side don't need it", M1-only features. Screenshots on M01 deferred. |
+| Minor 26 | Partly: players line, "the promoter and OPFOR don't need it", M1-only features. Screenshots on M01 deferred. |
 | Nits 1–9 | Fixed: time zone from the field; reassurance only on C01 and P01; "2 to look at"; one skip on C03; CM1 chip; B04 footer; reminder at 20:00 the night before; "next time their app checks in"; Part 95 note on CM2. |
 | Tracking claims (§6) | All 9 false and 13 partly-true claims corrected in README §2–4, G01–G09, A03/A04, S03, MP2; wrong line EventAccess.cs:44 → :73-125. |
 | Hidden rules (§6) | Covered in README §2–3 and BUILD-PLAN: confirmation off (Q18), per-IP limits (T0), revoke for removals, never re-import the owner with a lower role, no idempotency (read back), DB caps (G01), API token limits, code issuer role cap (codes are minted by the owner), retry on 500, no member cap. |
 
 ## 9. Video story notes
 
-**Path A (the main video, ~90 s).** BARON leads Task Force Raven at OP: KESTREL RIDGE; the promoter and Red Cell do not
+**Path A (the main video, ~90 s).** BARON leads Task Force Raven at OP: KESTREL RIDGE; the promoter and OPFOR do not
 use BLUFOR. (1) Landing: "Run your side like a unit" → Plan my side. (2) C01–C03: types the event, names Raven,
 pastes his sign-up sheet: 176 rows → 158 players, 17 names to claim. (3) C04: the Raven link is live; he posts it in Discord. (4) E04 → H01:
 players come in; he drags squads together. (5) B01 → MP2: writes the OPORD, draws the AO from the event's PDF map.
@@ -338,7 +342,7 @@ briefing offline. End card: "Your side. Your system. Nobody else has to switch."
 **Path B (a short second video, ~45 s).** Dee runs Cedar Hill's Winter Op once a year. (1) K01: copy last year's
 event, new date, email last year's players. (2) K02: auto-balance two sides, friends together; publish the one-page
 briefing. (3) K03: players sign up. (4) K04: game morning, check-in and walk-ups at the gate in Tracking, even with no signal. (5) G10: she switches
-between Blue and Red in Tracking.
+between BLUFOR and OPFOR in Tracking.
 
 ## 10. Open questions for Hex
 

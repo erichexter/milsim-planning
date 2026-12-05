@@ -34,7 +34,7 @@ wBtn(L, 24, 1030, "Continue", { w: 472, h: 46 });
 T(L, 24, 1080, "Sent with your account. ATLAS, as co-leader, can send too.", { size: 12.5, color: W.muted });
 const P = card(c, 576, 116, 576, 1100, { name: "what Tracking gets" });
 T(P, 24, 20, "What Raven's game in BLUFOR Tracking gets", { size: 17, weight: 700, color: W.fg });
-const map = [["flag", "1 game: OP: KESTREL RIDGE · Raven", "Owned by you. Only Raven: the opponent is not in it and needs nothing from BLUFOR.", false],
+const map = [["flag", "1 game: OP: KESTREL RIDGE · Raven", "Owned by you. Only Raven (BLUFOR): OPFOR is not in it and never needs BLUFOR.", false],
   ["clock", "Start time", "Sat Dec 12, 09:00. End time and time zone stay in Planning.", "END TIME + TIME ZONE: NEW TRACKING WORK"],
   ["shield", "Co-leaders", "The sender as owner and Faction leader; ATLAS as Faction leader (email confirmed).", false],
   ["layers", "Units and roster", "Raven's platoons and squads; 164 players with callsign and unit. Leader roles only for confirmed emails.", false],
