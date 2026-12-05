@@ -11,11 +11,11 @@ const k = card(c, X, 200, Wd, 220, { name: "choice: plan my side", stroke: W.acc
 iconTile(k, 28, 28, "flag", LINK, "#18213A", 52);
 T(k, 100, 30, "Plan my side for an event", { size: 22, weight: 700, color: W.fg });
 T(k, 100, 64, "Event name, date and field, your side's name, your people. About two minutes, then your recruiting link is ready.", { size: 15, color: W.muted, w: 780, lh: 1.5 });
-["Paste your Discord sign-ups", "Your own cap and waitlist", "Private to your side"].forEach((l, i) => { IC(k, "check", 100 + i * 270, 132, 18, W.ok, 2.4); T(k, 126 + i * 270, 130, l, { size: 14, color: W.fg, w: 240 }); });
+["Paste names from Facebook", "Your own cap and waitlist", "Private to your side"].forEach((l, i) => { IC(k, "check", 100 + i * 270, 132, 18, W.ok, 2.4); T(k, 126 + i * 270, 130, l, { size: 14, color: W.fg, w: 240 }); });
 wBtn(k, 100, 164, "Plan my side", { w: 200, h: 40 });
 hr(c, X, 456, Wd);
 T(c, X, 484, "Joining someone's side?", { size: 15, weight: 700, color: W.fg });
-T(c, X, 510, "Open the link your faction leader sent you (Discord, email or text). It brings you straight to their side.", { size: 14, color: W.muted, w: 860 });
+T(c, X, 510, "Open the link your faction leader sent you (Facebook group, group text or email). It brings you straight to their side.", { size: 14, color: W.muted, w: 860 });
 T(c, X, 560, "Running the whole event at your field?", { size: 15, weight: 700, color: W.fg });
 T(c, X, 586, "For a small field's once-a-year event: copy last year's event, two sides, sign-up and gate check-in.", { size: 14, color: W.muted, w: 860 });
 link(c, X, 614, "Run your field's annual event →", { size: 14 });

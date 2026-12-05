@@ -17,13 +17,13 @@ pc.forEach(([n, s, d, bul, ic, bg, col], i) => { const k = card(c, X + i * 568, 
   link(k, 28, 286, i === 0 ? "See Planning →" : "See Tracking →", { size: 15 }); });
 // flow strip
 T(c, X, 790, "How it fits together", { size: 28, weight: 800, color: W.fg });
-const flowS = [["1", "Plan", "Type in the event, paste your Discord sign-ups, build units, write the briefing, draw your map.", "Planning"], ["2", "Send to Tracking", "Send your side's game: roster, units, map, briefing and a join link. Only your side.", "Planning → Tracking"], ["3", "Play", "Players download the map at home, sign in with their account, and play. Leaders see their side live.", "Tracking"]];
+const flowS = [["1", "Plan", "Type in the event, upload the ticket export or paste names from Facebook, build units, brief, draw your map.", "Planning"], ["2", "Send to Tracking", "Send your side's game: roster, units, map, briefing and a join link. Only your side.", "Planning → Tracking"], ["3", "Play", "Players download the map at home, sign in with their account, and play. Leaders see their side live.", "Tracking"]];
 flowS.forEach(([n, t, d, tag], i) => { const k = card(c, X + i * 378, 846, 364, 240, { name: "step: " + t });
   const nb = G(k, "num", 24, 24, 36, 36, i === 1 ? "#1A2614" : W.ink, { r: 18 }); TC(nb, 0, 0, 36, n, { size: 16, weight: 800, color: i === 1 ? LIME : W.fg, w: 36, align: "center" });
   T(k, 76, 30, t, { size: 20, weight: 700, color: W.fg }); T(k, 24, 80, d, { size: 15, color: W.muted, w: 316, lh: 1.55 }); chip(k, 24, 196, tag, i === 0 ? "open" : i === 1 ? "lime" : "ok"); });
 // planning features
 T(c, X, 1146, "What Planning does", { size: 28, weight: 800, color: W.fg });
-const feats = [["users", "Recruiting", "Your side's own link, or paste a Discord or Google Form export. Your cap, your waitlist."], ["layers", "Units", "Drag players into squads. Team-mates stay together. Unit leaders see it read-only."], ["book", "Briefing", "OPORD, comms, SOP; for everyone on your side or leaders only. OPFOR never sees it."],
+const feats = [["users", "Recruiting", "Upload the ticket export (Excel or CSV), paste names, or share a link in your Facebook group. Your cap, your waitlist."], ["layers", "Units", "Drag players into squads. Team-mates stay together. Unit leaders see it read-only."], ["book", "Briefing", "OPORD, comms, SOP; for everyone on your side or leaders only. OPFOR never sees it."],
   ["map", "Map", "Draw your AO on Satellite with the event's PDF map underneath, then your points and zones."], ["radio", "Radio", "Nets per unit on legal channels, conflict checks, change log, CHIRP export."], ["send", "Send to Tracking", "Your side's game, then updates after the send: moves, drops, a new start time."]];
 feats.forEach(([ic, t, d], i) => { const fx = X + (i % 3) * 378, fy = 1206 + Math.floor(i / 3) * 190; iconTile(c, fx, fy, ic, W.fg, W.panel, 44); T(c, fx, fy + 60, t, { size: 18, weight: 700, color: W.fg }); T(c, fx, fy + 90, d, { size: 14.5, color: W.muted, w: 340, lh: 1.5 }); });
 const pr = card(c, X, 1620, Wd, 180, { name: "pricing" });

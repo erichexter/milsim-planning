@@ -16,11 +16,11 @@ const rows = [
   [{ t: "email", mono: true }, { t: "dana.ruiz@example.com, m.lee@…", color: W.muted }, sel("Email"), { chip: ["Optional", "muted"] }],
   [{ t: "callsign", mono: true }, { t: "VIPER, KNOX, DUKE", color: W.muted }, sel("Callsign"), ""],
   [{ t: "team", mono: true }, { t: "Bravo-6, Bravo-6, Hill Country AS", color: W.muted }, sel("Team"), ""],
-  [{ t: "discord_name", mono: true }, { t: "dana#2231, mlee, sampatel", color: W.muted }, sel("Discord name"), ""],
+  [{ t: "facebook_name", mono: true }, { t: "Dana Ruiz, Marcus Lee, Sam P.", color: W.muted }, sel("Name on Facebook"), ""],
   [{ t: "ticket_no", mono: true }, { t: "TK-10293, TK-10294", color: W.muted }, sel("Ticket number"), ""],
   [{ t: "t_shirt", mono: true }, { t: "L, M, XL", color: W.muted }, sel("Do not import"), ""],
 ];
 table(c, 40, 270, 1112, cols, rows, { rh: 54 });
-note(c, 40, 270 + 42 + 7 * 54 + 20, 1112, "Rows with the same email, or the same name and Discord, update that player (never added twice). Rows with no email become places to claim. You see every change on the next step.", "info");
+note(c, 40, 270 + 42 + 7 * 54 + 20, 1112, "Rows with the same email, or the same name, update that player (never added twice). Rows with no email become places to claim. You see every change on the next step.", "info");
 actionBar(b, 960 - 72, "Back", [["Cancel", "ghost"], ["Check 40 rows", "primary"]], { x: 288 });
 return b.name;

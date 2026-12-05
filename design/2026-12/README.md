@@ -16,10 +16,20 @@ Two personas:
 - **Path B, secondary: the small-field organizer.** A local field's owner or staffer running one multi-hour special
   event a year (one day, 40–150 players). Copies last year's event, assigns two sides, checks people in at the gate.
 
-**Path A in practice.** Sign in, "Plan my side", type the event's name, dates and field, name your side, paste your
-sign-up sheet, form or Discord bot list (or upload a CSV), and you are in your faction workspace with a recruiting link
-ready. That takes about two minutes. A names-only Discord list works: each name becomes a place to claim, and players
-fill in their own email and callsign ("names now, emails later", C03b). Nothing is emailed until BARON chooses. Then
+**Where faction leaders' people are (Hex, 2026-12-05):** "in most my experience planning is in facebook groups and
+group messaging" and "most of the purchasing stuff produces some sort of Excel or CSV." So the design leads with the
+ticket export and Facebook, and Discord is one option among several.
+
+**Path A in practice.** Sign in, "Plan my side", type the event's name, dates and field, name your side, then bring
+your people. Best: **upload the ticket export** (.xlsx, .xls or .csv) from the promoter or your own sales; columns are
+matched (order, buyer vs attendee, ticket type, team/side), a side filter keeps Raven's rows ("Team = BLUFOR": 164 of
+300), one buyer with 3 tickets becomes 3 players, and payment columns are ignored and never stored (C03). Or **paste
+names** copied from a Facebook event's Going list, a group post or a group chat (Messenger, iMessage, GroupMe, WhatsApp,
+SMS); profile noise like "Going · 2 mutual friends" is stripped (C03c). Then Google Form, then Discord. Names with no
+email become places to claim ("names now, emails later", C03b). You land in the workspace with a recruiting link ready,
+in about two minutes, with share buttons for your Facebook group and group text first and the link preview Facebook and
+Messenger show (C04, E04). Players mostly open it in Facebook's or Messenger's in-app browser; the join pages work
+there (P02, P02a, P02b, P04), and "open in Safari or Chrome" appears only to save a file (MP3). Nothing is emailed until BARON chooses. Then
 units, OPORD/SOP, your map, radio nets, and Send to Tracking for your side only, plus updates after the send.
 Every email is confirmed by Planning before it can claim a place or a role (P02b, A05). People on BARON's imported list
 get in at once; other link joins wait for approval and see nothing of the plan until then.
@@ -42,7 +52,7 @@ sentence also names a product, it reads "Raven (BLUFOR)" vs "BLUFOR Tracking". P
 
 - **Penpot:** file "BLUFOR Planning — screens (2026-12)", project "Ares Clone (agent)":
   http://wolf-prime.tailc17728.ts.net:9001/#/workspace?team-id=34592f18-f2b7-8065-8008-c815378179a7&file-id=26b79641-8324-808b-8009-0c6c50bbc43e
-  Eleven pages, 79 boards.
+  Eleven pages, 80 boards.
 - **Exports:** [boards/](boards/), one PNG per board at 1x.
 - **Build plan:** [BUILD-PLAN.md](BUILD-PLAN.md). **Reviews:** [ADVERSARIAL-REVIEW.md](ADVERSARIAL-REVIEW.md) (round 1)
   and [ADVERSARIAL-REVIEW-2.md](ADVERSARIAL-REVIEW-2.md) (round 2; section 8 below answers it finding by finding).
@@ -62,7 +72,7 @@ sentence also names a product, it reads "Raven (BLUFOR)" vs "BLUFOR Tracking". P
 | Q4 | No magic link (Tracking has none). REQUIREMENTS §9 to be updated. |
 | Q5 | Field moves made in Tracking win until the faction leader or a co-leader chooses; Send update shows the conflict (G06). A role change is sent with Tracking's current unit and callsign, so it never undoes a field move. |
 | Q6 | Planning embeds Tracking web's existing map editor (shared package, Planning storage adapter). No second editor. |
-| Q8 | **Path A:** players join a side through the faction leader's link, or come from the leader's own list (pasted sheet, form or Discord bot list, or CSV), joined by email; names with no email become places to claim. No tickets; cap and waitlist belong to the side. **Path B:** one event sign-up page; the field assigns sides, players only name who they play with. Payment always stays outside BLUFOR. |
+| Q8 | **Path A:** players join a side through the faction leader's link, or come from the leader's own list (ticket export in Excel or CSV, pasted names from Facebook or a group chat, Google Form, Discord), joined by email; names with no email become places to claim. No tickets; cap and waitlist belong to the side. **Path B:** one event sign-up page; the field assigns sides, players only name who they play with. Payment always stays outside BLUFOR. |
 | Q9 | Billing undecided. Boards show only "Free during beta". |
 | Q10 | The app is dark only. Light theme exists only for the A4 print briefing. |
 | Q11 | **Path A:** the plan is private to the side's staff; OPFOR is only a name and never sees anything. **Path B:** players see only their own side; the organizer holds both. |
@@ -194,8 +204,9 @@ Requirement references are to [REQUIREMENTS.md](../../REQUIREMENTS.md). Path A u
 | O04 / O05 | Loading, could not load |
 | C01 Plan my side 1 of 3 | Event name, start, end, optional gate time, field (time zone from the field), optional event site; link to copy a past plan |
 | C02 Plan my side 2 of 3 | Side name, color, cap, optional co-leaders; OPFOR as a name (optional color and size); soft unticked "Invite the OPFOR leader" |
-| C03 Plan my side 3 of 3 | A real paste from Google Sheets (tab-separated, form headers, repeats, blanks): 176 rows → 158 players, 17 places to claim, 2 callsigns marked; "Email them now" unticked |
-| C03b Places to claim | A names-only Discord list: names now, emails later; claim links; name claims wait for approval |
+| C03 Plan my side 3 of 3 | Ticket export first (.xlsx/.xls/.csv): kestrel-ridge-tickets.xlsx, 300 rows, side filter Team = BLUFOR → 164, one buyer with 3 tickets → 3 players, payment columns ignored; 147 with email, 17 places to claim; "Email them now" unticked |
+| C03c Paste names | A Facebook event "Going" list pasted with its noise; 222 lines → 64 names |
+| C03b Places to claim | Names only (from Facebook, a group text or post): names now, emails later; claim links; name claims wait for approval |
 | C04 Raven is ready | Live Raven link, import result, next steps: email the 141, send 17 claim links, fix 2 callsigns |
 | C05 (390) | Step 1 on a phone |
 | C06 Copy from a past plan | Units, SOP, nets, questions; or the map from a Tracking game you own; players never copy |
@@ -262,7 +273,9 @@ Requirement references are to [REQUIREMENTS.md](../../REQUIREMENTS.md). Path A u
 |---|---|
 | PR1 A promoter lists a big event | Not needed by path A. Kept as one board for later. |
 
-**Terminology (Hex, 2026-12-05):** "the opposing side is opfor." The opponent is OPFOR everywhere; path B sides are
+**Facebook-first and ticket export (Hex, 2026-12-05):** C03 is now the ticket export, C03c (new) pastes names from a
+Facebook Going list, C04 and E04 share to Facebook groups and group texts with a link preview, CM1 copies for Facebook,
+player pages show the in-app browser. **Terminology (Hex, 2026-12-05):** "the opposing side is opfor." The opponent is OPFOR everywhere; path B sides are
 BLUFOR and OPFOR.
 
 **Review 2:** added P02b (confirm your email), C03b (places to claim), K00 (the field page); K04 moved
@@ -303,7 +316,7 @@ and parts of 17, 25, 26 (listed below).
 |---|---|
 | B1 M1 not shippable | M1 now includes Send update (G06), withdraw after the send (S04), radio nets (CM2), change requests (R05, P08), announcements (CM1) and game day (G05); about 2 weeks more (BUILD-PLAN §6). Every M1 board links only to M1 screens. M01 sells only what M1 ships. |
 | B2 email claimed by first registrant | Planning confirms every email with a code before it can claim a row, a join or a co-leader role (P02b, A05, A01, A03, P01, P02a, K03). Roles reach Tracking only for confirmed emails; unconfirmed players go with no role (G01, G09 row 3, R01, S03). |
-| M1 messy paste | C03 shows a real Google Sheets paste (tab-separated, form headers, repeats merged, blanks). C03b: names-only Discord list, places to claim with claim links. Paste on R02, E04, X02. "Discord export" wording gone. |
+| M1 messy paste | C03 showed a real Google Sheets paste (now replaced: C03 is the ticket export, C03c the Facebook paste). C03b: names-only Discord list, places to claim with claim links. Paste on R02, E04, X02. "Discord export" wording gone. |
 | M2 import emails everyone | "Email them now" is unticked on C03 and R04; C04 offers it as a next step; R01 shows "Not emailed yet". |
 | M3 two duplicate-callsign rules | One rule on C03, C04, R04, G01: imported, marked, later sign-up asked to pick another, send blocked until unique; Latin-1 checked (R04). |
 | M4 anyone with the link joins | Approval of link joins not on the imported list is on by default (E04); pending people see nothing (P02b, P03); R01 "Joined by link" and "Waiting approval"; P01 "joining both sides is not allowed" (BARON's rule); B01 points objectives to the leaders' annex. |
@@ -334,13 +347,13 @@ and parts of 17, 25, 26 (listed below).
 
 **Path A (the main video, ~90 s).** BARON leads Task Force Raven at OP: KESTREL RIDGE; the promoter and OPFOR do not
 use BLUFOR. (1) Landing: "Run your side like a unit" → Plan my side. (2) C01–C03: types the event, names Raven,
-pastes his sign-up sheet: 176 rows → 158 players, 17 names to claim. (3) C04: the Raven link is live; he posts it in Discord. (4) E04 → H01:
+uploads the promoter's ticket export (Excel): 300 rows, filtered to 164 BLUFOR players. (3) C04: the Raven link is live; he shares it in his Facebook group and group text, and the preview card shows Raven. (3b) A player opens it in Messenger and joins without leaving the app. (4) E04 → H01:
 players come in; he drags squads together. (5) B01 → MP2: writes the OPORD, draws the AO from the event's PDF map.
 (6) G01 → G02: sends Raven to Tracking the evening before. (7) G08 on a phone: a player downloads the map and reads the
 briefing offline. End card: "Your side. Your system. Nobody else has to switch."
 
 **Path B (a short second video, ~45 s).** Dee runs Cedar Hill's Winter Op once a year. (1) K01: copy last year's
-event, new date, email last year's players. (2) K02: auto-balance two sides, friends together; publish the one-page
+event, new date, email last year's players; upload the field's own ticket export. (2) K02: auto-balance two sides, friends together; publish the one-page
 briefing. (3) K03: players sign up. (4) K04: game morning, check-in and walk-ups at the gate in Tracking, even with no signal. (5) G10: she switches
 between BLUFOR and OPFOR in Tracking.
 

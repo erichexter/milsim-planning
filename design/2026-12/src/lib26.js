@@ -35,6 +35,7 @@ Object.assign(ICON, {
   bell: "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4",
   logout: "M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10",
   dots: "M5 12h.5M12 12h.5M19 12h.5",
+  x: "M6 6l12 12M18 6L6 18",
   filter: "M4 5h16l-6 8v6l-4-2v-4z",
   star: "M12 3l2.8 5.8 6.2.9-4.5 4.4 1 6.3L12 17.5 6.5 20.4l1-6.3L3 9.7l6.2-.9z",
   shield: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z",
@@ -395,3 +396,29 @@ const TIMES = { gate: "Sat Dec 12, 06:30", start: "Sat Dec 12, 09:00", end: "Sun
 const PACK = { zoom: "13–16", tiles: "≈ 30 tiles", size: "about 1.5 MB" };
 // Radio (M17): legal US channels by default (FRS/GMRS/MURS); licensed bands are opt-in.
 const NETS_RAVEN = [["Command", "BARON", "GMRS 20", "462.6750", "GMRS 18 · 462.6250"], ["Hammer (1st Plt)", "KNOX", "FRS 1", "462.5625", "FRS 2 · 462.5875"], ["Viper (1-1)", "VIPER", "FRS 8", "467.5625", "—"], ["Anvil (2nd Plt)", "—", "FRS 3", "462.6125", "FRS 4 · 462.6375"], ["Event marshals", "—", "MURS 1", "151.8200", "—"]];
+
+// ---- Facebook-first sharing (Hex 2026-12-05: "planning is in facebook groups and group messaging") ----
+// Link preview card as Facebook, Messenger and iMessage render the Raven link (og:image, og:title, og:description).
+function linkPreview(p, x, y, w, o = {}) {
+  const g = G(p, "link preview (og card)", x, y, w, o.h || 210, "#242833", { r: 10, stroke: W.line });
+  const ih = (o.h || 210) - 78; const im = G(g, "og:image", 0, 0, w, ih, null, { r: 0 }); aerial(im, 0, 0, w, ih, 33); R(im, 0, 0, w, ih, "#0B0D12", { op: 0.55 });
+  R(im, 16, ih - 54, 5, 38, FX.blu, { r: 2.5 }); T(im, 30, ih - 56, "Task Force Raven · BLUFOR", { size: 17, weight: 800, color: "#FFFFFF" }); T(im, 30, ih - 32, "OP: KESTREL RIDGE · Dec 12–13", { size: 12.5, color: "#E6E9EF" });
+  T(g, 12, ih + 8, "BLUFOR.HEXCEPTION.COM", { size: 10.5, weight: 600, color: W.muted, ls: 0.4 });
+  T(g, 12, ih + 24, "Join Task Force Raven (BLUFOR)", { size: 13.5, weight: 700, color: W.fg, w: w - 24 });
+  T(g, 12, ih + 44, "OP: KESTREL RIDGE · Dec 12–13 · 36 places left", { size: 12, color: W.muted, w: w - 24 });
+  return g;
+}
+// Share targets: Facebook group and group text first; Discord is one option among several. Generic icons only.
+function shareRow(p, x, y, o = {}) {
+  const items = o.items || [["users", "Facebook group", true], ["mail", "Group text", true], ["send", "Messenger", false], ["phone", "WhatsApp", false], ["share", "Discord", false], ["mail", "Email", false]];
+  let cx = x; items.forEach(([ic, t, main]) => { const w = tw(t, 13, 600) + 46; const g = G(p, "share: " + t, cx, y, w, 34, main ? "#18213A" : W.panel, { r: 17, stroke: main ? W.accent : W.line });
+    IC(g, ic, 12, 8, 18, main ? LINK : W.muted); TC(g, 34, 0, 34, t, { size: 13, weight: 600, color: W.fg }); cx += w + 8; });
+  return cx - x;
+}
+// Facebook / Messenger in-app browser chrome (where most players open the Raven link). Replaces the Safari bar.
+function mInApp(b, host, app = "Facebook") {
+  const g = G(b, "in-app browser bar (" + app + ")", 0, b.height - 82, b.width, 82, "#0B0C10"); hr(g, 0, 0, b.width, "#22252E");
+  IC(g, "x", 16, 18, 20, W.fg); T(g, 50, 10, host, { size: 13.5, weight: 600, color: W.fg }); T(g, 50, 30, "In " + app + "'s browser", { size: 11.5, color: W.muted });
+  IC(g, "dots", b.width - 40, 18, 20, W.fg);
+  R(g, b.width / 2 - 67, 70, 134, 5, "#FFFFFF", { r: 3, name: "home indicator" });
+}
