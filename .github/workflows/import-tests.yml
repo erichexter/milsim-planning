@@ -1,0 +1,63 @@
+name: Roster import engine
+
+# The import engine is a pure class library with no database and no web host, so this job is much
+# smaller than airsoft-app/services.yml: no container, no bound port, nothing killed by pattern.
+# That matters because the runner is wolf-prime, which also runs live services.
+#
+# This repository is PUBLIC and the runner is self-hosted, so the guard on the job below is load
+# bearing, not decoration: without it a pull request from a fork would run its own code on a box
+# with live services on it. Wolf has also set "require approval for all outside contributors"
+# (ADVERSARIAL REVIEW M12, 2026-12-05).
+#
+# Paths are filtered so this never fires on the m0-foundations work in the API project.
+
+on:
+  # Pull request only. A push trigger would double-book the one shared runner on every PR commit.
+  pull_request:
+    paths:
+      - 'milsim-platform/src/MilsimPlanning.Import/**'
+      - 'milsim-platform/src/MilsimPlanning.Import.Tests/**'
+      - 'milsim-platform/milsim-platform.slnx'
+      - 'global.json'
+      - '.github/workflows/import-tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: import-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Import engine tests
+    # Never run a fork's code on the self-hosted runner.
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Linux, X64, wolf-prime]
+    timeout-minutes: 15
+    env:
+      DOTNET_ROOT: /home/eric/.dotnet
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show the SDK in use
+        run: dotnet --version
+
+      - name: Restore
+        run: dotnet restore milsim-platform/src/MilsimPlanning.Import.Tests/MilsimPlanning.Import.Tests.csproj
+
+      - name: Build
+        run: >
+          dotnet build milsim-platform/src/MilsimPlanning.Import.Tests/MilsimPlanning.Import.Tests.csproj
+          --no-restore -c Release
+
+      - name: Test
+        run: >
+          dotnet test milsim-platform/src/MilsimPlanning.Import.Tests/MilsimPlanning.Import.Tests.csproj
+          --no-build -c Release --logger "console;verbosity=normal"

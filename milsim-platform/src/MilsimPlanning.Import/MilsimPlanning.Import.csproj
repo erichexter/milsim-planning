@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MilsimPlanning.Import.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- ExcelDataReader is MIT (https://github.com/ExcelDataReader/ExcelDataReader/blob/develop/LICENSE).
+         Chosen over ClosedXML because it reads legacy .xls (BIFF) as well as .xlsx; ClosedXML is .xlsx only
+         and the brief asks for both.
+
+         Pinned exactly, not floating. A floating version with no lock file means CI and a developer's
+         machine can resolve different builds, and "it passed on mine" stops meaning anything
+         (ADVERSARIAL REVIEW m11).
+
+         System.Text.Encoding.CodePages is deliberately NOT referenced: CodePagesEncodingProvider ships in
+         net10, and the package only produced an NU1510 "unnecessary reference" warning (m1/n1). The
+         provider still has to be REGISTERED, which both readers do in a static constructor. -->
+    <PackageReference Include="ExcelDataReader" Version="3.7.0" />
+  </ItemGroup>
+
+</Project>
