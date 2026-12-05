@@ -10,6 +10,13 @@ internal sealed record PastedPerson
     public required string Name { get; init; }
     public string? Email { get; init; }
     public string? DiscordName { get; init; }
+
+    /// <summary>
+    /// The club shown under the person's name. Settable because it arrives on the NEXT line: Facebook
+    /// writes "Going · Bravo-6 Airsoft" beneath the name it belongs to.
+    /// </summary>
+    public string? Team { get; set; }
+
     public required int SourceLine { get; init; }
 }
 
@@ -100,8 +107,16 @@ internal static partial class PasteReader
     /// <summary>Facebook joins chrome with a middle dot: "Like · Reply · 3h".</summary>
     private static readonly char[] ChromeSeparators = ['·', '•', '|'];
 
-    /// <summary>A Discord member line: "Sam Patel (duke)" or "Sam Patel — duke#2231".</summary>
-    [GeneratedRegex(@"^(?<name>.+?)\s*[\(\[—–-]\s*(?<handle>[A-Za-z0-9._#]{2,32})\s*[\)\]]?\s*$",
+    /// <summary>
+    /// A Discord member line: "Sam Patel (duke)" or "Sam Patel — duke#2231".
+    ///
+    /// A bare hyphen only counts when it has space around it. Without that rule a hyphenated surname is
+    /// torn in half: "Ana Ruiz-Lopez" became the name "Ana Ruiz" with the Discord handle "Lopez", which
+    /// changes the person's name, feeds the name-plus-Discord identity rule, and counts toward the vote
+    /// that decides whether the paste is a Discord list at all (ADVERSARIAL REVIEW M5).
+    /// </summary>
+    [GeneratedRegex(@"^(?<name>.+?)\s*(?:[\(\[]\s*(?<handle>[A-Za-z0-9._#]{2,32})\s*[\)\]]?"
+        + @"|\s[—–-]\s*(?<handle>[A-Za-z0-9._#]{2,32}))\s*$",
         RegexOptions.CultureInvariant)]
     private static partial Regex NameWithHandle();
 
@@ -119,6 +134,17 @@ internal static partial class PasteReader
             var line = Clean(lines[i]);
             if (line.Length == 0) continue;
             if (IsChrome(line)) continue;
+
+            // "Going · Bravo-6 Airsoft" is the previous person's club, not a person. C03c shows exactly
+            // this line kept as the team. Without the rule it became a player named after the whole line,
+            // and the fixture never caught it because its only such line is "Going · 2 mutual friends",
+            // whose remainder is itself chrome (ADVERSARIAL REVIEW M6).
+            var attached = StateWithRemainder(line);
+            if (attached is not null)
+            {
+                if (people.Count > 0) people[^1].Team ??= attached;
+                continue;
+            }
 
             var email = EmailAnywhere().Match(line);
             if (email.Success)
@@ -187,6 +213,27 @@ internal static partial class PasteReader
             .Trim();
 
         return string.Join(' ', cleaned.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    /// <summary>
+    /// For a line like "Going · Bravo-6 Airsoft", returns the part after the list-state word. Returns null
+    /// when the line is not of that shape, or when the remainder is itself chrome (so "Going · 2 mutual
+    /// friends" is dropped rather than becoming a club).
+    /// </summary>
+    private static string? StateWithRemainder(string line)
+    {
+        if (line.IndexOfAny(ChromeSeparators) < 0) return null;
+
+        var parts = line.Split(ChromeSeparators,
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length < 2) return null;
+        if (!ListState.Contains(parts[0], StringComparer.OrdinalIgnoreCase)) return null;
+
+        var rest = parts.Skip(1).Where(p => !IsChrome(p)).ToList();
+        if (rest.Count == 0) return null;
+
+        var team = string.Join(" ", rest).Trim();
+        return team.Length is >= 2 and <= 60 ? team : null;
     }
 
     private static bool IsChrome(string line)

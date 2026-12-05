@@ -76,14 +76,16 @@ internal static class HeaderVocabulary
 
         // --- team / side -----------------------------------------------------
         ["team"] = RosterField.Team,
-        ["side"] = RosterField.Team,
-        ["faction"] = RosterField.Team,
+        // A header that names a side maps to Side, not Team (ADVERSARIAL REVIEW M8). "team/side" stays
+        // Team because that is the C03 column which doubles as the side filter.
+        ["side"] = RosterField.Side,
+        ["faction"] = RosterField.Side,
         ["force"] = RosterField.Team,
         ["unit"] = RosterField.Team,
         ["squad"] = RosterField.Team,
         ["platoon"] = RosterField.Team,
-        ["which side"] = RosterField.Team,
-        ["which side?"] = RosterField.Team,
+        ["which side"] = RosterField.Side,
+        ["which side?"] = RosterField.Side,
         ["team/side"] = RosterField.Team,
 
         // --- discord ---------------------------------------------------------
@@ -137,6 +139,13 @@ internal static class HeaderVocabulary
         "billing", "shipping",
         // shop noise
         "sku", "variant", "quantity", "qty", "shop", "fulfillment", "vendor",
+        // Someone else's details, which a roster must never carry. ADVERSARIAL-REVIEW-2 lists emergency
+        // contacts as "never sent", and an Eventbrite export has an "Emergency Contact Name" column that
+        // the fuzzy "name" rule happily joined onto the player's own name: "Maria Brennan Acme"
+        // (ADVERSARIAL REVIEW M7).
+        "emergency", "contact name", "contact email", "contact phone", "next of kin", "kin ",
+        "company", "organisation", "organization", "employer", "job title", "dietary", "medical",
+        "allerg", "insurance", "date of birth", "birth", "age",
     ];
 
     /// <summary>
@@ -151,6 +160,12 @@ internal static class HeaderVocabulary
         ("billing email", RosterField.BuyerEmail),
         ("buyer", RosterField.BuyerName),
         ("purchaser", RosterField.BuyerName),
+        // These three come BEFORE "ticket", or "Ticket Holder Name" matches "ticket" first and the real
+        // attendee's name is filed as a ticket number (ADVERSARIAL REVIEW M7).
+        ("ticket holder name", RosterField.Name),
+        ("ticket holder", RosterField.Name),
+        ("holder name", RosterField.Name),
+        ("attendee name", RosterField.Name),
         ("attendee email", RosterField.Email),
         ("email", RosterField.Email),
         ("e-mail", RosterField.Email),
@@ -160,9 +175,16 @@ internal static class HeaderVocabulary
         ("ticket type", RosterField.TicketType),
         ("ticket", RosterField.TicketNumber),
         ("order", RosterField.TicketNumber),
+        // Side and Team are different things and must not share a field. C03 maps the Team column to the
+        // SIDE filter; R03 maps "team" to the club ("Bravo-6 Airsoft"). With one field, every imported
+        // player ended up labelled "BLUFOR" in Tracking, and a file carrying both columns lost the club
+        // entirely because Team was already taken (ADVERSARIAL REVIEW M8).
+        ("side", RosterField.Side),
+        ("faction", RosterField.Side),
+        ("allegiance", RosterField.Side),
         ("team", RosterField.Team),
-        ("side", RosterField.Team),
-        ("faction", RosterField.Team),
+        ("club", RosterField.Team),
+        ("unit", RosterField.Team),
         ("phone", RosterField.Phone),
         ("mobile", RosterField.Phone),
         ("attendee", RosterField.Name),

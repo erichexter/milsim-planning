@@ -27,7 +27,9 @@ public class GoogleFormTests
         preview.Columns.Single(c => c.SourceColumn == "Email Address").Field.Should().Be(RosterField.Email);
         preview.Columns.Single(c => c.SourceColumn == "Full name").Field.Should().Be(RosterField.Name);
         preview.Columns.Single(c => c.SourceColumn == "What's your callsign?").Field.Should().Be(RosterField.Callsign);
-        preview.Columns.Single(c => c.SourceColumn == "Which side?").Field.Should().Be(RosterField.Team);
+        // "Which side?" is a SIDE, not a club (ADVERSARIAL REVIEW M8): it filters the file down to our own
+        // players and is never written to a player as a team label.
+        preview.Columns.Single(c => c.SourceColumn == "Which side?").Field.Should().Be(RosterField.Side);
         preview.Columns.Single(c => c.SourceColumn == "Discord name").Field.Should().Be(RosterField.DiscordName);
     }
 

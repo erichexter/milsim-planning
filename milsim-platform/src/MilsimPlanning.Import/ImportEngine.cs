@@ -174,9 +174,10 @@ public static class ImportEngine
             ? ImportSourceKind.DiscordList
             : ImportSourceKind.PastedNames;
 
-        var headers = new List<string> { "Name", "Email", "Discord" };
+        var headers = new List<string> { "Name", "Email", "Discord", "Team" };
         var rows = people
-            .Select(p => (IReadOnlyList<string>)new List<string> { p.Name, p.Email ?? "", p.DiscordName ?? "" })
+            .Select(p => (IReadOnlyList<string>)new List<string>
+                { p.Name, p.Email ?? "", p.DiscordName ?? "", p.Team ?? "" })
             .ToList();
         var lines = people.Select(p => p.SourceLine).ToList();
 
@@ -185,6 +186,7 @@ public static class ImportEngine
             new() { Index = 0, SourceColumn = "Name", Field = RosterField.Name, Confidence = MatchConfidence.High },
             new() { Index = 1, SourceColumn = "Email", Field = RosterField.Email, Confidence = MatchConfidence.High },
             new() { Index = 2, SourceColumn = "Discord", Field = RosterField.DiscordName, Confidence = MatchConfidence.High },
+            new() { Index = 3, SourceColumn = "Team", Field = RosterField.Team, Confidence = MatchConfidence.High },
         };
 
         return Assemble(kind, fileName, columns, rows, headers, lines, opts);
@@ -211,9 +213,20 @@ public static class ImportEngine
             var row = rows[r];
             var sourceRow = r < sourceRowNumbers.Count ? sourceRowNumbers[r] : r + 1;
 
+            // The side decides whether the row is ours at all. A dedicated Side column wins; when there is
+            // none, the Team column stands in, which is what board C03 means by "Team = Side filter".
             var team = Value(row, columns, RosterField.Team);
-            if (!SideMatcher.Matches(team, opts.SideFilter, opts.SideSynonyms)) continue;
+            var sideColumn = Value(row, columns, RosterField.Side);
+            var hasSideColumn = columns.Any(c => c.Field == RosterField.Side);
+            var side = hasSideColumn ? sideColumn : team;
+
+            if (!SideMatcher.Matches(side, opts.SideFilter, opts.SideSynonyms)) continue;
             afterFilter++;
+
+            // With a real Side column present, Team is the club and keeps its own value. Without one, the
+            // Team column was just used as the side, so it is NOT also recorded as a club: that is what
+            // labelled every player "BLUFOR" in Tracking.
+            if (!hasSideColumn && !string.IsNullOrWhiteSpace(opts.SideFilter)) team = null;
 
             var name = JoinNames(row, nameColumns);
             var ownEmail = EmailRules.Normalize(Value(row, columns, RosterField.Email));
@@ -341,18 +354,22 @@ public static class ImportEngine
     // merging
     // ---------------------------------------------------------------------
 
+    /// <summary>
+    /// A row on its way to becoming a player. Settable, because merging repeats updates it in place: a
+    /// second form submission is usually a CORRECTION, so its values have to be able to win.
+    /// </summary>
     private sealed class Candidate
     {
-        public string? Name { get; init; }
-        public string? Email { get; init; }
+        public string? Name { get; set; }
+        public string? Email { get; set; }
         /// <summary>Kept only to show the leader; never an identity. See PlayerRow.BuyerEmail.</summary>
-        public string? BuyerEmail { get; init; }
-        public string? Callsign { get; init; }
-        public string? DiscordName { get; init; }
-        public string? Team { get; init; }
-        public string? TicketType { get; init; }
-        public string? TicketNumber { get; init; }
-        public string? Phone { get; init; }
+        public string? BuyerEmail { get; set; }
+        public string? Callsign { get; set; }
+        public string? DiscordName { get; set; }
+        public string? Team { get; set; }
+        public string? TicketType { get; set; }
+        public string? TicketNumber { get; set; }
+        public string? Phone { get; set; }
         public int SourceRow { get; init; }
         public List<int> Rows { get; } = [];
     }
@@ -400,11 +417,29 @@ public static class ImportEngine
             {
                 existing.Rows.Add(c.SourceRow);
                 mergedRepeats++;
+
+                // The later row wins, field by field. R03 says a repeat "updates that player", and a second
+                // Google Form entry is nearly always somebody fixing something: adding a Discord name,
+                // correcting a callsign they mistyped. Keeping the first row and discarding the rest threw
+                // away exactly the data the player resubmitted in order to fix (ADVERSARIAL REVIEW M10).
+                var changed = new List<string>();
+                existing.Name = Later(existing.Name, c.Name, "name", changed);
+                existing.Callsign = Later(existing.Callsign, c.Callsign, "callsign", changed);
+                existing.DiscordName = Later(existing.DiscordName, c.DiscordName, "Discord name", changed);
+                existing.Team = Later(existing.Team, c.Team, "team", changed);
+                existing.TicketType = Later(existing.TicketType, c.TicketType, "ticket type", changed);
+                existing.TicketNumber = Later(existing.TicketNumber, c.TicketNumber, "ticket number", changed);
+                existing.Phone = Later(existing.Phone, c.Phone, "phone", changed);
+                existing.BuyerEmail = Later(existing.BuyerEmail, c.BuyerEmail, "buyer email", changed);
+
                 issues.Add(new RowIssue
                 {
                     Kind = RowIssueKind.MergedRepeat,
                     SourceRow = c.SourceRow,
-                    Message = $"Same player as row {existing.SourceRow}, so the rows were merged.",
+                    Message = changed.Count == 0
+                        ? $"Same player as row {existing.SourceRow}, so the rows were merged."
+                        : $"Same player as row {existing.SourceRow}, so the rows were merged. "
+                          + $"The later row's {Join(changed)} replaced the earlier one.",
                 });
                 continue;
             }
@@ -425,10 +460,10 @@ public static class ImportEngine
     /// The result still fits Tracking's 32 characters, so the suffix eats into the name rather than
     /// pushing past the limit.
     /// </summary>
-    private static string? FreeSuggestion(string? suggestion, Dictionary<string, string> seen)
+    private static string? FreeSuggestion(string? suggestion, HashSet<string> held)
     {
         if (suggestion is null) return null;
-        if (!seen.ContainsKey(CallsignRules.NormalizeForComparison(suggestion))) return suggestion;
+        if (!held.Contains(CallsignRules.NormalizeForComparison(suggestion))) return suggestion;
 
         for (var n = 2; n <= 99; n++)
         {
@@ -437,11 +472,35 @@ public static class ImportEngine
                 ? suggestion[..(CallsignRules.MaxLength - suffix.Length)]
                 : suggestion;
             var candidate = stem + suffix;
-            if (!seen.ContainsKey(CallsignRules.NormalizeForComparison(candidate))) return candidate;
+            if (!held.Contains(CallsignRules.NormalizeForComparison(candidate))) return candidate;
         }
 
         return null;   // 98 collisions on one callsign: the leader picks.
     }
+
+    /// <summary>
+    /// Picks the value a merged player keeps. A later non-empty value wins; a later blank never erases
+    /// what the earlier row had, because leaving a field empty on a resubmission is not a request to
+    /// delete it. A real change is named in the issue so the leader can see what moved.
+    /// </summary>
+    private static string? Later(string? earlier, string? later, string field, List<string> changed)
+    {
+        if (string.IsNullOrWhiteSpace(later)) return earlier;
+        if (!string.IsNullOrWhiteSpace(earlier)
+            && !string.Equals(earlier.Trim(), later.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            changed.Add(field);
+        }
+        return later;
+    }
+
+    /// <summary>"a", "a and b", or "a, b and c".</summary>
+    private static string Join(List<string> parts) => parts.Count switch
+    {
+        1 => parts[0],
+        2 => $"{parts[0]} and {parts[1]}",
+        _ => string.Join(", ", parts.Take(parts.Count - 1)) + $" and {parts[^1]}",
+    };
 
     private static string NameDiscordKey(string name, string discord) =>
         $"{name.Trim().ToLowerInvariant()}\u0001{discord.Trim().ToLowerInvariant()}";
@@ -461,6 +520,25 @@ public static class ImportEngine
         {
             if (string.IsNullOrWhiteSpace(existing)) continue;
             seen.TryAdd(CallsignRules.NormalizeForComparison(existing), "someone already on the roster");
+        }
+
+        // First pass: every callsign a real player actually holds, across the WHOLE file.
+        //
+        // Suggestions have to be checked against this rather than against the rows seen so far, because a
+        // suggestion reserved while walking the list could otherwise claim a callsign that a player further
+        // down the file genuinely holds. That player was then told their own callsign belonged to somebody
+        // who did not hold it, and under the duplicate rule they were the one asked to rename
+        // (ADVERSARIAL REVIEW M9).
+        var held = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var existing in opts.ExistingCallsigns)
+        {
+            if (!string.IsNullOrWhiteSpace(existing))
+                held.Add(CallsignRules.NormalizeForComparison(existing));
+        }
+        foreach (var candidate in candidates)
+        {
+            if (!string.IsNullOrWhiteSpace(candidate.Callsign) && CallsignRules.IsStorable(candidate.Callsign))
+                held.Add(CallsignRules.NormalizeForComparison(candidate.Callsign));
         }
 
         var players = new List<PlayerRow>(candidates.Count);
@@ -494,7 +572,7 @@ public static class ImportEngine
                 {
                     // A suggestion that is already somebody else's callsign just moves the problem, so it is
                     // made free before it is offered (Wolf, 2026-12-05 answer 4).
-                    var suggestion = FreeSuggestion(CallsignRules.Suggest(c.Callsign), seen);
+                    var suggestion = FreeSuggestion(CallsignRules.Suggest(c.Callsign), held);
                     var collided = suggestion is not null
                                    && !string.Equals(suggestion, CallsignRules.Suggest(c.Callsign), StringComparison.Ordinal);
 
@@ -513,9 +591,10 @@ public static class ImportEngine
                     rowIssues.Add(issue);
                     issues.Add(issue);
 
-                    // Reserve it, so two unstorable callsigns never get the same suggestion.
+                    // Reserve it, so two unstorable callsigns never get the same suggestion. This goes into
+                    // the held set only -- never into `seen`, which decides who is told to rename.
                     if (suggestion is not null)
-                        seen.TryAdd(CallsignRules.NormalizeForComparison(suggestion), c.Name ?? "a suggested callsign");
+                        held.Add(CallsignRules.NormalizeForComparison(suggestion));
                 }
             }
 

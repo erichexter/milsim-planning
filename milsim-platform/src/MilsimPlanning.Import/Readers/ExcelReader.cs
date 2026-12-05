@@ -115,6 +115,21 @@ internal static class ExcelReader
 
         var headers = kept[headerIndex].Cells.Select(h => h.Trim()).ToList();
 
+        // A merged band above the real header: "Buyer" spanning two columns, then "Attendee" spanning two,
+        // over "Name | Email | Name | Email". The band arrives as one filled cell followed by blanks, so on
+        // its own it looks like the header row, the REAL header row becomes a player called "Name", and the
+        // blank-headed columns get matched by their values instead -- which handed one attendee the buyer's
+        // address as his own (ADVERSARIAL REVIEW M11).
+        if (headerIndex + 1 < kept.Count && LooksLikeBand(headers))
+        {
+            var below = kept[headerIndex + 1].Cells.Select(h => h.Trim()).ToList();
+            if (LooksLikeLabels(below))
+            {
+                headers = Combine(headers, below);
+                headerIndex++;                       // the labels row is consumed, not a player
+            }
+        }
+
         // Drop trailing blank headers, which is what a stray far-right cell leaves behind.
         while (headers.Count > 0 && string.IsNullOrWhiteSpace(headers[^1])) headers.RemoveAt(headers.Count - 1);
         if (headers.Count == 0) return Grid.Fatal("That spreadsheet has no column headings.");
@@ -129,6 +144,60 @@ internal static class ExcelReader
         }
 
         return new Grid { Headers = headers, Rows = rows, SourceRowNumbers = lines };
+    }
+
+    /// <summary>
+    /// True for a row that looks like a merged band: at least one filled cell, at least one gap after a
+    /// filled one, and fewer filled cells than half the width.
+    /// </summary>
+    private static bool LooksLikeBand(List<string> row)
+    {
+        var filled = row.Count(c => !string.IsNullOrWhiteSpace(c));
+        if (filled == 0 || row.Count < 3) return false;
+        if (filled * 2 > row.Count) return false;
+
+        // A gap directly after a filled cell is the signature of a merged span.
+        for (var i = 0; i < row.Count - 1; i++)
+        {
+            if (!string.IsNullOrWhiteSpace(row[i]) && string.IsNullOrWhiteSpace(row[i + 1])) return true;
+        }
+        return false;
+    }
+
+    /// <summary>True when every cell is a short, non-empty label, which is what a header row is.</summary>
+    private static bool LooksLikeLabels(List<string> row)
+    {
+        if (row.Count == 0) return false;
+        var nonEmpty = row.Where(c => !string.IsNullOrWhiteSpace(c)).ToList();
+        if (nonEmpty.Count < 2) return false;
+        if (nonEmpty.Count * 2 <= row.Count) return false;      // mostly blank is not a header
+        return nonEmpty.All(c => c.Length <= 40);
+    }
+
+    /// <summary>
+    /// Forward-fills the band across the columns it spans and joins it to the label beneath, so
+    /// "Buyer / Attendee" over "Name / Email" becomes "Buyer Name", "Buyer Email", "Attendee Name",
+    /// "Attendee Email" -- headers the column matcher already knows by name.
+    /// </summary>
+    private static List<string> Combine(List<string> band, List<string> labels)
+    {
+        var width = Math.Max(band.Count, labels.Count);
+        var combined = new List<string>(width);
+        var current = string.Empty;
+
+        for (var i = 0; i < width; i++)
+        {
+            var above = i < band.Count ? band[i] : string.Empty;
+            var below = i < labels.Count ? labels[i] : string.Empty;
+
+            if (!string.IsNullOrWhiteSpace(above)) current = above.Trim();
+
+            combined.Add(string.IsNullOrWhiteSpace(below)
+                ? current
+                : string.IsNullOrWhiteSpace(current) ? below.Trim() : $"{current} {below.Trim()}");
+        }
+
+        return combined;
     }
 
     /// <summary>

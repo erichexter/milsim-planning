@@ -82,6 +82,41 @@ internal static class XlsxBuilder
         return path;
     }
 
+    /// <summary>
+    /// Writes a sheet with a MERGED two-row header: "Buyer" spanning two columns and "Attendee" spanning
+    /// two, over "Name | Email | Name | Email". This is how ticketing sites lay out an order export, and
+    /// it is the shape that handed an attendee the buyer's address (ADVERSARIAL REVIEW M11).
+    /// </summary>
+    internal static string WithMergedBandHeader()
+    {
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.Worksheets.Add("Orders");
+
+        sheet.Cell(1, 1).SetValue("Buyer");
+        sheet.Range(1, 1, 1, 2).Merge();
+        sheet.Cell(1, 3).SetValue("Attendee");
+        sheet.Range(1, 3, 1, 4).Merge();
+
+        sheet.Cell(2, 1).SetValue("Name");
+        sheet.Cell(2, 2).SetValue("Email");
+        sheet.Cell(2, 3).SetValue("Name");
+        sheet.Cell(2, 4).SetValue("Email");
+
+        sheet.Cell(3, 1).SetValue("Dana Ruiz");
+        sheet.Cell(3, 2).SetValue("dana@example.com");
+        sheet.Cell(3, 3).SetValue("Luis Ruiz");
+        sheet.Cell(3, 4).SetValue("luis@example.com");
+
+        sheet.Cell(4, 1).SetValue("Dana Ruiz");
+        sheet.Cell(4, 2).SetValue("dana@example.com");
+        sheet.Cell(4, 3).SetValue("Ana Ruiz");
+        sheet.Cell(4, 4).SetValue(string.Empty);          // no address of her own
+
+        var path = Path.Combine(Path.GetTempPath(), $"import-band-{Guid.NewGuid():N}.xlsx");
+        workbook.SaveAs(path);
+        return path;
+    }
+
     /// <summary>A small CSV splitter, enough for the fixtures this helper reads.</summary>
     private static List<string> SplitCsvLine(string line)
     {

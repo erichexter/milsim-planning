@@ -24,6 +24,12 @@ public enum RosterField
     Email,
     Callsign,
     Team,
+    /// <summary>
+    /// Which side the player is on, used ONLY to filter the file down to our own rows. It is never
+    /// emitted as a player field: BLUFOR is not a club, and sending it to Tracking as a team label is
+    /// how every imported player ended up labelled with their side (ADVERSARIAL REVIEW M8).
+    /// </summary>
+    Side,
     DiscordName,
     TicketNumber,
     TicketType,
