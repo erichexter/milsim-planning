@@ -69,8 +69,23 @@ public class GoogleFormTests
     }
 
     [Fact]
-    public void Phone_is_carried_when_the_form_asked_for_it()
+    public void Phone_is_recognized_but_left_unmapped_until_the_leader_asks()
     {
-        Parse().Players.Single(p => p.Name == "Cole Marsh").Phone.Should().Be("555-0102");
+        // Wolf, 2026-12-05 answer 1: the form may collect a phone number, but the roster does not take
+        // it unless the leader maps it on R03.
+        var preview = Parse();
+
+        preview.Columns.Single(c => c.SourceColumn == "Phone").Field.Should().Be(RosterField.DoNotImport);
+        preview.Players.Single(p => p.Name == "Cole Marsh").Phone.Should().BeNull();
+
+        var mapped = ImportEngine.Apply(preview, new MappingOverrides
+        {
+            ByName = new Dictionary<string, RosterField>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Phone"] = RosterField.Phone,
+            },
+        });
+
+        mapped.Players.Single(p => p.Name == "Cole Marsh").Phone.Should().Be("555-0102");
     }
 }

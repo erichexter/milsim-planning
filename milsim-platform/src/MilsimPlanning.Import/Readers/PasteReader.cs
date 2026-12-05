@@ -23,25 +23,57 @@ internal sealed record PastedPerson
 /// </summary>
 internal static partial class PasteReader
 {
-    /// <summary>Lines that are purely interface, whatever surrounds them.</summary>
-    private static readonly HashSet<string> ChromeLines = new(StringComparer.OrdinalIgnoreCase)
-    {
-        // Facebook list and profile chrome
-        "going", "interested", "invited", "maybe", "went", "can't go", "cant go",
-        "message", "add friend", "friends", "follow", "following", "respond", "invite",
-        "admin", "moderator", "admin · author", "author", "top fan", "group expert",
-        "see more", "see less", "view more comments", "view previous comments", "more",
-        "search", "guests", "event", "details", "discussion", "about", "all", "suggested for you",
-        "going to", "see all", "show more", "load more", "hide",
-        "like", "reply", "share", "comment", "edited", "suggested", "remove", "confirm",
-        "add to story", "write a comment", "all reactions", "most relevant", "newest",
-        // chat chrome
-        "delivered", "read", "sent", "seen", "you", "today", "yesterday",
-        "typing", "unsent a message", "you sent", "reacted to your message",
-        "joined the group", "left the group", "added to the group", "changed the group photo",
-        // Discord chrome
-        "online", "offline", "idle", "do not disturb", "members", "owner", "bot",
-    };
+    // ---------------------------------------------------------------------------------------------
+    // Noise vocabulary.
+    //
+    // Each category is its own named list so a real, redacted paste can be matched against it and a
+    // missing phrase is a one-line change (Wolf, 2026-12-05 answer 7). 222 -> 64 on the Facebook
+    // fixture is a DESIGN figure, not a contract: it proves the categories work together, and it is
+    // expected to move when a genuine sample arrives.
+    // ---------------------------------------------------------------------------------------------
+
+    /// <summary>Where the person sits in the event list.</summary>
+    internal static readonly string[] ListState =
+        ["going", "interested", "invited", "maybe", "went", "can't go", "cant go", "going to", "attending"];
+
+    /// <summary>Buttons that sit beside a name.</summary>
+    internal static readonly string[] ActionButtons =
+    [
+        "message", "add friend", "friends", "follow", "following", "respond", "invite", "remove",
+        "confirm", "like", "reply", "share", "comment", "write a comment", "add to story", "hide",
+    ];
+
+    /// <summary>Badges a group or page hangs on a member.</summary>
+    internal static readonly string[] Badges =
+    [
+        "admin", "moderator", "top fan", "top contributor", "group expert", "author", "admin · author",
+        "verified", "owner", "bot",
+    ];
+
+    /// <summary>Chrome that belongs to the page, not to any person.</summary>
+    internal static readonly string[] Navigation =
+    [
+        "see more", "see less", "see all", "show more", "load more", "view more comments",
+        "view previous comments", "more", "search", "guests", "event", "details", "discussion",
+        "about", "all", "suggested", "suggested for you", "most relevant", "newest", "edited",
+    ];
+
+    /// <summary>Status words a chat puts under a message.</summary>
+    internal static readonly string[] ChatStatus =
+    [
+        "delivered", "read", "sent", "seen", "you", "today", "yesterday", "typing",
+        "unsent a message", "you sent", "reacted to your message", "joined the group",
+        "left the group", "added to the group", "changed the group photo", "all reactions",
+    ];
+
+    /// <summary>Presence words from a Discord member list.</summary>
+    internal static readonly string[] DiscordPresence =
+        ["online", "offline", "idle", "do not disturb", "members", "streaming", "in a voice channel"];
+
+    /// <summary>Every category at once. Add a phrase to the category it belongs to, not here.</summary>
+    private static readonly HashSet<string> ChromeLines =
+        new(ListState.Concat(ActionButtons).Concat(Badges).Concat(Navigation)
+                     .Concat(ChatStatus).Concat(DiscordPresence), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>A line that is only a count of something, for example "2 mutual friends" or "14 comments".</summary>
     [GeneratedRegex(@"^\s*\d+[\d,.]*\s*(k|m)?\s+(mutual friend|mutual|friend|comment|repl|reaction|like|member|"
@@ -55,6 +87,11 @@ internal static partial class PasteReader
         + @"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}.*)\s*$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex TimestampLine();
+
+    /// <summary>"View 3 more replies", "View all 12 comments", "Hide 4 replies".</summary>
+    [GeneratedRegex(@"^\s*(view|hide|show|see)\s+(all\s+)?\d*\s*(more\s+)?(repl|comment|answer)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ViewMoreLine();
 
     /// <summary>A separator line of dots, bullets or dashes.</summary>
     [GeneratedRegex(@"^[\s\p{P}\p{S}]+$", RegexOptions.CultureInvariant)]
@@ -157,6 +194,7 @@ internal static partial class PasteReader
         if (ChromeLines.Contains(line)) return true;
         if (CountLine().IsMatch(line)) return true;
         if (TimestampLine().IsMatch(line)) return true;
+        if (ViewMoreLine().IsMatch(line)) return true;
         if (PunctuationOnly().IsMatch(line)) return true;
 
         // "Like · Reply · 3h" and friends: chrome once the separators are split away.

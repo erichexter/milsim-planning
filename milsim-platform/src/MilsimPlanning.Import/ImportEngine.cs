@@ -346,6 +346,29 @@ public static class ImportEngine
         return result;
     }
 
+    /// <summary>
+    /// Returns a storable callsign nobody holds yet, by adding a digit when the plain fold is taken.
+    /// The result still fits Tracking's 32 characters, so the suffix eats into the name rather than
+    /// pushing past the limit.
+    /// </summary>
+    private static string? FreeSuggestion(string? suggestion, Dictionary<string, string> seen)
+    {
+        if (suggestion is null) return null;
+        if (!seen.ContainsKey(CallsignRules.NormalizeForComparison(suggestion))) return suggestion;
+
+        for (var n = 2; n <= 99; n++)
+        {
+            var suffix = n.ToString();
+            var stem = suggestion.Length + suffix.Length > CallsignRules.MaxLength
+                ? suggestion[..(CallsignRules.MaxLength - suffix.Length)]
+                : suggestion;
+            var candidate = stem + suffix;
+            if (!seen.ContainsKey(CallsignRules.NormalizeForComparison(candidate))) return candidate;
+        }
+
+        return null;   // 98 collisions on one callsign: the leader picks.
+    }
+
     private static string NameDiscordKey(string name, string discord) =>
         $"{name.Trim().ToLowerInvariant()}\u0001{discord.Trim().ToLowerInvariant()}";
 
@@ -395,18 +418,30 @@ public static class ImportEngine
 
                 if (!CallsignRules.IsStorable(c.Callsign))
                 {
-                    var suggestion = CallsignRules.Suggest(c.Callsign);
+                    // A suggestion that is already somebody else's callsign just moves the problem, so it is
+                    // made free before it is offered (Wolf, 2026-12-05 answer 4).
+                    var suggestion = FreeSuggestion(CallsignRules.Suggest(c.Callsign), seen);
+                    var collided = suggestion is not null
+                                   && !string.Equals(suggestion, CallsignRules.Suggest(c.Callsign), StringComparison.Ordinal);
+
                     var issue = new RowIssue
                     {
                         Kind = RowIssueKind.UnstorableCallsign,
                         SourceRow = c.SourceRow,
                         Message = suggestion is null
                             ? $"Imported. Tracking cannot store {c.Callsign.Trim()}; please pick another."
-                            : $"Imported. Tracking cannot store {c.Callsign.Trim()}; we suggest {suggestion}.",
+                            : collided
+                                ? $"Imported. Tracking cannot store {c.Callsign.Trim()}; "
+                                  + $"{CallsignRules.Suggest(c.Callsign)} is taken, so we suggest {suggestion}."
+                                : $"Imported. Tracking cannot store {c.Callsign.Trim()}; we suggest {suggestion}.",
                         Suggestion = suggestion,
                     };
                     rowIssues.Add(issue);
                     issues.Add(issue);
+
+                    // Reserve it, so two unstorable callsigns never get the same suggestion.
+                    if (suggestion is not null)
+                        seen.TryAdd(CallsignRules.NormalizeForComparison(suggestion), c.Name ?? "a suggested callsign");
                 }
             }
 

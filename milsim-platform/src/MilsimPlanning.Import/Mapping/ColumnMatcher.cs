@@ -51,7 +51,7 @@ internal static class ColumnMatcher
         if (trimmed.Length > 0 && HeaderVocabulary.Exact.TryGetValue(Collapse(trimmed), out var exact))
         {
             if (!taken.Contains(exact) || exact == RosterField.Name)
-                return (exact, MatchConfidence.High);
+                return Decide(exact, MatchConfidence.High);
         }
 
         // 2. Otherwise a payment or postal column is refused before anything else looks at it.
@@ -73,13 +73,25 @@ internal static class ColumnMatcher
             {
                 if (!lower.Contains(fragment, StringComparison.Ordinal)) continue;
                 if (taken.Contains(field) && field != RosterField.Name) continue;
-                return (field, MatchConfidence.Medium);
+                return Decide(field, MatchConfidence.Medium);
             }
         }
 
         // 5. Nothing to go on. The leader chooses on R03.
         return (RosterField.DoNotImport, MatchConfidence.None);
     }
+
+    /// <summary>
+    /// Fields the engine recognizes but will not import unless the leader asks for them on R03.
+    /// Phone is here by Wolf's call: ticket exports often carry it, and a roster should not quietly
+    /// collect a phone number nobody asked it to keep.
+    /// </summary>
+    private static readonly RosterField[] OptIn = [RosterField.Phone];
+
+    private static (RosterField, MatchConfidence) Decide(RosterField field, MatchConfidence confidence) =>
+        OptIn.Contains(field)
+            ? (RosterField.DoNotImport, MatchConfidence.High)   // recognized, deliberately not mapped
+            : (field, confidence);
 
     /// <summary>Lower-case, collapse runs of space and strip the trailing colon forms often seen in exports.</summary>
     private static string Collapse(string header)
