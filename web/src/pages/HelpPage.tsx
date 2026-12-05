@@ -15,9 +15,10 @@ export function HelpPage() {
       <Card className="mt-4 p-6">
         <h2 className="m-0 text-[17px] font-semibold">Use BLUFOR Planning with an AI assistant</h2>
         <p className="mb-0 mt-2 text-[15px] leading-relaxed text-muted">
-          BLUFOR Planning has an MCP server at <span className="font-mono text-fg">https://blufor.hexception.com/plan/mcp</span>. Connect Claude, ChatGPT or
-          another MCP client with your BLUFOR account (or an API token from Tracking’s Settings › API tokens). The assistant sees only the plans you can
-          see, and anything that emails players, sends to Tracking or changes who has access asks you to confirm first.
+          BLUFOR Planning has an MCP server at <span className="break-all font-mono text-fg">https://blufor.hexception.com/plan/mcp</span>. Connect Claude,
+          ChatGPT or another MCP client with your BLUFOR account (or an API token from Tracking’s Settings › API tokens). The assistant sees only the plans
+          you can see. For now it can tell you who you are signed in as and list your plans; the setup tools come next, and anything that emails
+          players, sends to Tracking or changes who has access will ask you to confirm first.
         </p>
       </Card>
     </main>
