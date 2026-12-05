@@ -18,5 +18,5 @@ T(c, X, 484, "Joining someone's side?", { size: 15, weight: 700, color: W.fg });
 T(c, X, 510, "Open the link your faction leader sent you (Discord, email or text). It brings you straight to their side.", { size: 14, color: W.muted, w: 860 });
 T(c, X, 560, "Running the whole event at your field?", { size: 15, weight: 700, color: W.fg });
 T(c, X, 586, "For a small field's once-a-year event: copy last year's event, two sides, sign-up and gate check-in.", { size: 14, color: W.muted, w: 860 });
-link(c, X, 614, "Small-field annual event (path B) →", { size: 14 });
+link(c, X, 614, "Run your field's annual event →", { size: 14 });
 return b.name;

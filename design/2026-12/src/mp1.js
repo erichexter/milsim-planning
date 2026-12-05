@@ -14,8 +14,8 @@ const mp = G(em, "map preview", 24, 64, 560, 342, null, { r: 10, stroke: W.line 
 aerial(mp, 0, 0, 560, 342, 21); aoOverlay(mp, 0, 0, 560, 342, { cell: 70 });
 objective(mp, 380, 100, "CP1"); objective(mp, 170, 250, "CP2"); objective(mp, 430, 240, "CP3");
 const fob = G(mp, "poi: FOB North (Raven only)", 120, 70, 70, 22, FX.bluBg, { r: 6, stroke: FX.blu }); TC(fob, 0, 0, 22, "FOB N", { size: 11, weight: 700, color: FX.bluFg, w: 70, align: "center" });
-const rows = [["AO boundary", "Drawn by you from kestrel-field-map.pdf · 2.4 km²", "ok"], ["Base layer", "Kestrel drone survey (tile URL) · test passed (13, 18)", "ok"],
-  ["Zoom range", "13 – 18 · " + PACK.tiles + ", " + PACK.size + " per phone", "ok"], ["Points and zones", "9 points, 2 zones · who sees each one", "ok"], ["Grid", "Military grid (MGRS-style), labels on", "ok"]];
+const rows = [["AO boundary", "Drawn by you, traced over kestrel-field-map.pdf · 2.4 km²", "ok"], ["Base layer", "Satellite · test passed (13, 16)", "ok"],
+  ["Zoom range", "13 – 16 · " + PACK.tiles + ", " + PACK.size + " per phone", "ok"], ["Points and zones", "9 points, 2 zones · 1 leaders-only point stays in Planning", "ok"], ["Grid", "Military grid (MGRS-style), labels on", "ok"]];
 rows.forEach(([t, s, st], i) => { const ry = 70 + i * 66; IC(em, "check", 608, ry + 4, 18, W.ok, 2.4); T(em, 636, ry, t, { size: 14.5, weight: 600, color: W.fg }); T(em, 636, ry + 22, s, { size: 13, color: W.muted, w: 440, lh: 1.4 }); if (i < rows.length - 1) hr(em, 636, ry + 58, 452); });
 // files and links
 T(c, 40, 574, "Files and links for Raven", { size: 17, weight: 700, color: W.fg });

@@ -15,10 +15,11 @@ wInput(k, 600, 24, "Cap", { w: 120, value: "200", mono: true, hint: "Optional" }
 wInput(k, 28, 118, "Co-leaders (optional), by email", { w: 560, placeholder: "jo.park@example.com", hint: "Add now or later in Faction settings. You can run Raven alone." });
 const o = card(c, X, 418, 880, 230, { name: "opponent (optional)" });
 T(o, 24, 20, "The other side", { size: 16, weight: 700, color: W.fg }); chip(o, 24 + tw("The other side", 16, 700) + 12, 22, "Optional", "muted");
-T(o, 24, 46, "Just a name for your briefing and map. They do not need BLUFOR and never see your plan.", { size: 13.5, color: W.muted, w: 820 });
+T(o, 24, 46, "Just a name for your briefing and map.", { size: 13.5, color: W.muted, w: 820 });
 wInput(o, 24, 78, "Name", { w: 300, value: "Red Cell" });
 wLabel(o, 340, 78, "Color"); const sw2 = G(o, "color", 340, 98, 64, 36, W.panel, { r: 8, stroke: CTRL }); R(sw2, 10, 9, 18, 18, FX.red, { r: 4 }); IC(sw2, "chevDown", 38, 9, 18, W.muted);
-wInput(o, 420, 78, "About how many", { w: 160, value: "200", mono: true });
-wCheck(o, 24, 168, false, "Invite their leader to plan with BLUFOR too. Your plans stay private either way.", { w: 820 });
+wInput(o, 420, 78, "About how many", { w: 160, value: "200", mono: true, hint: "For your briefing only" });
+wCheck(o, 24, 168, false, "Invite their leader to plan with BLUFOR too. Your plans stay private either way.", { w: 560 });
+T(o, 600, 170, "Ticking shows an email field.", { size: 12.5, color: W.muted, w: 256 });
 actionBar(b, 900 - 72, "Back", [["Next: your people", "primary"]], { x: X });
 return b.name;

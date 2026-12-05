@@ -13,4 +13,7 @@ evs.forEach(([n, d, st, s, f], i) => { const k = card(c, 16, 146 + i * 138, 358,
   T(k, 16, 14, n, { size: 16, weight: 700, color: W.fg, w: 230 }); chip(k, 358 - 16 - Math.round(tw(st[0].toUpperCase(), 11, 700) + 32), 14, st[0], st[1], { dot: true });
   T(k, 16, 40, d, { size: 13, color: W.muted }); bar(k, 16, 74, 326, f, { color: st[1] === "live" ? W.ok : f < 0.5 ? W.warn : W.accent }); T(k, 16, 92, s, { size: 13, color: W.fg }); });
 mUrl(b, PLAN_URL);
+kicker(c, 16, 436, "Sides I help plan · 1");
+const hp = card(c, 16, 460, 358, 78, { name: "helping: Blue Force" });
+R(hp, 16, 16, 4, 44, FX.blu, { r: 2 }); T(hp, 30, 14, "Blue Force", { size: 16, weight: 700, color: W.fg }); T(hp, 30, 40, "Lone Star Winter Op · Jan 23 · co-leader", { size: 13, color: W.muted, w: 310 });
 return b.name;

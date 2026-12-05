@@ -9,7 +9,7 @@ tabsRow(c, 40, 80, ["General", "Staff", "Visibility", "Danger zone"], "Danger zo
 const k = card(c, 40, 140, 760, 330, { name: "withdraw", stroke: "#5A2A26" });
 T(k, 24, 20, "Withdraw Raven from OP: KESTREL RIDGE", { size: 17, weight: 700, color: W.err });
 T(k, 24, 50, "Raven is in BLUFOR Tracking. Withdrawing:", { size: 14, color: W.fg });
-["Emails Raven's 164 players and staff (you edit the message)", "Posts the order “Raven is withdrawn” in Raven's game", "Ends Raven's game in Tracking; nothing is deleted, the record stays", "Closes Raven's link and waitlist"].forEach((l, i) => { IC(k, "check", 24, 82 + i * 30, 16, W.muted, 2.4); T(k, 50, 80 + i * 30, l, { size: 13.5, color: W.fg, w: 680 }); });
+["Emails Raven's 164 players and co-leaders (you edit the message)", "Posts the order “Raven is withdrawn” in Raven's game", "Ends Raven's game in Tracking. This cannot be undone; nothing is deleted", "Closes Raven's link and waitlist"].forEach((l, i) => { IC(k, "check", 24, 82 + i * 30, 16, W.muted, 2.4); T(k, 50, 80 + i * 30, l, { size: 13.5, color: W.fg, w: 680 }); });
 T(k, 24, 210, "Tickets are not refunded here: that is the event's. If the event is cancelled, withdraw Raven here.", { size: 13, color: W.muted, w: 712, lh: 1.45 });
 wBtn(k, 24, 266, "Withdraw Raven…", { kind: "danger", w: 180 }); T(k, 220, 276, "You type the side name to confirm.", { size: 13, color: W.muted });
 const f = card(c, 40, 486, 760, 170, { name: "delete plan" });

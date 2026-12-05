@@ -5,7 +5,7 @@ let y = mHeader(b, { signedOut: true, product: "" });
 const c = G(b, "content", 0, y, 390, b.height - y - 82, W.bg);
 T(c, 20, 32, "BLUFOR", { size: 13, weight: 800, color: LIME, ls: 2 });
 T(c, 20, 56, "Run your side like a unit.", { size: 34, weight: 800, color: W.fg, w: 350, lh: 1.15 });
-T(c, 20, 146, "Recruit, organize and brief your faction on the web. Play it in BLUFOR Tracking, also without signal.", { size: 16, color: W.muted, w: 350, lh: 1.5 });
+T(c, 20, 146, "Recruit, organize and brief your faction on the web. Your players use BLUFOR Tracking, also without signal.", { size: 16, color: W.muted, w: 350, lh: 1.5 });
 wBtn(c, 20, 240, "Plan my side, free", { w: 350, h: 48, size: 16 }); wBtn(c, 20, 298, "Get BLUFOR Tracking", { kind: "ghost", w: 350, h: 48, size: 16 });
 link(c, 20, 1224, "Running the whole event? For small fields →", { size: 14 });
 [["BLUFOR Planning", "Web · before the event", "Plan your side: recruiting, units, OPORD, map, radio.", "map", "#18213A", "#7FA6FF"], ["BLUFOR Tracking", "Phone · on game day", "Live map of your side, squads, orders. Works offline.", "locate", "#1A2614", LIME]].forEach(([n, s, d, ic, bg, col], i) => {

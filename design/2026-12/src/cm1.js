@@ -7,13 +7,13 @@ pTitle(c, "Announcements", "Email Raven, or only its leaders or staff. Players w
 const k = card(c, 40, 140, 640, 640, { name: "compose" });
 T(k, 24, 20, "New announcement", { size: 17, weight: 700, color: W.fg });
 wLabel(k, 24, 58, "To");
-const aud = [["Everyone on Raven", true], ["Leaders only", false], ["Raven staff", false], ["Not in a squad yet", false], ["No BLUFOR account yet", false]];
+const aud = [["Everyone on Raven", true], ["Leaders only", false], ["Co-leaders", false], ["Not in a squad yet", false], ["No BLUFOR account yet", false]];
 let ax = 24, ay = 80; aud.forEach(([t, on]) => { const w = tw(t, 13.5, 600) + 30; if (ax + w > 616) { ax = 24; ay += 42; }
   const g = G(k, "audience: " + t, ax, ay, w, 34, on ? "#18213A" : W.panel, { r: 17, stroke: on ? W.accent : W.line }); TC(g, 0, 0, 34, t, { size: 13.5, weight: 600, color: on ? "#7FA6FF" : W.fg, w, align: "center" }); ax += w + 8; });
 T(k, 24, ay + 46, "164 Raven players by email · 157 also see it on their Raven page", { size: 13, color: W.muted });
 wInput(k, 24, ay + 80, "Subject", { w: 592, value: "Gate moves to 06:30 Saturday" });
 textarea(k, 24, ay + 158, 592, 170, "Message", "The event moved the gate to 06:30 (chrono lines were long last time). Game start (09:00) does not change.\n\nRaven forms up at FOB North at 08:15.\n— BARON", {});
-wCheck(k, 24, ay + 366, true, "Also pin it on Raven's page", { w: 300 }); chip(k, 340, ay + 366, "Started from an Event facts change", "muted");
+wCheck(k, 24, ay + 366, true, "Also pin it on Raven's page", { w: 300 }); chip(k, 340, ay + 364, "From an Event facts change", "muted");
 wBtn(k, 640 - 24 - 150, 640 - 60, "Send to 164", { w: 150, icon: "send" }); wBtn(k, 640 - 24 - 150 - 12 - 156, 640 - 60, "Send test to me", { kind: "ghost", w: 156 });
 const h = card(c, 696, 140, 456, 640, { name: "history" });
 T(h, 20, 20, "Sent", { size: 17, weight: 700, color: W.fg });

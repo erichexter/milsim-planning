@@ -22,7 +22,7 @@ W.accent = "#2F6BEB"; W.focus = "#6B9BFF";
 const LINK = "#6B9BFF", CTRL = "#636B7E";
 // Light variant (Planning only: print and daylight reading). Same hues, re-balanced for contrast >= 4.5:1.
 const LIGHT = { bg: "#F5F6F8", panel: "#FFFFFF", line: "#D9DEE7", fg: "#151922", muted: "#5A6375", accent: "#2C63E0",
-  err: "#C8372D", ok: "#16855A", warn: "#A86A12", ink: "#EDF0F5", focus: "#2C63E0" };
+  err: "#C8372D", ok: "#16855A", warn: "#9A6110", ink: "#EDF0F5", focus: "#2C63E0" };
 
 Object.assign(ICON, {
   mail: "M3 6h18v12H3zM3 6l9 7 9-7",
@@ -307,16 +307,16 @@ const PLAYERS = [
 ];
 // Raven-only roster rows (path A: a faction workspace never holds the other side's players)
 const RAVEN = PLAYERS.filter(r => r[4] === "blu").concat([
-  ["Jo Park", "jo.park@example.com", "ATLAS", "Hill Country AS", "blu", "Command", "Faction staff", "Active"],
+  ["Jo Park", "jo.park@example.com", "ATLAS", "Hill Country AS", "blu", "Command", "Co-leader", "Active"],
   ["Kai Lund", "kai.lund@example.com", "BISHOP", "Bravo-6", "blu", "—", "Player", "Not invited"],
   ["Mia Cruz", "mia.c@example.com", "JUNO", "—", "blu", "1st Plt · 1-3", "Squad leader", "Active"]]);
-const ACCT = { "Active": ["ok", "Active"], "Invited": ["open", "Invited"], "Not invited": ["muted", "Not invited"] };
+const ACCT = { "Active": ["ok", "Confirmed"], "Invited": ["warn", "Not confirmed"], "Not invited": ["muted", "Not emailed yet"] };
 // squad card: members [[callsign, name, roleTag]], o: leader, count, cap, drop (dashed drop target), dim
 function squadCard(p, x, y, w, name, members, o = {}) {
   const h = 48 + (members.length + (o.more ? 1 : 0)) * 34 + (o.drop ? 40 : 10);
   const g = G(p, "squad: " + name, x, y, w, h, o.drop ? "#18213A" : W.panel, { r: 10, stroke: o.drop ? W.accent : W.line, sw: o.drop ? 2 : 1 });
   T(g, 14, 12, name, { size: 14.5, weight: 700, color: W.fg });
-  const cnt = `${o.count ?? members.length}/${o.cap || 10}`; rlink(g, w - 14, 13, cnt, { size: 13, weight: 600, color: (o.count ?? members.length) >= (o.cap || 10) ? W.warn : W.muted, font: MONO });
+  const full = (o.count ?? members.length) >= (o.cap || 10); const cnt = `${full ? "full · " : ""}${o.count ?? members.length}/${o.cap || 10}`; rlink(g, w - 14, 13, cnt, { size: 13, weight: 600, color: (o.count ?? members.length) >= (o.cap || 10) ? W.warn : W.muted, font: MONO });
   hr(g, 0, 40, w);
   members.forEach(([cs, nm, tag], i) => { const ry = 46 + i * 34;
     if (!o.readOnly) IC(g, "grip", 8, ry + 7, 16, "#4A5060", 3);
@@ -341,7 +341,7 @@ const NAV_PLAYER = [["home", "My assignment"], ["book", "Briefing"], ["map", "Ma
 const NAV_LEADER = [["home", "My assignment"], ["book", "Briefing"], ["map", "Map"], ["users", "Roster"], ["layers", "Units"], ["radio", "Radio"]];
 // B4 (review): every section has a side. Side-specific plans live only in that side's sections.
 const BRIEF = [["Situation", "Everyone on Raven", "pub"], ["Mission (OPORD)", "Everyone on Raven", "edit"], ["Schedule", "Everyone on Raven", "pub"], ["Comms", "Everyone on Raven", "pub"],
-  ["SOP", "Everyone on Raven", "pub"], ["What to bring", "Everyone on Raven", "pub"], ["Leaders' annex", "Leaders only", "draft"], ["Field rules", "Copied from the event's site · read only", "pub"]];
+  ["SOP", "Everyone on Raven", "pub"], ["What to bring", "Everyone on Raven", "pub"], ["Leaders' annex", "Leaders only", "draft"], ["Field rules", "Pasted from the event's rules", "pub"]];
 
 // Penpot cannot create an empty text shape; skip empty strings instead of failing the whole board.
 { const T0 = T; T = (p, x, y, s, o) => (s === "" || s == null) ? null : T0(p, x, y, s, o); }
@@ -392,6 +392,6 @@ function newWork(p, x, y, label = "NEW TRACKING WORK") {
 // Event times (M5): Planning owns gate, start, end and time zone. Tracking stores only StartsAt.
 const TIMES = { gate: "Sat Dec 12, 06:30", start: "Sat Dec 12, 09:00", end: "Sun Dec 13, 13:00", tz: "Central (America/Chicago)", inviteEnds: "Sun Dec 13, 09:00" };
 // Offline pack (M6): Tracking's formula — tiles × 50 KiB; warn above 12,000 tiles, refuse above 40,000; event pack max zoom 18.
-const PACK = { zoom: "13–18", tiles: "≈ 260 tiles", size: "about 13 MB" };
+const PACK = { zoom: "13–16", tiles: "≈ 30 tiles", size: "about 1.5 MB" };
 // Radio (M17): legal US channels by default (FRS/GMRS/MURS); licensed bands are opt-in.
 const NETS_RAVEN = [["Command", "BARON", "GMRS 20", "462.6750", "GMRS 18 · 462.6250"], ["Hammer (1st Plt)", "KNOX", "FRS 1", "462.5625", "FRS 2 · 462.5875"], ["Viper (1-1)", "VIPER", "FRS 8", "467.5625", "—"], ["Anvil (2nd Plt)", "—", "FRS 3", "462.6125", "FRS 4 · 462.6375"], ["Event marshals", "—", "MURS 1", "151.8200", "—"]];

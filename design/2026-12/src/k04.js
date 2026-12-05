@@ -1,20 +1,22 @@
 // @page 09 · Path B: small-field annual event
-// K04 Path B gate on game morning, on a staff phone: check in signed-up players and add walk-ups; a walk-up is put on
-// the smaller side and gets the side's Tracking join code. Needs signal; an offline gate record is Tracking work (T4).
-const b = board("K04 · Path B: small-field annual event — gate check-in and walk-ups — mobile 390", 3080, 0, 390, 900);
-let y = mHeader(b, { back: true, title: "Gate", sub: "Winter Op 2027 · Sat Jan 16", user: ["DM"] });
-const c = G(b, "content", 0, y, 390, b.height - y - 82, W.bg);
-[["In", "81", W.ok], ["Signed up", "96", W.fg], ["Walk-ups", "7", LINK]].forEach(([l, v, col], i) => { const k = card(c, 16 + i * 122, 12, 114, 70, { name: "stat: " + l }); kicker(k, 12, 10, l, { size: 10.5 }); T(k, 12, 30, v, { size: 24, weight: 800, color: col }); });
-search(c, 16, 96, 358, "Name or callsign");
-const rows = [["Ana Diaz", "ROOK", "Blue · Charlie", false], ["Ben Ortiz", "FLINT", "Red · Alpha", true], ["Cam Lee", "TANK", "Red · Delta", false]];
-rows.forEach(([n, cs, sd, inn], i) => { const r = G(c, "player: " + cs, 16, 146 + i * 64, 358, 56, W.panel, { r: 10, stroke: W.line });
-  T(r, 14, 9, cs + " · " + n, { size: 14.5, weight: 600, color: W.fg }); T(r, 14, 31, sd, { size: 12.5, color: W.muted });
-  if (inn) chip(r, 358 - 14 - 70, 17, "In", "ok", { w: 70 }); else wBtn(r, 358 - 14 - 100, 10, "Check in", { w: 100, h: 36, sm: true }); });
-const w = card(c, 16, 350, 358, 236, { name: "walk-up" });
-T(w, 16, 14, "Walk-up", { size: 16, weight: 700, color: W.fg });
-wInput(w, 16, 44, "Name", { w: 158, value: "Eli Moss" }); wInput(w, 184, 44, "Callsign", { w: 158, value: "FROST", mono: true });
-T(w, 16, 124, "Goes to Red (47 vs 49) · squad Echo", { size: 13.5, color: W.fg }); rlink(w, 342, 124, "Change");
-wBtn(w, 16, 164, "Add and show Red's QR", { w: 326, h: 42, icon: "qr" });
-newWork(c, 16, 600, "OFFLINE GATE RECORD: NEW TRACKING WORK (T4)");
-mUrl(b, PLAN_URL + "/e/cedar-hill-winter-op-2027/gate");
+// K04 Path B gate, in BLUFOR Tracking on Dee's phone (review 2 M14). Choice: the gate lives in Tracking, not in
+// Planning. Planning is online only; the gate is where signal is worst, and Tracking already works offline. Players
+// do not need the app: check-in is by name, and a walk-up is added to the roster (callsign, side, squad) on the spot.
+// The app is optional for them (Hex default 5). Offline gate record + offline walk-up add = NEW TRACKING WORK (T4).
+const b = board("K04 · Path B: small-field annual event — gate in Tracking, works offline — iPhone 17 Pro", 4620, 0, 402, 874, I.bg);
+iStatus(b);
+const g = G(b, "nav", 0, 54, 402, 44, null); IC(g, "chevLeft", 14, 10, 24, I.blue, 2.6); TC(g, 38, 0, 44, "Game", { size: 17, color: I.blue });
+T(b, 20, 104, "Gate", { size: 30, weight: 800, color: I.fg });
+T(b, 20, 144, "Winter Op 2027 · Blue and Red", { size: 15, color: I.sec });
+const off = G(b, "offline state", 20, 174, 362, 40, "#3A2A10", { r: 12 }); IC(off, "wifiOff", 12, 10, 20, "#FFB340", 2.2); TC(off, 42, 0, 40, "No signal · 6 check-ins saved, sync later", { size: 14, weight: 600, color: "#FFB340" });
+[["In", "81"], ["Signed up", "96"], ["Walk-ups", "7"]].forEach(([l, v], i) => { const k = G(b, "stat: " + l, 20 + i * 122, 226, 114, 64, I.g1, { r: 12 }); T(k, 12, 8, l, { size: 13, color: I.sec }); T(k, 12, 28, v, { size: 24, weight: 800, color: I.fg }); });
+iField(b, 20, 302, 362, { placeholder: "Name or callsign", icon: "search", h: 44 });
+iList(b, 20, 358, 362, [
+  { title: "ROOK · Ana Diaz", sub: "Blue · Charlie · no app, fine", trail: "Check in", trailColor: I.blue, trailWeight: 600 },
+  { title: "FLINT · Ben Ortiz", sub: "Red · Alpha", pill: "In" },
+  { title: "TANK · Cam Lee", sub: "Red · Delta", trail: "Check in", trailColor: I.blue, trailWeight: 600 },
+], { rh: 60 });
+iList(b, 20, 554, 362, [{ title: "Add a walk-up", sub: "To Red (47 vs 49), squad Echo", icon: "userPlus", iconBg: "#16263F", iconColor: I.blue, chevron: true }], { rh: 64, footer: "Uses the app? Show Red's code after adding them. No app? They play without the live map." });
+newWork(b, 20, 708, "OFFLINE GATE + WALK-UP: NEW TRACKING WORK (T4)");
+iHome(b);
 return b.name;

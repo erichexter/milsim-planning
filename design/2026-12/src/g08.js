@@ -8,7 +8,7 @@ stateChip(b, 20, 108, "SAT 9:00 AM", "up"); T(b, 140, 110, "Not started yet", { 
 T(b, 20, 140, "OP: KESTREL RIDGE", { size: 30, weight: 800, color: I.fg }); T(b, 20, 180, "Task Force Raven · Sat, Dec 12 · Kestrel Ranch", { size: 15, color: I.sec });
 const mp = G(b, "map preview", 20, 212, 362, 118, null, { r: 16 }); aerial(mp, 0, 0, 362, 118, 44); aoOverlay(mp, 0, 0, 362, 118, { cell: 60 });
 iBtn(b, 20, 342, 362, "Download map for the field", { icon: "download", h: 52 });
-T(b, 20, 402, "About 13 MB · do it before you drive out", { size: 14, color: I.sec, w: 362 });
+T(b, 20, 402, "About 1.5 MB · do it before you drive out", { size: 14, color: I.sec, w: 362 });
 iList(b, 20, 440, 362, [
   { title: "1-1 Viper · Squad leader", sub: "1st Plt “Hammer” · Raven", icon: "shield", iconBg: "#0F2E2C", iconColor: "#5FD8CC", chevron: true },
   { title: "Event briefing", sub: "6 sections, 2 files · offline", icon: "book", chevron: true },

@@ -20,5 +20,5 @@ NETS_RAVEN.forEach(r => { r.forEach((v, k) => T(b, 66 + [0, 170, 260, 370, 470][
 T(b, 56, y + 8, "GMRS 20 needs a GMRS license (one per family). FRS and MURS need no license.", { size: 11.5, color: W.muted }); y += 40;
 h2("Your unit"); p("1st Platoon “Hammer” (KNOX) › 1-1 Viper. Squad leader: VIPER (you). 9 players.", 1);
 hr(b, 56, 1123 - 64, 682); T(b, 56, 1123 - 50, PLAN_URL + "/f/raven-kestrel-ridge/briefing · page 1 of 1", { size: 11, color: W.muted });
-T(b, 794 - 56 - 330, 1123 - 50, "In the field: BLUFOR Tracking › Event briefing, without signal.", { size: 11, color: W.muted, w: 330, align: "right" });
+T(b, 56, 1123 - 34, "In the field: BLUFOR Tracking › Event briefing, without signal.", { size: 11, color: W.muted });
 return b.name;

@@ -9,5 +9,5 @@ wBtn(c, X + Wd - 250, 34, "Plan my side for an event", { w: 250, icon: "plus" })
 tabsRow(c, X, 96, ["Upcoming", "Past"], "Upcoming", { w: Wd });
 for (let i = 0; i < 3; i++) { const k = card(c, X, 160 + i * 132, Wd, 120, { name: "skeleton row" });
   skel(k, 20, 20, 64, 80, { r: 10 }); skel(k, 104, 24, 260, 18); skel(k, 104, 54, 420, 12); skel(k, 104, 80, 220, 12); skel(k, Wd - 330, 46, 200, 8, { r: 4 }); skel(k, Wd - 110, 40, 90, 38, { r: 8 }); }
-T(c, X, 572, "Still loading… the server can take up to 20 seconds to wake up.", { size: 13.5, color: W.muted });
+T(c, X, 572, "Still loading… If this takes more than 10 seconds, try again.", { size: 13.5, color: W.muted });
 return b.name;

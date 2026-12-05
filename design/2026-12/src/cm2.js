@@ -27,10 +27,11 @@ const rows = [
 ];
 table(c, 40, 228, 760, cols, rows, { rh: 52, hl: [3, 4] });
 T(c, 40, 228 + 42 + 6 * 52 + 14, "GMRS needs a license (one per family, covers the whole family). FRS 8–14 are low power. MURS needs no license. Licensed bands such as amateur 2 m are off; turning them on warns that every operator needs a license.", { size: 13, color: W.muted, w: 760, lh: 1.5 });
+T(c, 40, 228 + 42 + 6 * 52 + 62, "FRS channels need Part 95 FRS-certified radios. A radio programmed from a CHIRP file is not one.", { size: 12.5, color: W.warn, w: 760 });
 const al = card(c, 816, 114, 336, 760, { name: "change log" });
 T(al, 20, 18, "Change log", { size: 16, weight: 700, color: W.fg }); rlink(al, 316, 19, "Export CSV", { size: 14 });
 filterBtn(al, 20, 52, "All nets", { w: 140 }); filterBtn(al, 168, 52, "Last 30 days", { w: 148 });
-T(al, 20, 100, "Raven staff only.", { size: 12.5, color: W.muted, w: 296 });
+T(al, 20, 100, "Co-leaders only.", { size: 12.5, color: W.muted, w: 296 });
 const log = [["Dec 4, 21:10", "ATLAS", "Spear primary FRS 5 → FRS 3"], ["Dec 4, 20:55", "BARON", "Anvil primary set FRS 3"], ["Dec 3, 18:32", "BARON", "Marked MURS 1 as the event's marshal net"], ["Dec 2, 09:15", "KNOX", "Hammer alternate FRS 7 → FRS 2"], ["Nov 30, 16:38", "BARON", "Command, Hammer, Anvil copied from your plan for OP: IRON RIDGE"]];
 log.forEach(([t, who, what], i) => { const ry = 136 + i * 84; T(al, 20, ry, t + " · " + who, { size: 12.5, color: W.muted, font: MONO }); T(al, 20, ry + 22, what, { size: 13.5, color: W.fg, w: 296, lh: 1.4 }); if (i < log.length - 1) hr(al, 20, ry + 72, 296); });
 return b.name;

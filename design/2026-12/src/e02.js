@@ -16,6 +16,6 @@ const it = [["Event facts", "done"], ["Recruiting", "done"], ["Roster: 26 not as
 it.forEach(([t, s], i) => { const ry = 72 + i * 46; const col = s === "done" ? W.ok : s === "warn" ? W.warn : W.err;
   IC(rc, s === "done" ? "check" : "warn", 16, ry + 12, 18, col, 2.4); TC(rc, 46, ry, 46, t, { size: 14.5, color: s === "done" ? W.fg : col, weight: s === "done" ? 400 : 600 });
   IC(rc, "chevRight", 358 - 34, ry + 14, 16, W.muted); if (i < it.length - 1) hr(rc, 46, ry + 45, 296); });
-const gl = G(c, "send note", 16, 710, 358, 64, W.ink, { r: 10, stroke: W.line }); IC(gl, "info", 14, 22, 20, "#7FA6FF"); T(gl, 46, 12, "Sending to Tracking, the map editor and the unit builder need a computer.", { size: 13.5, color: W.fg, w: 296, lh: 1.4 });
+const gl = G(c, "send note", 16, 710, 358, 64, W.ink, { r: 10, stroke: W.line }); IC(gl, "info", 14, 22, 20, "#7FA6FF"); T(gl, 46, 12, "Sending and the map editor need a computer. Squads build best on a computer; you can move players here.", { size: 13.5, color: W.fg, w: 296, lh: 1.4 });
 mUrl(b, PLAN_URL + "/f/raven-kestrel-ridge");
 return b.name;

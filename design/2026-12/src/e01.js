@@ -20,10 +20,10 @@ stats.forEach(([l, v, s, f, col], i) => { const k = card(c, 40 + i * (sw + 16), 
   kicker(k, 20, 18, l); T(k, 20, 40, v, { size: 32, weight: 800, color: W.fg }); T(k, 20, 84, s, { size: 13, color: i === 2 ? W.warn : W.muted });
   if (f) bar(k, 20, 108, sw - 40, f, { color: col }); });
 const rc = card(c, 40, y + 152, 680, 600, { name: "readiness checklist" });
-cardHead(rc, "Ready to send Raven to Tracking?", { sub: "Sending creates Raven's game in BLUFOR Tracking. Only Raven is sent; nobody else needs BLUFOR." });
+cardHead(rc, "Ready to send Raven to Tracking?", { sub: "Sending creates Raven's game in BLUFOR Tracking. Only Raven is sent." });
 const steps0 = [
   ["Event facts", "Gate 06:30 · game Sat 09:00 – Sun 13:00 · Central time", "done", "View"],
-  ["Recruiting", "Raven link open until Dec 10 · CSV from your Discord form imported", "done", "Open"],
+  ["Recruiting", "Raven link open until Dec 10 · 158 from your sign-up sheet · 6 approved link joins", "done", "Open"],
   ["Roster", "164 signed up · 138 in a squad · 26 not assigned", "warn", "Assign 26"],
   ["Units", "5 platoons · 14 squads · 2nd Plt “Anvil” and 2-2 have no leader", "warn", "Fix"],
   ["Briefing", "OPORD, comms and SOP: 6 sections published", "done", "Open"],
@@ -42,7 +42,7 @@ IC(gl, "play", 16, 16, 20, W.ok); TC(gl, 46, 0, 52, "Required items done · 2 re
 wBtn(gl, 640 - 12 - 200, 8, "Review and send", { w: 200, h: 36 });
 const rx = 40 + 680 + 16, rw = 1112 - 680 - 16;
 const st = card(c, rx, y + 152, rw, 236, { name: "faction staff" });
-cardHead(st, "Raven staff", { action: "Manage" });
+cardHead(st, "Leaders", { action: "Manage" });
 [["BA", "BARON (you)", "Faction leader"], ["AT", "ATLAS · Jo Park", "Co-leader"], ["KN", "KNOX · Marcus Lee", "1st Platoon leader"]].forEach(([a, n, r], i) => { const ry = 58 + i * 52;
   ini(st, 20, ry, a, 32, { fill: FX.bluBg, color: FX.bluFg }); T(st, 64, ry, n, { size: 14, weight: 600, color: W.fg }); T(st, 64, ry + 19, r, { size: 12.5, color: W.muted }); });
 const ac = card(c, rx, y + 152 + 252, rw, 348, { name: "recent activity" });

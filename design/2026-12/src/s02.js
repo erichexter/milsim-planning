@@ -8,6 +8,6 @@ chip(k, 24, 24, "Beta", "lime"); T(k, 24, 60, "Free during beta", { size: 24, we
 T(k, 24, 98, "BLUFOR Planning is in beta.", { size: 14.5, color: W.muted, w: 712, lh: 1.5 });
 T(k, 24, 166, "No card on file.", { size: 13.5, color: W.fg });
 T(c, 48, 330, "This year", { size: 17, weight: 700, color: W.fg });
-const u = [["Events organized", "6", "this year"], ["Largest event", "312 players", "OP: KESTREL RIDGE"], ["Files stored", "1.2 GB", "Briefing and map files"]];
+const u = [["Sides planned", "6", "this year"], ["Largest side", "164 players", "Task Force Raven"], ["Files stored", "1.2 GB", "Briefing and map files"]];
 u.forEach(([l, v, s], i) => { const s1 = card(c, 48 + i * 256, 364, 244, 112, { name: "usage: " + l }); kicker(s1, 18, 16, l, { size: 11 }); T(s1, 18, 38, v, { size: 24, weight: 800, color: W.fg }); T(s1, 18, 76, s, { size: 13, color: W.muted }); });
 return b.name;

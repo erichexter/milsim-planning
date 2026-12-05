@@ -12,10 +12,10 @@ T(tk, 44, 40, "Buy on their site. Joining Raven does not sell or hold a ticket. 
 link(tk, 44, 120, "kestrelranch.example/tickets ↗", { size: 14 });
 const f = flow(470, 14);
 f(wInput(c, 16, f.y, "Callsign", { w: 358, value: "VIPER", req: true, mono: true, hint: "Up to 32 characters. Free on Raven." }));
-f(wInput(c, 16, f.y, "Club", { w: 358, value: "Bravo-6" }));
+f(wInput(c, 16, f.y, "Team", { w: 358, value: "Bravo-6" }));
 f(wInput(c, 16, f.y, "Ticket order number", { w: 358, placeholder: "Optional · from the event" }));
-f(wInput(c, 16, f.y, "Emergency contact", { w: 358, value: "Luis Ruiz · (512) 555-0143", req: true, hint: "Only Raven staff see this." }));
+f(wInput(c, 16, f.y, "Emergency contact", { w: 358, value: "Luis Ruiz · (512) 555-0143", req: true, hint: "Only Raven's co-leaders see this." }));
 wBtn(c, 16, f.y + 4, "Join Task Force Raven", { w: 358, h: 48 });
-T(c, 16, f.y + 66, "Players on Raven see your name, callsign, club and squad. Raven staff and your leaders see your email.", { size: 12.5, color: W.muted, w: 358, lh: 1.45 });
+T(c, 16, f.y + 66, "Players on Raven see your name, callsign, team and squad. Raven's co-leaders and your unit leaders see your email.", { size: 12.5, color: W.muted, w: 358, lh: 1.45 });
 mUrl(b, PLAN_URL + "/join/raven-kestrel-ridge");
 return b.name;

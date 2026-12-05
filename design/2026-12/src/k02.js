@@ -8,10 +8,9 @@ const s = G(b, "event sidebar", 0, 56, 248, 904, W.bg); R(s, 247, 0, 1, 904, W.l
 IC(s, "chevLeft", 18, 19, 16, W.muted); T(s, 38, 18, "Cedar Hill Airsoft", { size: 13, weight: 500, color: W.muted });
 T(s, 20, 46, "Winter Op 2027", { size: 15.5, weight: 800, color: W.fg, w: 210 }); T(s, 20, 70, "Sat Jan 16 · 10:00–15:00", { size: 12.5, color: W.muted });
 chip(s, 20, 100, "Sign-up open", "open", { dot: true });
-[["home", "Event", true], ["userPlus", "Sign-up", false], ["users", "Sides and squads", false], ["book", "Briefing (one page)", false], ["map", "Field map", false], ["radio", "Radio (optional)", false], ["qr", "Gate", false]].forEach(([ic, t, on], i) => { const r = G(s, "nav: " + t, 12, 140 + i * 42, 224, 38, on ? W.panel : null, { r: 8, stroke: on ? W.line : null });
+[["home", "Event", true], ["userPlus", "Sign-up", false], ["users", "Sides and squads", false], ["book", "Briefing (one page)", false], ["map", "Field map", false], ["radio", "Radio (optional)", false], ["qr", "Gate (in the Tracking app)", false]].forEach(([ic, t, on], i) => { const r = G(s, "nav: " + t, 12, 140 + i * 42, 224, 38, on ? W.panel : null, { r: 8, stroke: on ? W.line : null });
   if (on) R(r, 0, 9, 3, 20, W.accent, { r: 1.5 }); IC(r, ic, 14, 9, 20, on ? W.fg : W.muted); TC(r, 46, 0, 38, t, { size: 14.5, weight: on ? 600 : 500, color: on ? W.fg : W.muted }); });
 const c = G(b, "content", 248, 56, 1192, 904, W.bg);
-chip(c, 40, 24, "Path B · small-field annual event", "muted");
 T(c, 40, 52, "Winter Op 2027", { size: 26, weight: 700, color: W.fg });
 T(c, 40, 90, "Copied from Winter Op 2026 · Cedar Hill map and rules · 2 sides", { size: 14.5, color: W.muted });
 wBtn(c, 1152 - 190, 48, "Copy sign-up link", { kind: "ghost", w: 190, icon: "link" });

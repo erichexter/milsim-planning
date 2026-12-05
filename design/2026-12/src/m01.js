@@ -6,7 +6,7 @@ const c = G(b, "content", 0, 56, 1440, 2004, W.bg);
 const X = 160, Wd = 1120;
 T(c, X, 90, "BLUFOR", { size: 15, weight: 800, color: LIME, ls: 2 });
 T(c, X, 120, "Run your side like a unit.", { size: 56, weight: 800, color: W.fg, w: 900 });
-T(c, X, 200, "You lead a faction at an event. Recruit your people, build your platoons and squads, brief them, draw your map, and run it in BLUFOR Tracking on game day, even without signal. Nobody else has to use BLUFOR.", { size: 19, color: W.muted, w: 820, lh: 1.5 });
+T(c, X, 200, "You lead a faction at an event. Recruit, build squads, brief, draw your map, and run it in BLUFOR Tracking on game day, even without signal. The promoter and the other side don't need it. Your players: one account, one app.", { size: 19, color: W.muted, w: 820, lh: 1.5 });
 wBtn(c, X, 300, "Plan my side, free", { w: 220, h: 48, size: 16 }); wBtn(c, X + 236, 300, "Get BLUFOR Tracking", { kind: "ghost", w: 220, h: 48, size: 16 });
 T(c, X + 476, 314, "Running the whole event?", { size: 14, color: W.muted }); link(c, X + 660, 314, "For small fields →", { size: 14 });
 const pc = [["BLUFOR Planning", "Web · before the event", "For the faction leader: recruit your side, build platoons and squads, write the OPORD and SOP, map your side inside the AO, plan the radio nets.", ["Online, any browser", "For faction leaders, their staff and players"], "map", "#18213A", "#7FA6FF"],
@@ -24,7 +24,7 @@ flowS.forEach(([n, t, d, tag], i) => { const k = card(c, X + i * 378, 846, 364, 
 // planning features
 T(c, X, 1146, "What Planning does", { size: 28, weight: 800, color: W.fg });
 const feats = [["users", "Recruiting", "Your side's own link, or paste a Discord or Google Form export. Your cap, your waitlist."], ["layers", "Units", "Drag players into squads. Team-mates stay together. Unit leaders see it read-only."], ["book", "Briefing", "OPORD, comms, SOP; for everyone on your side or leaders only. The other side never sees it."],
-  ["map", "Map", "Draw your AO from the event's field map, then your points and zones, in the editor Tracking uses."], ["radio", "Radio", "Nets per unit on legal channels, conflict checks, change log, CHIRP export."], ["mail", "Announcements", "Email your side or only its leaders, with delivery results."]];
+  ["map", "Map", "Draw your AO on Satellite with the event's PDF map underneath, then your points and zones."], ["radio", "Radio", "Nets per unit on legal channels, conflict checks, change log, CHIRP export."], ["send", "Send to Tracking", "Your side's game, then updates after the send: moves, drops, a new start time."]];
 feats.forEach(([ic, t, d], i) => { const fx = X + (i % 3) * 378, fy = 1206 + Math.floor(i / 3) * 190; iconTile(c, fx, fy, ic, W.fg, W.panel, 44); T(c, fx, fy + 60, t, { size: 18, weight: 700, color: W.fg }); T(c, fx, fy + 90, d, { size: 14.5, color: W.muted, w: 340, lh: 1.5 }); });
 const pr = card(c, X, 1620, Wd, 180, { name: "pricing" });
 T(pr, 32, 32, "Free during beta", { size: 26, weight: 800, color: W.fg }); T(pr, 32, 76, "BLUFOR Planning is in beta.", { size: 15.5, color: W.muted, w: 720, lh: 1.5 });

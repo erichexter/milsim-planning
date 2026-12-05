@@ -9,7 +9,7 @@ fam.forEach(([t, s, bg, col], i) => { const k = G(c, "family: " + t, 80 + i * 42
 const pages = [["01 · System", "Tokens (WCAG AA), components, RP0 → BLUFOR"], ["02 · Family site + account", "Landing (\"Run your side like a unit\"), sign-in, staff invite"],
   ["03 · Home + start a plan", "My plans, first run, Plan my side in 3 steps (event, side, paste your people), done"], ["04 · Faction workspace", "Raven overview, recruiting, roster, import, requests, units"],
   ["05 · Briefing, maps, comms", "OPORD/SOP, player view, print, Raven's map, announcements, radio"], ["06 · Players", "Join Raven by link, waitlist, my assignment, change request"],
-  ["07 · Send to Tracking", "One side's game: check, confirm, scheduled, in Tracking, failure, game day, updates"], ["08 · Settings + states", "Account, billing, Raven staff and permissions, withdraw, states"],
+  ["07 · Send to Tracking", "One side's game: check, confirm, scheduled, in Tracking, failure, game day, updates"], ["08 · Settings + states", "Account, billing, Raven co-leaders and permissions, withdraw, states"],
   ["09 · Path B: small-field annual event", "Copy last year's event, event page, sign-up, gate (secondary, after the beta)"], ["10 · Later: promoter listing", "Optional: a promoter lists a big event (not needed by path A)"]];
 pages.forEach(([p, d], i) => { const x = 80 + (i % 2) * 640, y = 470 + Math.floor(i / 2) * 68; T(c, x, y, p, { size: 16, weight: 700, color: W.fg }); T(c, x, y + 24, d, { size: 13.5, color: W.muted, w: 600 }); });
 T(c, 80, 842, "Source: design/2026-12/src (lib.js = BLUFOR 1.0.2 kit, lib26.js = Planning kit). Exports: design/2026-12/boards. Notes and open questions: design/2026-12/README.md.", { size: 13, color: W.muted, w: 1280 });
