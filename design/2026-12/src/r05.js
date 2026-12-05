@@ -1,14 +1,14 @@
-// @page 04 · Event workspace
-// R05 Change requests: players ask to move; organizer approves into a squad (with room check) or denies with a note.
+// @page 04 · Faction workspace
+// R05 Change requests: players ask to move; Raven staff approve into a squad (with room check) or denies with a note.
 const b = board("R05 · Change requests — desktop 1440", 6160, 1200, 1440, 900);
 pHeader(b);
 const c = pSide(b, "Change requests");
-pTitle(c, "Change requests", "Players ask to move squad, platoon or side. The player gets an email when you decide.");
+pTitle(c, "Change requests", "Raven players ask to move squad or platoon. The player gets an email when you decide.");
 tabsRow(c, 40, 122, [["Waiting", "3"], ["Approved", "12"], ["Denied", "2"]], "Waiting", { w: 1112 });
 const reqs = [
   ["WREN", "Al Diaz", "Now: 1st Plt · 1-1", "Please put me with my team Bravo-6 in 1-2.", "12 min ago"],
   ["MOOSE", "Pat O'Neil", "Now: not assigned", "I can only make Saturday. Any squad that leaves late is fine.", "3 h ago"],
-  ["SPARROW", "Kim Vo", "Now: Red Cell · 2-3", "Switch to Task Force Raven? My friends signed up there.", "yesterday"],
+  ["BISHOP", "Kai Lund", "Now: not assigned", "Put me with Bravo-6 in 2nd Platoon if there is room.", "yesterday"],
 ];
 reqs.forEach(([cs, n, now, msg, when], i) => { const sel = i === 0;
   const k = card(c, 40, 182 + i * 128, 540, 116, { name: "request: " + cs, stroke: sel ? W.accent : W.line, sw: sel ? 2 : 1 });

@@ -1,19 +1,47 @@
-# BLUFOR Planning — screen set (2026-12, revised after review)
+# BLUFOR Planning — screen set (2026-12, built for the faction leader)
 
 Rally Point Zero (RP0, this repo) is revived as **BLUFOR Planning**, the pre-event planning website of the BLUFOR
 family. The live field app (erichexter/airsoft-app) is **BLUFOR Tracking**. Both use one BLUFOR account, one design
 system and one header with a product switcher (Planning · Tracking).
 
+**Who plans (Hex, 2026-12-05):** "the bigger events, the planning is on the faction leader and independent of the
+sales. the smaller events are ones where a single person organizes it." And: "the plan my side is the primary use case.
+it's easier for a faction leader to pick a system then convert a whole event." And: "the whole event works for a small
+field doing a multi hour event once a year."
+
+Two personas:
+
+- **Path A, primary: the faction leader.** Leads one side at someone else's event and picks BLUFOR for that side alone.
+  The promoter and the other side may never use BLUFOR; the opponent is just a name.
+- **Path B, secondary: the small-field organizer.** A local field's owner or staffer running one multi-hour special
+  event a year (one day, 40–150 players). Copies last year's event, assigns two sides, checks people in at the gate.
+
+**Path A in practice.** Sign in, "Plan my side", type the event's name, dates and field, name your side, paste your
+Discord or Google Form sign-ups (or upload a CSV), and you are in your faction workspace with a recruiting link ready.
+That takes about two minutes. Then units, OPORD/SOP, your map, radio nets, and Send to Tracking for your side only.
+Nothing requires, assumes or nags about a promoter or the other side. The one growth hook is a soft, unticked
+"Invite their leader to plan with BLUFOR too" on C02; it never blocks anything, and plans stay private either way.
+
+**Path B in practice.** "Copy last year's event" is the main start: the field's map and rules are saved with the field;
+sides, the one-page briefing and the questions are copied. Two sides, assigned by the organizer or auto-balanced
+(friends kept together), a single-level squad list, radio optional, walk-ups and check-in at the gate. It reuses the
+same faction tools and is built after path A's beta. A promoter listing for big events is a later, optional extra.
+
+Story on every path A board: **BARON** (Chris Tan) leads **Task Force Raven** at OP: KESTREL RIDGE, Sat Dec 12 – Sun Dec 13,
+at Kestrel Ranch. BARON typed the event in; nobody else uses BLUFOR. Co-leader ATLAS (Jo Park); 1st Platoon leader KNOX.
+Red Cell is only the opponent's name. Path B story: **Dee Marsh** at **Cedar Hill Airsoft** runs Winter Op 2027
+(Sat Jan 16, 10:00–15:00, 120 places), copied from Winter Op 2026.
+
 - **Penpot:** file "BLUFOR Planning — screens (2026-12)", project "Ares Clone (agent)":
   http://wolf-prime.tailc17728.ts.net:9001/#/workspace?team-id=34592f18-f2b7-8065-8008-c815378179a7&file-id=26b79641-8324-808b-8009-0c6c50bbc43e
-  Nine pages, 71 boards.
+  Eleven pages, 76 boards.
 - **Exports:** [boards/](boards/), one PNG per board at 1x.
-- **Review:** [ADVERSARIAL-REVIEW.md](ADVERSARIAL-REVIEW.md). Section 7 below lists what was done for each finding.
+- **Build plan:** [BUILD-PLAN.md](BUILD-PLAN.md). **Review:** [ADVERSARIAL-REVIEW.md](ADVERSARIAL-REVIEW.md) (first
+  round; section 8 lists what the next independent review must check).
 - **Current app reference:** [current-app/](current-app/).
-- **Source:** [src/](src/). `lib.js` is the BLUFOR 1.0.2 kit copied verbatim; `lib26.js` adds the Planning widgets,
-  the sample data every board uses (one fixture: `PLAYERS`, `BRIEF`, `NETS_RAVEN`, `TIMES`, `PACK`) and the
-  contrast-fixed control widgets. With the Penpot MCP pipeline up
-  (`PENPOT_PROJ=34592f18-f2b7-8065-8008-c81959830a4c scripts/penpot-mcp-connect.sh 26b79641-8324-808b-8009-0c6c50bbc43e`):
+- **Source:** [src/](src/). `lib.js` is the BLUFOR 1.0.2 kit copied verbatim; `lib26.js` adds the Planning widgets and
+  the one sample fixture (`SIDE`, `PLAYERS`/`RAVEN`, `BRIEF`, `NETS_RAVEN`, `TIMES`, `PACK`). With the Penpot MCP
+  pipeline up (`PENPOT_PROJ=34592f18-f2b7-8065-8008-c81959830a4c scripts/penpot-mcp-connect.sh 26b79641-8324-808b-8009-0c6c50bbc43e`):
   `python3 src/run.py bx src/e01.js` rebuilds and exports one board. `run.py` refuses to run on any other Penpot file.
 
 ## 1. Decisions applied (Hex defaults, 2026-12-05; Hex can overturn them)
@@ -22,18 +50,20 @@ system and one header with a product switcher (Planning · Tracking).
 |---|---|
 | Q1 | Planning lives at the path `blufor.hexception.com/plan`: same origin as Tracking web, one session. |
 | Q2 | The repo is renamed later; copy is unchanged. |
-| Q3 | One Tracking game per faction for v1. Event staff join every faction's game; marshals switch with Tracking's game switcher (G10). |
+| Q3 | One Tracking game per side. **Path A:** the faction leader creates and owns their side's game; faction staff are FactionLeader in it; nobody else is added. **Path B:** the organizer owns both sides' games and switches with Tracking's game switcher (G10). |
 | Q4 | No magic link (Tracking has none). REQUIREMENTS §9 to be updated. |
-| Q5 | Field moves made in Tracking win until the organizer chooses; Send update shows the conflict (G06). |
-| Q6 | Planning embeds Tracking web's existing map editor (shared package, Planning storage adapter). No second editor. REQUIREMENTS §12 "interactive mapping out of scope" is overtaken. |
-| Q8 | Public sign-up and CSV import, joined by email. Payment stays on the ticket site. REQUIREMENTS §11 to be updated. |
-| Q9 | Billing undecided. Boards show only "Free during beta"; no other promise. |
+| Q5 | Field moves made in Tracking win until the faction leader (or staff) chooses; Send update shows the conflict (G06). |
+| Q6 | Planning embeds Tracking web's existing map editor (shared package, Planning storage adapter). No second editor. |
+| Q8 | **Path A:** players join a side through the faction leader's link, or come from the leader's own roster (pasted Discord or Google Form export, or CSV), joined by email. No tickets; cap and waitlist belong to the side. **Path B:** one event sign-up page; the field assigns sides, players only name who they play with. Payment always stays outside BLUFOR. |
+| Q9 | Billing undecided. Boards show only "Free during beta". |
 | Q10 | The app is dark only. Light theme exists only for the A4 print briefing. |
-| Q11 | The other side is hidden by default; the organizer may allow it. Applies to roster, briefing sections, points, zones, radio nets and files. |
-| Q12 | Loadout and chrono are deferred (later, see section 6). |
-| Q13 + REQUIREMENTS §8 | Planning is online only. Offline briefing, radio plan and files reach players through a proposed Tracking **Event briefing** (read-only document per game, cached offline, separate from orders). NEW TRACKING WORK. The briefing display channel (#794/#806/#808), if wanted, is a Tracking screen. |
-| Q14 | Radio channels are legal lists by region: US FRS/GMRS/MURS (GMRS needs a license), EU PMR446; licensed bands only by opt-in. |
-| Q15 | Close the stale UI PRs with a link to this design; salvage server logic (frequency audit log, EventOwner) only if it passes review. |
+| Q11 | **Path A:** the plan is private to the side's staff; the other side is only a name and never sees anything. **Path B:** players see only their own side; the organizer holds both. |
+| Q12 | Loadout and chrono are deferred. |
+| Q13 | Planning is online only. Offline briefing, radio nets and files reach players through a proposed Tracking **Event briefing**, one per side's game. NEW TRACKING WORK. |
+| Q14 | Radio channels are legal lists by region: US FRS/GMRS/MURS (GMRS needs a license), EU PMR446. The leader can mark the event's own marshal net (MURS 1) so Raven avoids it. Radio is optional in path B. |
+| Q15 | Close the stale UI PRs with a link to this design; salvage server logic only if it passes review. |
+| Q16 | **Plan my side is the product.** Landing (M01) and first run (O02) sell "Run your side like a unit"; the whole-event path is a quiet "Running the whole event?" link. Path B and the promoter listing are built after the beta. |
+| Q17 | **Getting started takes minutes and import is first-class** (C01–C04): event, side, your people (paste or upload), done with a live link. Path B starts from "Copy last year's event" (K01). |
 
 ## 2. Product boundary
 
@@ -41,244 +71,237 @@ system and one header with a product switcher (Planning · Tracking).
 |---|---|---|
 | When | Weeks before the event, up to sending to Tracking | Game day, and the evening before to sign in and download |
 | Where | Web only (desktop first, solid mobile web) | iPhone, Android, web |
-| Network | **Online only.** One offline banner, Publish and Save draft off until reconnect, unsaved-change protection (X01). No offline mode, no sync queue. | **Works offline.** Map pack, roster, orders, proposed Event briefing. |
-| Owns | Sign-up, roster, CSV import, change requests, factions and units, briefing, map preparation, files, radio plan, announcements, event staff, event times | Sessions, live map, orders, reports, TAK, join codes, gate QR |
+| Network | **Online only.** Offline banner, unsaved-change protection (X01). No offline mode. | **Works offline.** Map pack, roster, orders, proposed Event briefing. |
+| Owns | Faction plans: recruiting, roster, imports, change requests, units, briefing, map, files, radio nets, announcements, faction staff. Later: a field's annual event (path B). | Sessions, live map, orders, reports, TAK, join codes, gate QR |
+| Not here | Tickets, payment, the event's waiver and gate (path A) | — |
 
-**Words.** Planning says "Send to Tracking" for the handoff. Before game start Planning shows **In Tracking · Sat 09:00**
-(Tracking state Scheduled). "Live in Tracking" is used only when Tracking says Active. After sending, the sidebar item
-is "Tracking".
+**Words.** "Send to Tracking" for the handoff. Before game start: **In Tracking · Sat 09:00** (Tracking state Scheduled).
+"Live in Tracking" only when Tracking says Active. After sending, the sidebar item is "Tracking".
 
-**The handoff (G01–G11)**, in sending order (players are told only after every part arrived):
+**The handoff for one side (G01–G09).** The faction leader sends their side's game, as its owner. In sending order
+(players are told only after every part arrived):
 
-1. One game per side (`POST /events`), with the game start. End time and time zone stay in Planning (NEW TRACKING WORK).
-2. Event staff in every game: organizer and co-organizers as FactionLeader, marshals as Marshal (roster import).
-   Tracking requires orders and points to be authored by a roster member of that game.
-3. Units, then roster (callsign, unit, role; leaders are member roles).
-4. Map: AO, grid, base layer, and only the points and zones for that side or for all sides.
-5. Event briefing for that side (NEW TRACKING WORK).
-6. First order: "Download the event map before you drive out" (plain text order).
-7. Invites: Tracking's invite email to every rostered player (sign in with that email; no code needed), and one join
-   code per side for walk-ups with `maxUses` = side roster + 10% (Tracking's cap is 300; a side over 300 gets one code
-   per platoon, or Tracking raises the cap). Codes expire at game start + 24 h (Sun Dec 13, 09:00); Planning shows that
-   time and the uses left. Planning never shows a gate QR image (it lasts 4 hours); the gate QR is made on game
-   morning in Tracking.
+1. One game for the side (`POST /events`). Tracking makes the caller the owner and FactionLeader
+   (Program.cs:251-300, verified). Start time from the event facts the leader typed in.
+2. Faction staff, if any, as FactionLeader (roster import, role column).
+3. Units, then roster (callsign, unit, role).
+4. Map: the AO the leader drew (from the event's field map), grid, base layer, the side's points and zones.
+5. The side's Event briefing (NEW TRACKING WORK), including the field rules the leader copied in.
+6. First order: "Download the event map before you drive out".
+7. Invites: Tracking's invite email to every player on the side (no code needed) and one join code for walk-ups with
+   `maxUses` = roster + 10% (cap 300; a bigger side gets one code per platoon). Codes expire at start + 24 h.
 
-**Map pack preparation (B3, M6).** Tracking never fetches tile URLs, so Planning tests one tile at the AO center at the
-lowest and highest zoom when the base layer is saved and again in the G01 check (Required). Zoom is capped at 18
-(Tracking's event-pack maximum). Pack size uses Tracking's formula: tiles × 50 KiB, warn above 12,000 tiles, refuse
-above 40,000. The sample AO is about 260 tiles, about 13 MB. If any map part changes after players could have
-downloaded, Send update tells them to download again (G06).
+Path B runs the same steps once per side, with the organizer as owner of both games, and adds gate check-in (K04).
 
-After sending, Planning changes reach Tracking only through **Send update** (G03, G06): conflicts with field moves,
-greyed changes Tracking cannot take (unit rename), side switches (leave one game, join the other), role changes (as a
-roster re-import, the only route Tracking has). Faction leaders can send their own side.
+**Map pack (B3, M6).** Tile test at the AO center at zoom 13 and 18 when the base layer is saved and again in G01.
+Pack size by Tracking's formula: tiles × 50 KiB, warn above 12,000 tiles, refuse above 40,000. Sample AO ≈ 260 tiles,
+13 MB. If the AO or points change after players could have downloaded, Send update tells them to download again (G06).
 
 ## 3. Handoff calls: verified or NEW
 
-Evidence paths are in erichexter/airsoft-app `services/FieldCoord.Api/` (checked 2026-12-05). G09 shows the same table.
+Evidence: erichexter/airsoft-app `services/FieldCoord.Api/` at `ce2853d` (2026-12-04). G09 shows the same table.
 
-| # | Planning | In each Tracking game | Call · evidence | Status |
+| # | Planning | In the side's Tracking game | Call · evidence | Status |
 |---|---|---|---|---|
-| 1 | Event × each side | Game (Scheduled) with StartsAt | `POST /events` · Program.cs:251 | Verified |
-| 2 | End time, time zone | — | Event has `StartsAt` only · Domain.cs:35 | **NEW TRACKING WORK** |
-| 3 | Organizer, co-organizers, marshals | FactionLeader / Marshal members | `POST /events/{id}/roster` (role column) · Program.cs:419 | Verified |
+| 1 | Faction plan (one side) | Game (Scheduled) with StartsAt; caller = owner + FactionLeader | `POST /events` · Program.cs:251 (any signed-in user; owner and FactionLeader enrollment in the same handler) | Verified |
+| 2 | End time, time zone | — | Event has `StartsAt` only · Domain.cs:35 | **NEW TRACKING WORK** (T2) |
+| 3 | Faction staff | FactionLeader members | `POST /events/{id}/roster` (role column) · Program.cs:419 | Verified |
 | 4 | Platoons, squads | Units (Platoon \| Squad) | `POST /events/{id}/units` · CommandEndpoints.cs:21; `UnitKind` · Hierarchy.cs:34 | Verified |
 | 5 | Roster: callsign, unit, role | Members | `POST /events/{id}/roster` · Program.cs:419 | Verified |
 | 6 | AO, grid, base layer | Boundary, grid, basemap | `PUT …/boundary`, `/grid`, `/basemap` · AoConfigEndpoints.cs:29,31,38 | Verified |
-| 7 | Points, zones (side-filtered) | POIs, zones | `POST …/pois` · GameplanEndpoints.cs:24; `POST …/zones` · ZoneEndpoints.cs:38 | Verified |
-| 8 | Briefing sections, radio plan, files | Event briefing | none: orders are plain text ≤ 1000 chars (FieldCoordDb.cs:163), no pin or edit (GameplanEndpoints.cs:63,129,223) | **NEW TRACKING WORK** |
+| 7 | Points, zones | POIs, zones | `POST …/pois` · GameplanEndpoints.cs:24; `POST …/zones` · ZoneEndpoints.cs:38 | Verified |
+| 8 | Briefing, radio nets, files | Event briefing | none: orders are plain text ≤ 1000 chars (FieldCoordDb.cs:163), no pin or edit | **NEW TRACKING WORK** (T1) |
 | 9 | Download reminder | First order | `POST …/orders` · GameplanEndpoints.cs:63 | Verified |
-| 10 | Rostered players | Invite email (sign in by email) | `POST …/invites` · Program.cs:576 | Verified |
-| 11 | Walk-ups | Join code, side roster + 10%, ≤ 300 uses, expires start + 24 h | `POST …/join-codes` · JoinCodes.cs:328; limits JoinCodes.cs:111-115, 117-131 | Verified |
-| 12 | Move a player after sending | Member unit | `PUT …/members/{w}/unit` · CommandEndpoints.cs:85; admin-gated (FactionLeader or Marshal) · EventAccess.cs:44 | Verified |
-| 13 | Role change after sending | Member role | roster re-import · Program.cs:419 (no role on the unit call, CommandEndpoints.cs:249) | Verified |
-| 14 | Unit rename | — | no unit update route · CommandEndpoints.cs:21,54 | **NEW TRACKING WORK** |
-| 15 | Game-day view (G05) | Signed in, phone ready | `GET …/roster` · Program.cs:563; fields `signedUp`, `checkedIn`, `keyIssuedAt` · Program.cs:925 | Verified |
-| 16 | Gate scan, map downloaded, Planning link | — | none | **NEW TRACKING WORK** |
-| 17 | End or cancel | End both games (never delete) | `POST /events/{id}/end` · EventLifecycleEndpoints.cs:121 | Verified |
+| 10 | Players on the side | Invite email | `POST …/invites` · Program.cs:576 | Verified |
+| 11 | Walk-ups | Join code, roster + 10%, ≤ 300 uses, expires start + 24 h | `POST …/join-codes` · JoinCodes.cs:328; limits JoinCodes.cs:111-131 | Verified |
+| 12 | Move a player after sending | Member unit | `PUT …/members/{w}/unit` · CommandEndpoints.cs:85; admin-gated · EventAccess.cs:44 | Verified |
+| 13 | Role change after sending | Member role | roster re-import · Program.cs:419 | Verified |
+| 14 | Unit rename | — | no unit update route · CommandEndpoints.cs:21,54 | **NEW TRACKING WORK** (T5) |
+| 15 | Game-day view (G05) | Signed in, phone ready | `GET …/roster` · Program.cs:563; fields · Program.cs:925 | Verified |
+| 16 | Link back to the plan | — | none | **NEW TRACKING WORK** (T3) |
+| 17 | Withdraw the side | End the side's game (never delete) | `POST /events/{id}/end` · EventLifecycleEndpoints.cs:121 | Verified |
+| 18 | Scheduled send and retries | Leader's personal API token, scope write | `POST /auth/tokens` · ApiTokens.cs:124-145 | Verified |
 
-## 4. Tracking API additions required
+## 4. Tracking API additions, in the order one side needs them
 
-Needed for the boards as drawn (each board carries a lime "NEW TRACKING WORK" tag where it relies on one):
+| Order | # | Addition | For one faction leader |
+|---|---|---|---|
+| 1 | T0 | `GET /auth/me` | One session for Planning and Tracking. Needed from day one. |
+| 2 | T9 | Shared map editor package | The leader draws the AO and points in the editor Tracking uses. |
+| 3 | T1 | Event briefing (server, then iOS/Android 1.0.4) | The OPORD, nets and files readable offline in the field. **The only addition that blocks the handoff.** |
+| 4 | T7 | Help page "Download the map before you go" | Linked from the first order. |
+| 5 | T3 | Planning link on the game | "Planned in BLUFOR Planning" banner and a way back (G07, G08). Wanted, not blocking. |
+| 6 | T2 | End time and time zone | Start–end on the game card. Wanted, not blocking: without it they stay in Planning. |
+| 7 | T8, T10 | Family tokens, product switcher in Tracking web | One family look. |
+| 8 | T5 | Unit rename | Renames after sending (G06 greys them out until then). |
+| Path B | T6 | Switcher grouping | The small-field organizer owns both side games (G10). After the beta. |
+| Path B | T4 | Gate record, offline | Gate check-in without signal (K04). After the beta, only if wanted. |
 
-1. **Event briefing** per game: read-only Markdown sections with an audience (all / leaders), file attachments,
-   versions, cached offline on iOS and Android, readable without acknowledging. Separate from orders (B1, M15, Q13).
-   Boards: B01, MP1, MP3, G01, G04, G06, G08, G09, G11.
-2. **Event end time and time zone** on the game (M5). Boards: G01, C01.
-3. **Planning link** on the game (`planningEventId` + URL) and the "Planned in BLUFOR Planning" banner and card on
-   Tracking web, iOS and Android (G07, G08).
-4. **Gate scan record** on game day, separate from joining and from `checkedIn` (M8). Board: G05.
-5. **Unit rename** (`PUT /events/{id}/units/{unitWireId}`) (M4). Board: G06.
-6. **Event grouping in the game switcher** for staff in several games of one event (M1). Board: G10.
-7. **Help page** "Download the map before you go" (G02).
-8. **Family tokens in Tracking web**: button fill #2F6BEB, link #6B9BFF, control border #636B7E, Inter (M16).
-9. **Shared map editor package** extracted from `apps/web` Editor.tsx and BaseLayerPanel.tsx, with a storage adapter (Q6).
-10. **Product switcher** in the Tracking web header (Events + Settings today, EventLayout.tsx:31-33) (G07).
-
-Optional, not needed for v1: a "map downloaded" report per member (G03 says Tracking does not report it); a join-code
-cap above 300 (per-platoon codes cover large sides today); a callsign uniqueness check in roster import and a unique
-index (Planning checks per side before sending).
-
-Not needed (the design no longer relies on them): a default callsign on the account, a session/device list, a
-joined-at time, a role field on the unit call.
+Path A adds no other Tracking work: a faction leader creating and owning their own game is today's behavior. Not
+needed: a faction level in Tracking, event staff in every game, a listing id (dropped with the promoter-first design).
 
 ## 5. Boards
 
-Requirement references are to [REQUIREMENTS.md](../../REQUIREMENTS.md). Issue numbers are GitHub issues/PRs in this repo.
+Requirement references are to [REQUIREMENTS.md](../../REQUIREMENTS.md). Path A unless the board name says Path B.
 
 ### 00 · Cover, 01 · System
-| Board | What it shows | Covers |
-|---|---|---|
-| CV Cover | Family, Send to Tracking in the middle, page index | — |
-| DS1 Tokens | Tracking web base + kit warn/ink; WCAG AA fixes (button 4.8:1, link 6.1:1, control border 3.1:1); Raven teal, Red Cell orange; light set for print only | Design system, M16 |
-| DS2 Components | Shared controls (contrast-fixed), header + switcher, sidebar, chips (Draft, Published, In Tracking, Live in Tracking), table, squad card, steps, tabs, NEW TRACKING WORK tag, states | Components |
-| DS3 RP0 → BLUFOR | Kept, changed, dropped | Review of the soft-modern direction |
+| Board | What it shows |
+|---|---|
+| CV Cover | Built for one faction leader; page index (11 pages) |
+| DS1 Tokens | WCAG AA fixes; Raven teal, opponent orange; light set for print only |
+| DS2 Components | Header (My plans · Help), faction sidebar, chips, table, squad card, 3-step wizard, tabs, NEW tag |
+| DS3 RP0 → BLUFOR | Kept, changed, dropped |
 
 ### 02 · Family site + account
-| Board | What it shows | Covers |
-|---|---|---|
-| M01 / M02 Family landing | Both products; Plan → Send to Tracking → Play; Free during beta | milsim-site landing, Minor 3 |
-| A01 / A03 Sign in or create account | One form (`POST /auth/enter`); A03 has the new-account hint | §9, M11 |
-| A02 New account | Name only, "Not you? Undo (for 10 minutes)" | M12 |
-| A04 Sign-in errors | Wrong password, 5-minute lockout, not confirmed, session ended, undo window closed, no connection | Claims 23, 24 |
-| A05 Event staff invite | What a faction leader accepts, with the side boundary | M18 |
+| Board | What it shows |
+|---|---|
+| M01 / M02 Family landing | "Run your side like a unit"; "Plan my side, free"; quiet "Running the whole event? For small fields" link |
+| A01–A04 | One sign-in form, new account, errors (join link kept) |
+| A05 Faction staff invite | BARON asks ATLAS to help plan Raven |
 
-### 03 · Organizer home + create event
-| Board | What it shows | Covers |
-|---|---|---|
-| O01 / O03 My events | Organize / play in; "Open in Tracking ▾" picks the side game | M1 |
-| O02 First run | Templates; start from a Tracking game | Minor 15 |
-| O04 Loading, O05 Could not load | Skeleton; error with id, no status code | States |
-| C01–C04 Create event | Gate opens, game starts, game ends, time zone; sides (invites at Publish); players (name and callsign always asked, waiver link); review | §4, M5, M18, Minor 12 |
-| C05 Create event (390) | Mobile layout with all time fields, Save draft and Cancel | Minor 13 |
-| C06 Duplicate a past event | New dates first; what to copy | §4, Nit 5 |
+### 03 · Home + start a plan
+| Board | What it shows |
+|---|---|
+| O01 / O03 My plans | Sides I lead, I play in; quiet path B link |
+| O02 First run | One big "Plan my side" card; joining a side; path B link |
+| O04 / O05 | Loading, could not load |
+| C01 Plan my side 1 of 3 | Event name, dates, field, optional event site: typed in, private |
+| C02 Plan my side 2 of 3 | Side name, color, cap, optional co-leaders; the opponent as a name (optional color and size); soft unticked invite for their leader |
+| C03 Plan my side 3 of 3 | Paste a Discord/Google Form export (or upload a CSV, or skip): 176 rows, columns matched |
+| C04 Raven is ready | Live Raven link, import result, next steps (not gates) |
+| C05 (390) | Step 1 on a phone |
+| C06 Copy from a past plan | Units, SOP, nets, questions from Raven's last plan; players never copy |
 
-### 04 · Event workspace
-| Board | What it shows | Covers |
-|---|---|---|
-| E01 / E02 Overview | Readiness (required vs recommended, leader gaps listed); phone: send needs a computer | M9, Minor 14 |
-| E03 No access | Leader opens roster editing: view the roster instead | M19 |
-| E04 Registration | Link, places, waitlist offer window, cap rule, questions | M10, Nit 12 |
-| R01 / R06 Roster | Club column, side column; cross-side Move disabled; side under callsign on phone | M13, M16 |
-| R02 Roster empty | Three ways in | Empty state |
-| R03 / R04 Import CSV | Match columns (Club); errors incl. duplicate callsign per side; updates keep player values; "Add 300, update 15" | M13, Minor 11 |
-| R05 Change requests | Decide panel; Tracking timing after sending | M4 |
-| H01 Factions & units | Totals match squads; not-assigned list consistent; keyboard path; "changed since you opened this" | M9, M18, Minor 19 |
-| H02 Move a player (390) | Tap, then pick a squad | Mobile |
-| H03 View only (leader) | Leader menu; other side hidden | M19, Q11 |
+### 04 · Faction workspace
+| Board | What it shows |
+|---|---|
+| E01 / E02 Faction overview | Event facts you typed in; Raven 164/200; readiness for Raven's send |
+| E03 No access | Unit leader opens roster editing |
+| E04 Recruiting | Raven link, bring your own roster, Raven's cap and waitlist, questions |
+| R01–R06 | Raven roster, empty, import (discord-raven-signups.csv), change requests, phone |
+| H01–H03 | Units builder, tap to move, view only (unit leader) |
 
 ### 05 · Briefing, maps, comms
-| Board | What it shows | Covers |
-|---|---|---|
-| B01 Briefing editor | Side audience per section; "In the Event briefing" toggle (NEW); edit lock | B1, B4, M18 |
-| B02 / B03 Player briefing | Raven sections only; times from Event details | B4, M5 |
-| B04 Print (light, A4) | Raven comms plan on legal channels; page 1 of 1 | M9, M17, Nit 11 |
-| MP1 Map resources | Tile test, zoom 13–18, pack size, sides on points and files, files to Event briefing (NEW) | B3, B4, M6, M15 |
-| MP2 Map editor | Embedded Tracking editor: base layer options, tile test, Tracking point/zone types, side per item | Q6, M7, Minor 17 |
-| MP3 Maps, player (390) | Files also in Tracking › Event briefing (NEW) | M15 |
-| CM1 Announcements | Recipients line fixed; time change started from Event details; bounced addresses | M5, Minors 8, 9 |
-| CM2 Radio plan | US channels, side per net, conflict wording for faction leaders, CHIRP CSV and print card, change log by side | B4, M17, Minor 22, #897–#904 |
+| Board | What it shows |
+|---|---|
+| B01–B04 | OPORD, comms, SOP, leaders' annex, field rules copied from the event's site; print |
+| MP1 / MP2 | Raven's map: AO drawn from the event's field map, base layer, points, zones |
+| MP3 | Player map view |
+| CM1 | Email Raven, its leaders or staff |
+| CM2 | Raven's nets; conflict inside Raven; the event's marshal net marked to avoid |
 
 ### 06 · Players
-| Board | What it shows | Covers |
-|---|---|---|
-| P01 Sign-up (public, desktop) | Name, callsign, club, ticket, contact, waiver; one privacy sentence | M11 |
-| P02 Sign-up, signed in (390) | Callsign rule (32 characters, free on your side) | M12, M13 |
-| P02a Sign-up, no account (390) | Account fields and event fields on one page | M11 |
-| P03 Full, closed, waiting | Edge states | — |
-| P03b Waitlist | Position, offer with deadline, expired, moved in | M10 |
-| P04 You are signed up | What happens next | Nit 8 |
-| P05 / P06 My assignment | Countdown to 06:30, self-check for Tracking, nets on FRS, give up my place | M5, M10, Minor 6 |
-| P08 Request a change | Pending state; Tracking timing | M4 |
+| Board | What it shows |
+|---|---|
+| P01 Join Raven (desktop) | The leader's link: no side picker, tickets from the event's site, one privacy sentence |
+| P02 / P02a | Join on a phone, signed in / no account yet (link from Discord) |
+| P03 / P03b | Raven full (Raven's waitlist), link closed, waiting for Raven staff; waitlist states |
+| P04 | You joined Raven |
+| P05 / P06 / P08 | My assignment; ask to change squad |
 
 ### 07 · Send to Tracking (handoff)
-| Board | What it shows | Covers |
-|---|---|---|
-| G01 Check and preview | Required incl. tile test, pack limits, unique callsigns, code sizes; items both sides can see; what each game gets | B2, B3, B4, M6, M13 |
-| G02 Confirm | Order of steps; invite email; first order; help page (NEW) | B1, B2, B3 |
-| G02b Scheduled, on hold | Banner, change or cancel, hold when a required check breaks | M3 |
-| G03 In Tracking | Join links with real expiry and uses; gate QR made in Tracking; signed in / phone ready; side picker | B2, M1, M2 |
-| G04 One part failed | Players not told yet; retry the failed part; sending log | B3 |
-| G05 Game day | Signed in, phone ready (existing fields); gate scan (NEW) | M8, Minor 7 |
-| G06 Send update | Conflict, side switch, role via re-import, Event briefing edit (NEW), download again, rename Tracking cannot take | M4, B1, B3 |
-| G07 Tracking web (proposed) | Banner and ownership card, marked proposed | Minor 16 |
-| G08 Tracking iOS game (proposed) | Event briefing row (NEW), 13 MB download | M6, B1 |
-| G09 Handoff map | Section 3 as a board | B1, B2, claims |
-| G10 Marshal switches games | Existing switcher; event grouping (NEW) | M1 |
-| G11 Event briefing (proposed) | Offline read-only document with files | B1, M15, Q13 |
+| Board | What it shows |
+|---|---|
+| G01 | Raven's check and preview; only Raven is sent |
+| G02 / G02b | Confirm; scheduled send on hold (tile test failed) |
+| G03 / G04 | Raven in Tracking (one game, one link); one part failed |
+| G05 | Who on Raven is ready; the gate is the event's |
+| G06 | Send update to Raven's game (AO redrawn, briefing edit, role) |
+| G07 / G08 / G11 | Tracking web, iOS game and Event briefing (proposed) |
+| G09 | Handoff map for one side |
+| G10 (Path B) | Small-field organizer switches between Blue and Red games |
 
 ### 08 · Settings + states
-| Board | What it shows | Covers |
-|---|---|---|
-| S01 Account | Name and email only; deletion lists each owned event and who gets it | M12, M14, claim 25 |
-| S02 Plan and billing | Free during beta only | Q9 |
-| S03 Event staff | Staff list with ⋯ menus; complete role matrix | M19, Minor 18, PRs #431, #434, #439 |
-| S04 Danger zone | Cancel before/after sending (end games, never delete); remove a side only when empty | M14 |
-| X01 Offline + unsaved | Online-only copy, no queue | Minor 2 |
-| X02 Empty states | Briefing, AO, requests, announcements, game day, players | Minor 21 |
+| Board | What it shows |
+|---|---|
+| S01 Account | Owned plans go to faction staff on deletion |
+| S02 | Free during beta |
+| S03 Raven staff and permissions | Faction leader, faction staff, platoon/squad leader, player; nobody outside Raven |
+| S04 Danger zone | Withdraw Raven (end Raven's game), delete an empty plan |
+| X01 / X02 | Offline + unsaved; empty states |
+
+### 09 · Path B: small-field annual event (secondary, after the beta)
+| Board | What it shows |
+|---|---|
+| K01 Copy last year's event | The main start: field map and rules kept with the field; sides, briefing, questions copied; email last year's players |
+| K02 Event page | One level: two sides with auto-balance (friends together), single-level squads, one-page briefing, field map reused, radio optional, send both |
+| K03 Sign-up page | One page; the field assigns sides; "Play with" instead of a side picker |
+| K04 Gate (390) | Check-in and walk-ups on a staff phone; walk-up goes to the smaller side |
+
+### 10 · Later: promoter listing (optional)
+| Board | What it shows |
+|---|---|
+| PR1 A promoter lists a big event | Not needed by path A. Kept as one board for later. |
+
+**Changed in this rework:** every board on pages 03–08 plus CV, DS2, DS3, M01, M02, A02, A04, A05, G10.
+**Added:** K01–K04 (path B, small-field annual event), PR1. **Removed:** the promoter boards PR2 (approve leaders) and
+PR3 (head counts), and the earlier path B "send both" dialog. The old organizer meanings of P01, C01–C04, S03 and S04 are
+replaced.
 
 ## 6. Current app inventory
 
 The deployed front end (https://green-forest-02e38090f.6.azurestaticapps.net) shows only sign-in pages without an
-account (screenshots in [current-app/](current-app/)). The API answers 404 on `/`, `/health`, `/api/health` and 401 on
-`/api/events`: it is up. No data was created.
+account (screenshots in [current-app/](current-app/)). No data was created.
 
 | Route (web/src/main.tsx) | Exists today | Designed as |
 |---|---|---|
-| `/auth/*` (login, magic link, reset) | Card forms, no sign-up link | A01–A04 (magic link dropped) |
+| `/auth/*` | Card forms | A01–A04 |
 | `/dashboard`, `/events` | Event list, create dialog, duplicate | O01–O05, C01–C06 |
 | `/events/:id` | Summary cards, edit, commander controls | E01, E02, E04 |
-| `/events/:id/player` | Overview with countdown, assignment, previews, change request | P05, P06, P08, B02, B03, MP3 |
-| `/events/:id/briefing` | Markdown sections, attachments | B01–B04 |
-| `/events/:id/maps` | Links and uploads | MP1–MP3 |
-| `/events/:id/roster`, `/hierarchy`, `/roster/import`, `/change-requests` | Roster, builder, CSV import, requests | R01–R06, H01–H03 |
+| `/events/:id/player` | Countdown, assignment, change request | P05, P06, P08, B02, B03, MP3 |
+| `/events/:id/briefing`, `/maps` | Sections, links and uploads | B01–B04, MP1–MP3 |
+| `/events/:id/roster`, `/hierarchy`, `/roster/import`, `/change-requests` | Roster, builder, import, requests | R01–R06, H01–H03 |
 | `/events/:id/notifications` | Email blast | CM1 |
-| `/profile` | Read-only profile | S01 |
-| (EventFrequencies component, unused) | Frequencies per faction/platoon/squad | CM2 |
-| (not in the data model) | Public sign-up, multiple factions, check-in, billing | P01–P03b, C02, G05, S02 |
+| (EventFrequencies, unused) | Frequencies | CM2 |
+| (not in the data model) | Faction plans with typed-in events, join links, paste import, a field's annual event | C01–C04, P01–P04, K01–K04 |
 
-**Later (deferred):** loadout and chrono (Q12); stress boards with 32-character callsigns, 64-character unit names and
-360 px phones (Minor 20); the bell and Help pages (Nit 10); the phone home for "I play in" (part of Minor 14); sending to
-Tracking from a phone; a GeoTIFF/MBTiles upload that makes the tile URL for the organizer (M7 draws the options and a
-how-to link); roster "changed since you opened it" on R01 (drawn on H01 only).
+The old app's one-faction-per-event model with a commander is already close to path A: a faction plan is its root.
 
-## 7. Review response (finding by finding)
+## 7. Review response (first round, still in force)
 
-| Finding | Done |
-|---|---|
-| B1 Pinned orders | Fixed. Event briefing (NEW TRACKING WORK) replaces pinned orders; one plain first order; G06 edits replace the Event briefing version (B01, G01, G02, G04, G06, G08, G09, G11). |
-| B2 Join codes | Fixed. Invite email for rostered players; per-side codes with roster + 10% uses, ≤ 300, per-platoon codes above; real expiry; no QR image in Planning (G01, G02, G03, G09). |
-| B3 Base layer | Fixed. Tile test in Planning (Required); invites last; G04 shows players not told; "download again" after a map change (MP1, MP2, G01, G02, G04, G06). |
-| B4 Side leaks | Fixed. Side on sections, points, zones, nets, files; side-filtered sending; faction-leader conflict wording; change log by side; G01 lists items both sides see; S03 "view own side" (B01, B02, MP1, MP2, CM2, G01, G09, S03, H03). |
-| M1 Staff on game day | Fixed (G09 row 3, G10, G03 and O01 side picker). |
-| M2 "Live" | Fixed ("Send to Tracking", "In Tracking · Sat 09:00", "Live" only when Active; sidebar "Tracking"). |
-| M3 Scheduled state | Fixed (G02b). |
-| M4 Changes after sending | Fixed (G06, R05, P08). |
-| M5 Times | Fixed (C01, C05, C04, G01, CM1, P05, P06, B02, B04, G06). |
-| M6 Zoom and size | Fixed (zoom 13–18, Tracking formula; MP1, MP2, G01, G02, G08). |
-| M7 Drone survey | Fixed as far as v1 goes (MP2 options + how-to); upload deferred. |
-| M8 Check-in | Fixed (G05 "Game day", existing fields, gate scan NEW; M01/M02 claim removed). |
-| M9 Sample data | Fixed (one fixture in lib26; E01, H01, H03, B04, G07, R01). |
-| M10 Waitlist | Fixed (P03b, E04, P05/P06 give up my place). Waitlist moves after sending go through Send update. |
-| M11 Text-link phone path | Fixed (P02a, A02, A03, one privacy sentence). |
-| M12 Default callsign | Fixed (dropped; callsign per event, 32 characters). |
-| M13 Duplicate callsigns, cross-side moves | Fixed (R04, P02, P02a, G01, R01). |
-| M14 Cancel, remove side, delete account | Fixed (S04, S01, A04). |
-| M15 Offline files | Fixed by the Event briefing (NEW TRACKING WORK). |
-| M16 Contrast | Fixed (DS1 tokens; all boards rebuilt). |
-| M17 Radio | Fixed (CM2, B04, P05, P06, H03; P07 removed with loadout). |
-| M18 Staff onboarding, two editors | Fixed (invites at Publish, A05, B01 lock, H01 banner); R01 deferred. |
-| M19 Leader nav and permissions | Fixed (H03, E03, S03). |
-| Minors | Fixed: 1–9, 11–13, 15–19, 21, 22. Partly: 10 (note), 14 (E02). Deferred: 20. |
-| Nits | Fixed: 1–9, 11, 12. Deferred: 10. |
-| Section 5 claims | Fixed: 3–7, 9, 10, 12–18, 20, 21, 23–26, G07 header, DS1 tokens, leaders placing players (faction leaders, admin-gated). Kept: A01 same session (true under Q1); G08 back label "Games" follows the 1.0.3 H14 design (unverified). Not a finding: "any member may move any member" — EventAccess.cs:44 gates `PUT …/members/{w}/unit` on CanAdminEvent. |
+ADVERSARIAL-REVIEW.md findings were fixed in fd37f15 (B1–B4, M1–M19, minors, nits; see that commit's PR comment on
+#969). The rework keeps those fixes and changes their scope: B4 side leaks are now structural (one side per plan); M1
+staff on game day applies to path B only; M8 gate check-in belongs to the event (path A) or K04 (path B).
 
-## 8. Open questions for Hex
+## 8. My adversarial pass and what the next independent review should check
 
-1. Overturn any default in section 1?
-2. Approve the Tracking API additions in section 4 (owner: airsoft-app). Items 1–3 block the handoff as drawn.
-3. Is "one map with both sides" a v2 goal (a faction level in Tracking)?
-4. Billing: plans, prices, who pays, and whether Tracking is included.
-5. Loadout and chrono: when, and in which product (the gate is Tracking's domain).
-6. Briefing display channel (#794): wanted? If yes, it is a Tracking screen.
-7. Does the GeoTIFF/MBTiles upload that produces a tile URL belong in v1?
+I walked BARON's path end to end with nobody else on BLUFOR: M01 → A01 → O02 → C01 → C02 → C03 → C04 → E04 → R04 →
+H01 → B01 → MP2 → CM2 → G01 → G02 → G03 → G05 → G06. Fixed on the way: every "from the listing" and promoter
+mention in path A; the opponent's "own game" lines; the S03 promoter role; the tile-test reason for G02b.
+
+The independent review should check:
+
+1. **Alone means alone.** Search every path A board for anything that assumes or nags about a promoter or the other
+   side. The only allowed hook is C02's unticked invite.
+2. **Minutes to value.** Count steps and fields from O02 to a live link (C01–C04). Is anything asked that can wait?
+3. **Paste import.** C03 shows a happy paste. What does a messy Google Form export (merged name column, no callsign)
+   look like? R03/R04 cover CSV mapping but not paste.
+4. **Map without a listing.** MP2 says the AO is drawn from the event's PDF field map. Is there a way to put the PDF
+   under the map to trace it? (Not drawn.)
+5. **Raven privacy.** Nothing of Raven reaches anyone outside Raven staff and players: S03, G09 "not sent", P01.
+6. **Path B speed.** K01 → K02 → K03 → K04: is year two really minutes? Is the field map/rules "saved with the field"
+   model clear, and who owns it if the staffer leaves?
+7. **Path B must not slow path A.** Nothing in path A screens should depend on the event level (K02).
+8. Contrast, clipping and 390 layouts on the new boards (C01–C05, O02, M01, M02, K01–K04).
+9. Still open from my pass: O01 has no "sides I help plan" group for faction staff; P08 cannot switch sides (a player
+   who wants Red Cell leaves Raven), and P05/P06 do not say so.
+
+## 9. Video story notes
+
+**Path A (the main video, ~90 s).** BARON leads Task Force Raven at OP: KESTREL RIDGE; the promoter and Red Cell do not
+use BLUFOR. (1) Landing: "Run your side like a unit" → Plan my side. (2) C01–C03: types the event, names Raven,
+pastes his Discord form export: 176 rows matched. (3) C04: the Raven link is live; he posts it in Discord. (4) E04 → H01:
+players come in; he drags squads together. (5) B01 → MP2: writes the OPORD, draws the AO from the event's PDF map.
+(6) G01 → G02: sends Raven to Tracking the evening before. (7) G08 on a phone: a player downloads the map and reads the
+briefing offline. End card: "Your side. Your system. Nobody else has to switch."
+
+**Path B (a short second video, ~45 s).** Dee runs Cedar Hill's Winter Op once a year. (1) K01: copy last year's
+event, new date, email last year's players. (2) K02: auto-balance two sides, friends together; publish the one-page
+briefing. (3) K03: players sign up. (4) K04: game morning, check-in and walk-ups at the gate. (5) G10: she switches
+between Blue and Red in Tracking.
+
+## 10. Open questions for Hex
+
+1. Beta: which faction, at which real event? Path A needs one real faction leader (you, or one you know).
+2. Path B persona check: is Cedar Hill's "one-day, 40–150 players, copy last year's event" the right shape, and do you
+   have a field in mind for its first run after the beta?

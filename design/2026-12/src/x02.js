@@ -8,7 +8,7 @@ const es = [["book", "No briefing sections yet", "Start with the outline: Situat
   ["inbox", "No change requests", "Players ask from their event page. You get an email for each one.", ""],
   ["mail", "Nothing sent yet", "Your first announcement goes to everyone by email and shows on their event page.", "Write one"],
   ["qr", "Gate opens Sat 06:30", "Who signed in to Tracking shows here on game day.", ""],
-  ["users", "No players yet", "Import a CSV, open sign-up or add players by hand (R02).", "Import CSV"]];
+  ["users", "No players yet", "Import a CSV or Discord list, open the Raven link, or add players by hand (R02).", "Import CSV"]];
 es.forEach(([ic, t, s, a], i) => { const x = 60 + (i % 3) * 448, y = 100 + Math.floor(i / 3) * 340; const k = card(c, x, y, 432, 316, { name: "empty: " + t });
   iconTile(k, 24, 28, ic, W.muted, W.ink, 52); T(k, 24, 100, t, { size: 18, weight: 700, color: W.fg, w: 384 }); T(k, 24, 132, s, { size: 14, color: W.muted, w: 384, lh: 1.5 });
   if (a) wBtn(k, 24, 236, a, { w: tw(a, 15, 600) + 40 }); });

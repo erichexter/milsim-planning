@@ -1,7 +1,7 @@
-// @page 04 · Event workspace
-// H02 Factions & units on a phone: no drag and drop; tap a player, then pick the squad in a sheet.
+// @page 04 · Faction workspace
+// H02 Units on a phone: no drag and drop; tap a player, then pick the squad in a sheet.
 const b = board("H02 · Move a player (tap, not drag) — mobile 390", 1540, 2400, 390, 844);
-let y = mHeader(b, { back: true, title: "Factions & units", sub: "Task Force Raven" });
+let y = mHeader(b, { back: true, title: "Units", sub: "Task Force Raven" });
 const c = G(b, "content (dimmed)", 0, y, 390, b.height - y, W.bg);
 squadCard(c, 16, 16, 358, "1-1 Viper", [["VIPER", "Dana Ruiz", "SL"], ["SHADE", "Ed Cole"]], { count: 9, more: 7, readOnly: true });
 R(b, 0, 0, 390, 844, "#05070A", { op: 0.62, name: "sheet backdrop" });

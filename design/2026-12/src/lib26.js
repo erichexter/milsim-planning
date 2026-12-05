@@ -7,6 +7,9 @@ const FILE = "BLUFOR Planning — screens (2026-12)";
 const HOST = "blufor.hexception.com";
 const PLAN_URL = "blufor.hexception.com/plan";
 const EV = { name: "OP: KESTREL RIDGE", date: "Dec 12–13, 2026", where: "Kestrel Ranch, Dripping Springs, TX", cap: 400, reg: 312 };
+// Path A story (Hex 2026-12-05): BARON (Chris Tan) plans Task Force Raven ALONE for an outside event he typed in
+// (OP: KESTREL RIDGE at Kestrel Ranch). Nobody else needs BLUFOR: Red Cell is only the opponent's name.
+const SIDE = { name: "Task Force Raven", short: "Raven", leader: "BARON", players: 164, cap: 200, opponent: "Red Cell", event: "Kestrel Ranch Events" };
 // Same role labels as BLUFOR Tracking 1.0.3 (server enum -> what people read), plus the Planning-only Organizer.
 const ROLES = ["Organizer", "Faction leader", "Platoon leader", "Squad leader", "Player", "Marshal"];
 // Faction colors: blue = BLUFOR side, red = OPFOR side (same hues as Tracking map markers).
@@ -171,24 +174,27 @@ function pHeader(b, o = {}) {
     T(hd, w - 300, 19, "Sign in", { size: 15, weight: 600, color: W.fg }); wBtn(hd, w - 200, 10, "Create account", { w: 176, h: 36 });
     return 56;
   }
-  const nav = o.nav || "Events"; let nx = 374;
-  for (const t of (o.product === "Tracking" ? ["Events", "Settings", "Docs"] : ["Events", "Help"])) { const on = t === nav; T(hd, nx, 19, t, { size: 15, weight: on ? 700 : 500, color: on ? W.fg : W.muted }); if (on) R(hd, nx - 2, 53, tw(t, 15, 700) + 4, 3, W.accent, { r: 1.5 }); nx += tw(t, 15, 600) + 36; }
-  const [ui, un] = o.user || ["HX", "Hex"]; const cvx = w - 42, nx2 = cvx - 8 - tw(un, 14.5, 600), ax = nx2 - 40;
+  const nav = o.nav || (o.product === "Tracking" ? "Events" : "My plans"); let nx = 374;
+  for (const t of (o.product === "Tracking" ? ["Events", "Settings", "Docs"] : ["My plans", "Help"])) { const on = t === nav; T(hd, nx, 19, t, { size: 15, weight: on ? 700 : 500, color: on ? W.fg : W.muted }); if (on) R(hd, nx - 2, 53, tw(t, 15, 700) + 4, 3, W.accent, { r: 1.5 }); nx += tw(t, 15, 600) + 36; }
+  const [ui, un] = o.user || ["BA", "BARON"]; const cvx = w - 42, nx2 = cvx - 8 - tw(un, 14.5, 600), ax = nx2 - 40;
   IC(hd, "bell", ax - 36, 18, 20, W.muted); if (o.bell) E(hd, ax - 21, 16, 8, 8, W.err);
   ini(hd, ax, 12, ui, 32); T(hd, nx2, 19, un, { size: 14.5, weight: 600, color: W.fg }); IC(hd, "chevDown", cvx, 19, 18, W.muted);
   return 56;
 }
 // Event workspace sidebar. sel = nav label. role "organizer" | "leader" | "player"
-const NAV_ORG = [["home", "Overview"], ["userPlus", "Registration"], ["users", "Roster"], ["inbox", "Change requests", "3"],
-  ["layers", "Factions & units"], ["book", "Briefing"], ["map", "Maps"], ["mail", "Announcements"], ["radio", "Radio plan"]];
+const NAV_FACTION = [["home", "Overview"], ["userPlus", "Recruiting"], ["users", "Roster"], ["inbox", "Change requests", "3"],
+  ["layers", "Units"], ["book", "Briefing"], ["map", "Map"], ["radio", "Radio"], ["mail", "Announcements"]];
+const NAV_ORG = NAV_FACTION;
 function pSide(b, sel, o = {}) {
   const top = 56, H = b.height - top;
-  const s = G(b, "event sidebar", 0, top, 248, H, W.bg); R(s, 247, 0, 1, H, W.line);
-  IC(s, "chevLeft", 18, 19, 16, W.muted); T(s, 38, 18, "All events", { size: 13, weight: 500, color: W.muted });
-  T(s, 20, 48, o.name || EV.name, { size: 15.5, weight: 800, color: W.fg, w: 210 });
-  T(s, 20, 72, (o.date || EV.date) + " · Kestrel Ranch", { size: 12.5, color: W.muted, w: 215 });
-  chip(s, 20, 98, o.status || "Published", o.statusKind || "open", { dot: true });
-  const items = o.items || NAV_ORG; let y = 140;
+  // Faction workspace (path A, the main case): everything below is scoped to ONE side.
+  const s = G(b, "faction sidebar", 0, top, 248, H, W.bg); R(s, 247, 0, 1, H, W.line);
+  IC(s, "chevLeft", 18, 19, 16, W.muted); T(s, 38, 18, o.back || "My plans", { size: 13, weight: 500, color: W.muted });
+  R(s, 20, 48, 5, 40, o.sideColor || FX.blu, { r: 2.5 });
+  T(s, 34, 46, o.name || SIDE.name, { size: 15.5, weight: 800, color: W.fg, w: 200 });
+  T(s, 34, 70, o.sub || (EV.name + " · Dec 12–13"), { size: 12.5, color: W.muted, w: 200 });
+  chip(s, 20, 100, o.status || "Recruiting", o.statusKind || "open", { dot: true });
+  const items = o.items || NAV_FACTION; let y = 140;
   items.forEach(([ic, t, n]) => { const on = t === sel;
     const r = G(s, "nav: " + t, 12, y, 224, 38, on ? W.panel : null, { r: 8, stroke: on ? W.line : null });
     if (on) R(r, 0, 9, 3, 20, W.accent, { r: 1.5 });
@@ -197,11 +203,12 @@ function pSide(b, sel, o = {}) {
     y += 42; });
   if (o.goLive !== false) {
     hr(s, 20, y + 8, 208);
-    const on = sel === "Go live";
+    const on = sel === "Go live" || sel === "Send to Tracking";
     const gl = G(s, "nav: Go live", 12, y + 20, 224, 40, on ? "#142A20" : null, { r: 8, stroke: on ? "#24563D" : null });
     IC(gl, "play", 14, 10, 20, W.ok); TC(gl, 44, 0, 40, o.sent ? "Tracking" : "Send to Tracking", { size: 14.5, weight: 700, color: W.ok });
-    const st = G(s, "nav: Event settings", 12, y + 66, 224, 38, sel === "Event settings" ? W.panel : null, { r: 8, stroke: sel === "Event settings" ? W.line : null });
-    IC(st, "gear", 14, 9, 20, sel === "Event settings" ? W.fg : W.muted); TC(st, 44, 0, 38, "Event settings", { size: 14.5, weight: sel === "Event settings" ? 700 : 500, color: sel === "Event settings" ? W.fg : W.muted });
+    const sl = o.settingsLabel || "Faction settings"; const son = sel === sl;
+    const st = G(s, "nav: " + sl, 12, y + 66, 224, 38, son ? W.panel : null, { r: 8, stroke: son ? W.line : null });
+    IC(st, "gear", 14, 9, 20, son ? W.fg : W.muted); TC(st, 44, 0, 38, sl, { size: 14.5, weight: son ? 700 : 500, color: son ? W.fg : W.muted });
   }
   return G(b, "content", 248, top, b.width - 248, H, W.bg, { clip: true });
 }
@@ -259,7 +266,7 @@ function mHeader(b, o = {}) {
   if (o.back) { IC(g, "chevLeft", 12, 16, 24, W.fg); T(g, 42, 9, o.title, { size: 16, weight: 800, color: W.fg, w: b.width - 110 }); if (o.sub) T(g, 42, 30, o.sub, { size: 12, color: W.muted, w: b.width - 110 }); }
   else { wedge(g, 16, 14, 28); T(g, 54, 17, "BLUFOR", { size: 16, weight: 800, color: W.fg }); T(g, 126, 18, o.product || "Planning", { size: 15, color: W.muted }); IC(g, "chevUpDown", 126 + tw(o.product || "Planning", 15) + 6, 18, 16, W.muted); }
   if (o.signedOut) { T(g, b.width - 76, 18, "Sign in", { size: 15, weight: 600, color: LINK }); }
-  else { ini(g, b.width - 92, 12, (o.user || ["HX"])[0], 32); const m = G(g, "menu", b.width - 52, 8, 40, 40, null, { r: 8 }); IC(m, "menu", 8, 8, 24, W.fg); }
+  else { ini(g, b.width - 92, 12, (o.user || ["BA"])[0], 32); const m = G(g, "menu", b.width - 52, 8, 40, 40, null, { r: 8 }); IC(m, "menu", 8, 8, 24, W.fg); }
   return y + 56;
 }
 function mTabs(b, y, labels, sel) { // horizontally scrolling tab row; overflow is clipped on purpose (it scrolls)
@@ -272,7 +279,7 @@ function mTabs(b, y, labels, sel) { // horizontally scrolling tab row; overflow 
 // Player bottom tab bar (mobile web): Home, Briefing, Maps, Roster
 function mPlayerTabs(b, sel) {
   const y = b.height - 82 - 60; const g = G(b, "player tab bar", 0, y, b.width, 60, W.bg); hr(g, 0, 0, b.width);
-  const tabs = [["home", "Home"], ["book", "Briefing"], ["map", "Maps"], ["users", "Roster"]]; const w = b.width / 4;
+  const tabs = [["home", "Home"], ["book", "Briefing"], ["map", "Map"], ["users", "Roster"]]; const w = b.width / 4;
   tabs.forEach(([ic, t], i) => { const on = t === sel; IC(g, ic, i * w + w / 2 - 11, 9, 22, on ? LINK : W.muted); T(g, i * w, 35, t, { size: 11.5, weight: 600, color: on ? LINK : W.muted, w, align: "center" }); });
 }
 // Offline banner (Planning is online-only): one line, no offline mode.
@@ -298,6 +305,11 @@ const PLAYERS = [
   ["Kim Vo", "kim.vo@example.com", "SPARROW", "—", "red", "2nd Plt · 2-3", "Player", "Active"],
   ["Lee Grant", "lee.g@example.com", "TANK", "Bravo-6", "blu", "2nd Plt · 2-1", "Player", "Active"],
 ];
+// Raven-only roster rows (path A: a faction workspace never holds the other side's players)
+const RAVEN = PLAYERS.filter(r => r[4] === "blu").concat([
+  ["Jo Park", "jo.park@example.com", "ATLAS", "Hill Country AS", "blu", "Command", "Faction staff", "Active"],
+  ["Kai Lund", "kai.lund@example.com", "BISHOP", "Bravo-6", "blu", "—", "Player", "Not invited"],
+  ["Mia Cruz", "mia.c@example.com", "JUNO", "—", "blu", "1st Plt · 1-3", "Squad leader", "Active"]]);
 const ACCT = { "Active": ["ok", "Active"], "Invited": ["open", "Invited"], "Not invited": ["muted", "Not invited"] };
 // squad card: members [[callsign, name, roleTag]], o: leader, count, cap, drop (dashed drop target), dim
 function squadCard(p, x, y, w, name, members, o = {}) {
@@ -324,12 +336,12 @@ function dragGhost(p, x, y, cs, nm) {   // a player row being dragged
 }
 
 // player-side event nav (desktop sidebar items) and briefing sample
-const NAV_PLAYER = [["home", "My assignment"], ["book", "Briefing"], ["map", "Maps"], ["users", "Roster"], ["radio", "Radio plan"]];
+const NAV_PLAYER = [["home", "My assignment"], ["book", "Briefing"], ["map", "Map"], ["users", "Roster"], ["radio", "Radio"]];
 // squad/platoon leaders also get the unit structure, view only (H03)
-const NAV_LEADER = [["home", "My assignment"], ["book", "Briefing"], ["map", "Maps"], ["users", "Roster"], ["layers", "Factions & units"], ["radio", "Radio plan"]];
+const NAV_LEADER = [["home", "My assignment"], ["book", "Briefing"], ["map", "Map"], ["users", "Roster"], ["layers", "Units"], ["radio", "Radio"]];
 // B4 (review): every section has a side. Side-specific plans live only in that side's sections.
-const BRIEF = [["Situation", "All sides", "pub"], ["Schedule", "All sides", "pub"], ["What to bring", "All sides", "pub"], ["Rules and safety", "All sides", "pub"],
-  ["Raven: mission", "Task Force Raven", "edit"], ["Raven: comms plan", "Task Force Raven", "pub"], ["Red Cell: mission", "Red Cell", "draft"], ["Red Cell: comms plan", "Red Cell", "pub"]];
+const BRIEF = [["Situation", "Everyone on Raven", "pub"], ["Mission (OPORD)", "Everyone on Raven", "edit"], ["Schedule", "Everyone on Raven", "pub"], ["Comms", "Everyone on Raven", "pub"],
+  ["SOP", "Everyone on Raven", "pub"], ["What to bring", "Everyone on Raven", "pub"], ["Leaders' annex", "Leaders only", "draft"], ["Field rules", "Copied from the event's site · read only", "pub"]];
 
 // Penpot cannot create an empty text shape; skip empty strings instead of failing the whole board.
 { const T0 = T; T = (p, x, y, s, o) => (s === "" || s == null) ? null : T0(p, x, y, s, o); }
@@ -382,4 +394,4 @@ const TIMES = { gate: "Sat Dec 12, 06:30", start: "Sat Dec 12, 09:00", end: "Sun
 // Offline pack (M6): Tracking's formula — tiles × 50 KiB; warn above 12,000 tiles, refuse above 40,000; event pack max zoom 18.
 const PACK = { zoom: "13–18", tiles: "≈ 260 tiles", size: "about 13 MB" };
 // Radio (M17): legal US channels by default (FRS/GMRS/MURS); licensed bands are opt-in.
-const NETS_RAVEN = [["Command", "BARON", "GMRS 20", "462.6750", "GMRS 18 · 462.6250"], ["Hammer (1st Plt)", "KNOX", "FRS 1", "462.5625", "FRS 2 · 462.5875"], ["Viper (1-1)", "VIPER", "FRS 8", "467.5625", "—"], ["Anvil (2nd Plt)", "—", "FRS 3", "462.6125", "FRS 4 · 462.6375"], ["Medic / marshal", "—", "MURS 1", "151.8200", "—"]];
+const NETS_RAVEN = [["Command", "BARON", "GMRS 20", "462.6750", "GMRS 18 · 462.6250"], ["Hammer (1st Plt)", "KNOX", "FRS 1", "462.5625", "FRS 2 · 462.5875"], ["Viper (1-1)", "VIPER", "FRS 8", "467.5625", "—"], ["Anvil (2nd Plt)", "—", "FRS 3", "462.6125", "FRS 4 · 462.6375"], ["Event marshals", "—", "MURS 1", "151.8200", "—"]];

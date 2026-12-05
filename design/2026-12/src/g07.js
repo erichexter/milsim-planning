@@ -13,7 +13,7 @@ let tx = 24; for (const t of ["Overview", "Roster", "Map", "Live", "Reports", "L
 const c = G(b, "content", 0, 162, 1440, 738, W.bg);
 const pb = G(c, "planned in Planning banner", 24, 24, 1392, 72, "#1A2614", { r: 10, stroke: "#36502A" });
 wedge(pb, 16, 16, 40); T(pb, 70, 14, "Planned in BLUFOR Planning", { size: 15.5, weight: 700, color: W.fg });
-T(pb, 70, 38, "Roster, units, Event briefing and the event map came from Planning (last update today 10:42). Change them there and send an update.", { size: 13.5, color: W.fg, w: 1000 });
+T(pb, 70, 38, "Raven's roster, units, Event briefing and map came from BARON's plan (last update today 10:42). Change them there and send an update.", { size: 13.5, color: W.fg, w: 1000 });
 wBtn(pb, 1392 - 16 - 190, 17, "Open in Planning", { kind: "ghost", w: 190, icon: "ext" });
 const own = card(c, 24, 116, 680, 320, { name: "who owns what" });
 T(own, 20, 18, "Where to change what", { size: 16, weight: 700, color: W.fg });
@@ -21,7 +21,7 @@ T(own, 20, 18, "Where to change what", { size: 16, weight: 700, color: W.fg });
   T(own, 20, ry, t, { size: 14, color: W.fg }); chip(own, 420, ry - 2, w2, k); if (i < 5) hr(own, 20, ry + 30, 640); });
 const ov = card(c, 720, 116, 696, 320, { name: "overview" });
 T(ov, 20, 18, "Game", { size: 16, weight: 700, color: W.fg });
-[["Side", "Task Force Raven (Red Cell has its own game)"], ["Players", "164 on the roster · 132 signed in"], ["Units", "5 platoons · 14 squads"], ["Event briefing", "6 sections, 2 files"], ["Map", "AO 2.4 km² · drone survey, zoom 13–18"]].forEach(([l, v], i) => { const ry = 56 + i * 44; T(ov, 20, ry, l, { size: 14, color: W.muted }); T(ov, 170, ry, v, { size: 14, color: W.fg }); });
-note(c, 24, 456, 1392, "A leader who moves a player here keeps that move. Planning shows it as a conflict in Send update and changes nothing until the organizer chooses.", "info");
+[["Side", "Task Force Raven (the only side in this game)"], ["Players", "164 on the roster · 132 signed in"], ["Units", "5 platoons · 14 squads"], ["Event briefing", "6 sections, 2 files"], ["Map", "AO 2.4 km² · drone survey, zoom 13–18"]].forEach(([l, v], i) => { const ry = 56 + i * 44; T(ov, 20, ry, l, { size: 14, color: W.muted }); T(ov, 170, ry, v, { size: 14, color: W.fg }); });
+note(c, 24, 456, 1392, "A leader who moves a player here keeps that move. Planning shows it as a conflict in Send update and changes nothing until BARON or Raven staff choose.", "info");
 newWork(c, 24, 530, "PROPOSED TRACKING CHANGE: switcher, banner, ownership card");
 return b.name;

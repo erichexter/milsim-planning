@@ -4,7 +4,7 @@ const b = board("A04 · Sign-in errors and notices — desktop 1440", 3570, 2160
 const c = G(b, "content", 0, 0, 1440, 900, W.bg);
 T(c, 60, 40, "Sign-in errors and notices", { size: 26, weight: 800, color: W.fg });
 T(c, 60, 80, "Shown inside the A01 card, above the email field. One message per server answer; the email stays filled in.", { size: 14.5, color: W.muted });
-const set = [["Wrong password", "err", "That password does not match the account for dana.ruiz@example.com.", "Try again or reset it. Your sign-up link is kept.", "Reset password", "401 · existing email"],
+const set = [["Wrong password", "err", "That password does not match the account for dana.ruiz@example.com.", "Try again or reset it. Your join link is kept.", "Reset password", "401 · existing email"],
   ["Too many tries", "warn", "Sign-in is paused for 5 minutes after 5 wrong passwords.", "Reset your password to get in now.", "Reset password", "LockedOut"],
   ["Email not confirmed", "info", "Confirm your email first. We sent the link to dana.ruiz@example.com.", "The link is in your inbox; check spam too.", "Send the link again", "NotAllowed"],
   ["Session ended", "info", "You were signed out (signed in somewhere else or 30 days passed).", "Sign in again; unsaved edits on the page are kept.", "Sign in", "401 · expired token"],

@@ -16,7 +16,7 @@ iList(b, 20, 440, 362, [
 newWork(b, 20, 612);
 const pl = G(b, "planned in Planning", 20, 650, 362, 100, "#1A2614", { r: 14 });
 wedge(pl, 14, 16, 32); T(pl, 58, 14, "Planned in BLUFOR Planning", { size: 15, weight: 700, color: "#FFFFFF" });
-T(pl, 58, 36, "Your squad, briefing and roster come from the event's planning site.", { size: 13.5, color: I.sec, w: 290, lh: 1.35 });
+T(pl, 58, 36, "Your squad, briefing and roster come from Raven's plan (BARON).", { size: 13.5, color: I.sec, w: 290, lh: 1.35 });
 T(pl, 58, 74, "Open in Planning ↗", { size: 14, weight: 600, color: I.blue });
 iHome(b);
 return b.name;

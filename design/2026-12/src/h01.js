@@ -1,17 +1,17 @@
-// @page 04 · Event workspace
-// H01 Factions & units builder: drag players from "Not assigned" (grouped by team) into squads; one faction at a time.
-const b = board("H01 · Factions & units builder (drag and drop) — desktop 1440", 0, 2400, 1440, 1100);
+// @page 04 · Faction workspace
+// H01 Units builder (Raven): drag players from "Not assigned" (grouped by club) into squads. One side only.
+const b = board("H01 · Units builder, drag and drop (Raven) — desktop 1440", 0, 2400, 1440, 1100);
 pHeader(b);
-const c = pSide(b, "Factions & units");
-pTitle(c, "Factions & units", null);
-T(c, 40, 72, "Drag players into squads, or select several and use Move to. Team-mates are kept together in the list.", { size: 14.5, color: W.muted });
+const c = pSide(b, "Units");
+pTitle(c, "Units", null);
+T(c, 40, 72, "Drag Raven players into squads, or select several and use Move to. Club-mates are kept together in the list.", { size: 14.5, color: W.muted });
 wBtn(c, 1152 - 150, 30, "Add platoon", { w: 150, icon: "plus" });
 // faction switch
 const fs = G(c, "faction tabs", 40, 116, 1112, 48, null);
-[["Task Force Raven", "164 players · 5 platoons", FX.blu, true], ["Red Cell", "148 players · 4 platoons", FX.red, false]].forEach(([n, s, col, on], i) => {
+[["Task Force Raven", "164 players · 5 platoons · 14 squads", FX.blu, true]].forEach(([n, s, col, on], i) => {
   const g = G(fs, "faction: " + n, i * 290, 0, 278, 48, on ? W.panel : null, { r: 10, stroke: on ? W.line : null });
   R(g, 14, 14, 6, 20, col, { r: 3 }); T(g, 32, 7, n, { size: 15, weight: 700, color: on ? W.fg : W.muted }); T(g, 32, 27, s, { size: 12.5, color: W.muted }); });
-const ap = G(fs, "add faction", 580, 8, 140, 32, null, { r: 8 }); IC(ap, "plus", 0, 6, 18, W.accent); TC(ap, 24, 0, 32, "Add faction", { size: 14, weight: 600, color: LINK });
+T(fs, 300, 14, "Squad size 10 · set in Faction settings", { size: 13, color: W.muted });
 // left: not assigned
 const L = card(c, 40, 180, 300, 880, { name: "not assigned", fill: W.bg });
 T(L, 16, 16, "Not assigned", { size: 15, weight: 700, color: W.fg }); count(L, 120, 16, "26", { fill: "#2B2414", color: W.warn });
@@ -41,5 +41,5 @@ plts.forEach(([pn, ps, squads], i) => { const px = rx + i * (pw + 16);
 const more = G(c, "more platoons", 1152 - 260, 920, 260, 26, null); TC(more, 0, 0, 26, "Scroll right: 3 more platoons →", { size: 13, weight: 600, color: LINK, w: 260, align: "right" });
 dragGhost(c, rx + 300, 610, "RANGER", "Alex Moreno");
 note(c, rx + pw + 16, 760, pw, "Ctrl/⌘-click to pick several, then Move to. Keyboard: Tab to a player, Space to pick, arrows to a squad, Enter to drop; every row also has Move to… in its ⋯ menu. A full squad (10) shows its count in amber and refuses drops.", "info");
-const stale = G(c, "changed banner", 772, 120, 380, 40, "#18213A", { r: 8, stroke: "#2D4170" }); IC(stale, "refresh", 12, 10, 20, "#7FA6FF"); TC(stale, 42, 0, 40, "Sam Ortiz changed 2 squads just now.", { size: 13, color: W.fg }); rlink(stale, 368, 11, "Reload");
+const stale = G(c, "changed banner", 772, 120, 380, 40, "#18213A", { r: 8, stroke: "#2D4170" }); IC(stale, "refresh", 12, 10, 20, "#7FA6FF"); TC(stale, 42, 0, 40, "ATLAS changed 2 squads just now.", { size: 13, color: W.fg }); rlink(stale, 368, 11, "Reload");
 return b.name;

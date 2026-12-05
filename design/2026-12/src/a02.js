@@ -9,5 +9,5 @@ T(k, 32, 96, "Account made", { size: 24, weight: 800, color: W.fg });
 T(k, 32, 132, "New account for jordan.fry@example.com.", { size: 14.5, color: W.fg, w: 336 }); link(k, 32, 156, "Not you? Undo (for 10 minutes)", { size: 14 });
 wInput(k, 32, 204, "Name", { w: 336, value: "Jordan Fry", focus: true, hint: "Players on your side see your name. Your callsign is chosen per event when you sign up." });
 wBtn(k, 32, 310, "Continue", { w: 336, h: 46 });
-T(k, 32, 372, "Signing up from an event link? You never see this page: the account is made on the sign-up form.", { size: 12.5, color: W.muted, w: 336, lh: 1.5 });
+T(k, 32, 372, "Joining from a faction link? You never see this page: the account is made on the join form.", { size: 12.5, color: W.muted, w: 336, lh: 1.5 });
 return b.name;
