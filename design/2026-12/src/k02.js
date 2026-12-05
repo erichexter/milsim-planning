@@ -12,7 +12,7 @@ chip(s, 20, 100, "Sign-up open", "open", { dot: true });
   if (on) R(r, 0, 9, 3, 20, W.accent, { r: 1.5 }); IC(r, ic, 14, 9, 20, on ? W.fg : W.muted); TC(r, 46, 0, 38, t, { size: 14.5, weight: on ? 600 : 500, color: on ? W.fg : W.muted }); });
 const c = G(b, "content", 248, 56, 1192, 904, W.bg);
 T(c, 40, 52, "Winter Op 2027", { size: 26, weight: 700, color: W.fg });
-T(c, 40, 90, "Copied from Winter Op 2026 · Cedar Hill map and rules · 2 sides", { size: 14.5, color: W.muted });
+T(c, 40, 90, "Copied from Winter Op 2026 · 58 imported from your ticket export (Excel) · 2 sides", { size: 14.5, color: W.muted });
 wBtn(c, 1152 - 190, 48, "Copy sign-up link", { kind: "ghost", w: 190, icon: "link" });
 const st = [["Signed up", "96", "of 120 places"], ["Walk-ups expected", "~20", "last year: 18"], ["Days to go", "42", "Sat Jan 16"]];
 st.forEach(([l, v, sub], i) => { const k = card(c, 40 + i * 376, 132, 360, 104, { name: "stat: " + l }); kicker(k, 20, 16, l); T(k, 20, 36, v, { size: 28, weight: 800, color: W.fg }); T(k, 20, 74, sub, { size: 13, color: W.muted }); });

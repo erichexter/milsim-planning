@@ -32,6 +32,7 @@ wInput(f, 28, 424, "Name", { w: 196, placeholder: "Dana Ruiz", req: true }); wIn
 wInput(f, 28, 498, "Team", { w: 196, placeholder: "Optional" }); wInput(f, 236, 498, "Play with (optional)", { w: 196, placeholder: "Callsign or name" });
 wInput(f, 28, 572, "Emergency contact", { w: 404, placeholder: "Name and phone", req: true, hint: "Only the organizer sees this." });
 link(f, 28, 680, "Read Cedar Hill's waiver (you sign it at the gate) ↗", { size: 13.5 });
+T(f, 28, 708, "Bought a ticket on our site? You're already on the list: check your email.", { size: 12.5, color: W.muted, w: 404 });
 wBtn(f, 28, 740, "Continue: confirm my email", { w: 404, h: 46 });
 T(f, 28, 802, "Players on your side see your name, callsign, team and squad. The organizer and your leaders see your email.", { size: 12.5, color: W.muted, w: 404, lh: 1.45 });
 return b.name;

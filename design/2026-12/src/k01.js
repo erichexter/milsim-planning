@@ -15,7 +15,7 @@ T(k, 56, 206, "Kept", { size: 14, weight: 700, color: W.fg });
 [["Field map and rules", "from the field page: AO, points, FPS limits, waiver link"], ["Two sides", "BLUFOR and OPFOR, 60 places each, you assign or auto-balance"], ["One-page briefing", "last year's text; dates updated for you"], ["Sign-up questions", "name, callsign, play-with, emergency contact"]].forEach(([t, s], i) => { const ry = 234 + i * 34;
   IC(k, "check", 56, ry + 1, 18, W.ok, 2.4); T(k, 84, ry, t, { size: 14, weight: 600, color: W.fg }); T(k, 260, ry, s, { size: 13.5, color: W.muted, w: 580 }); });
 wCheck(k, 56, 386, true, "Email last year's 104 players when you publish sign-up", { w: 600 });
-T(k, 56, 420, "Nothing is emailed until you publish. Players are never copied: each one signs up again.", { size: 13, color: W.muted });
+T(k, 56, 420, "Nothing is emailed until you publish. Players are never copied. Selling tickets on your own site? Upload its export (Excel or CSV) and buyers are added.", { size: 13, color: W.muted, w: 780, lh: 1.4 });
 const t2 = G(c, "template", X, 596, 880, 64, W.panel, { r: 10, stroke: W.line });
 radio(t2, 24, 22, false); T(t2, 56, 12, "Start from the template", { size: 15, weight: 600, color: W.fg }); T(t2, 56, 34, "Two sides, 5 hours, a one-page briefing, Cedar Hill's map and rules.", { size: 13, color: W.muted });
 actionBar(b, 900 - 72, "Cancel", [["Create Winter Op 2027", "primary"]], { x: X });

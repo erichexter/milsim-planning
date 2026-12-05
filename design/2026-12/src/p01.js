@@ -12,7 +12,7 @@ T(hero, 184, 158, "for " + EV.name + " · Sat Dec 12 – Sun Dec 13 · " + EV.wh
 chip(hero, 184, 200, "Raven link open until Dec 10", "live", { dot: true });
 const L = G(c, "about", 160, 340, 620, 760, null);
 T(L, 0, 0, "About Task Force Raven", { size: 20, weight: 700, color: W.fg });
-T(L, 0, 36, "We hold the ridge. 5 platoons, squads of 10, team-mates kept together. Comms on FRS/GMRS; bring a radio if you have one. Questions: ask in our Discord.", { size: 15, color: W.fg, w: 600, lh: 1.6 });
+T(L, 0, 36, "We hold the ridge. 5 platoons, squads of 10, team-mates kept together. Comms on FRS/GMRS; bring a radio if you have one. Questions: ask in our Facebook group.", { size: 15, color: W.fg, w: 600, lh: 1.6 });
 T(L, 0, 140, "Raven places", { size: 20, weight: 700, color: W.fg });
 const k = card(L, 0, 176, 600, 100, { name: "Raven places" });
 R(k, 0, 0, 600, 5, FX.blu); T(k, 18, 22, "36 places left on Raven", { size: 17, weight: 700, color: W.fg }); bar(k, 18, 60, 564, 164 / 200, { color: FX.blu }); T(k, 18, 74, "164 of 200 taken · waitlist when full", { size: 13, color: W.muted });
