@@ -4,20 +4,26 @@ name: Roster import engine
 # smaller than airsoft-app/services.yml: no container, no bound port, nothing killed by pattern.
 # That matters because the runner is wolf-prime, which also runs live services.
 #
+# This repository is PUBLIC and the runner is self-hosted, so the guard on the job below is load
+# bearing, not decoration: without it a pull request from a fork would run its own code on a box
+# with live services on it. Wolf has also set "require approval for all outside contributors"
+# (ADVERSARIAL REVIEW M12, 2026-12-05).
+#
 # Paths are filtered so this never fires on the m0-foundations work in the API project.
 
 on:
-  push:
-    paths:
-      - 'milsim-platform/src/MilsimPlanning.Import/**'
-      - 'milsim-platform/src/MilsimPlanning.Import.Tests/**'
-      - '.github/workflows/import-tests.yml'
+  # Pull request only. A push trigger would double-book the one shared runner on every PR commit.
   pull_request:
     paths:
       - 'milsim-platform/src/MilsimPlanning.Import/**'
       - 'milsim-platform/src/MilsimPlanning.Import.Tests/**'
+      - 'milsim-platform/milsim-platform.slnx'
+      - 'global.json'
       - '.github/workflows/import-tests.yml'
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: import-tests-${{ github.ref }}
@@ -26,6 +32,10 @@ concurrency:
 jobs:
   test:
     name: Import engine tests
+    # Never run a fork's code on the self-hosted runner.
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, wolf-prime]
     timeout-minutes: 15
     env:
@@ -34,17 +44,6 @@ jobs:
       DOTNET_NOLOGO: '1'
 
     steps:
-      # Same reason as services.yml in airsoft-app: a container job on this shared runner can leave the
-      # work tree owned by root, and the next checkout then fails on .git/index.lock.
-      - name: Reclaim work tree from container-run jobs
-        working-directory: /home/eric
-        run: |
-          set -euo pipefail
-          ws="${GITHUB_WORKSPACE}"
-          [ -d "$ws" ] || exit 0
-          foreign=$(find "$ws" ! -user "$(id -un)" -print -quit 2>/dev/null || true)
-          if [ -n "$foreign" ]; then sudo chown -R "$(id -un):$(id -gn)" "$ws"; fi
-
       - uses: actions/checkout@v4
 
       - name: Show the SDK in use

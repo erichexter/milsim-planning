@@ -105,6 +105,14 @@ public sealed record PlayerRow
     public string? TicketNumber { get; init; }
     public string? Phone { get; init; }
 
+    /// <summary>
+    /// The address of whoever paid for this ticket, when the export carried one. It is shown to the
+    /// leader as a way of reaching the order, and it is NEVER this player's identity: it is not used
+    /// for matching, it is not sent to Tracking, and it does not stop the row being a place to claim.
+    /// Board C03: "we never use the buyer's email for them" (ADVERSARIAL REVIEW B2).
+    /// </summary>
+    public string? BuyerEmail { get; init; }
+
     /// <summary>Every source row that fed this player. More than one means repeats were merged.</summary>
     public IReadOnlyList<int> SourceRows { get; init; } = [];
 
@@ -162,6 +170,20 @@ public sealed record ImportPreview
 
     internal IReadOnlyList<IReadOnlyList<string>> RawRows { get; init; } = [];
     internal IReadOnlyList<string> RawHeaders { get; init; } = [];
+
+    /// <summary>
+    /// The real line number in the uploaded file for each raw row, which is NOT 1..N: a banner above the
+    /// header, or a blank line, shifts every row below it. The leader is told "row 5", so row 5 has to
+    /// stay row 5 after they change a column on R03 (ADVERSARIAL REVIEW B1).
+    /// </summary>
+    internal IReadOnlyList<int> RawSourceRows { get; init; } = [];
+
+    /// <summary>
+    /// The options this preview was read with. <see cref="ImportEngine.Apply"/> rebuilds the preview, so
+    /// without these the side filter and the existing-roster lists would silently vanish the moment the
+    /// leader corrected one column, and R04 would show the wrong side and the wrong counts.
+    /// </summary>
+    internal ImportOptions Options { get; init; } = new();
 }
 
 /// <summary>The leader's corrections on the "Match columns" screen.</summary>

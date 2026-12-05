@@ -26,13 +26,20 @@ public class TicketExportTests
     }
 
     [Fact]
-    public void Splits_the_164_into_147_with_an_email_and_17_places_to_claim()
+    public void Splits_the_164_into_144_with_an_email_and_20_places_to_claim()
     {
         var preview = Parse();
 
-        preview.Summary.WithEmail.Should().Be(147);
-        preview.Summary.PlacesToClaim.Should().Be(17);
-        preview.Players.Count(p => p.IsPlaceToClaim).Should().Be(17);
+        // 144 + 20, not 147 + 17. The board's own numbers were written when the buyer's address was
+        // thought to stand in for an attendee who had none; it never does, so the three rows that were
+        // borrowing it are places to claim like any other row with no address of its own.
+        // Wolf 2026-12-05: "use 144 + 20, and I'll get the design numbers corrected."
+        preview.Summary.WithEmail.Should().Be(144);
+        preview.Summary.PlacesToClaim.Should().Be(20);
+        preview.Players.Count(p => p.IsPlaceToClaim).Should().Be(20);
+
+        // The two together still account for every row on our side.
+        (preview.Summary.WithEmail + preview.Summary.PlacesToClaim).Should().Be(164);
     }
 
     [Fact]
@@ -40,24 +47,43 @@ public class TicketExportTests
     {
         var preview = Parse();
 
-        // All three sit on order TK-10188 and share the buyer's address, because none of them gave their own.
         var trio = preview.Players.Where(p => p.TicketNumber == "TK-10188").ToList();
 
         trio.Should().HaveCount(3, "three attendee tickets are three people, not one order");
         trio.Select(p => p.Name).Should().OnlyHaveUniqueItems();
-        trio.Should().AllSatisfy(p => p.Email.Should().Be("dara.hollis@example.com"));
     }
 
     [Fact]
-    public void A_shared_buyer_email_never_merges_two_attendees()
+    public void The_buyers_address_is_never_written_onto_an_attendee()
     {
         var preview = Parse();
 
-        var sharing = preview.Players.Where(p => p.Email == "dara.hollis@example.com").ToList();
+        // Board C03: "we never use the buyer's email for them". Dara Hollis paid for three tickets and
+        // is not a player. If her address were copied onto the three attendees, all three would collide
+        // on Tracking's unique (EventId, Email), the three would fold into one, and Dara -- who is not
+        // playing -- could claim all three places (ADVERSARIAL REVIEW B2).
+        preview.Players.Should().NotContain(p => p.Email == "dara.hollis@example.com");
 
-        sharing.Should().HaveCount(3);
-        sharing.Should().AllSatisfy(p => p.SourceRows.Should().HaveCount(1,
-            "a buyer's address is a fallback, not an identity"));
+        var trio = preview.Players.Where(p => p.TicketNumber == "TK-10188").ToList();
+        trio.Should().AllSatisfy(p =>
+        {
+            p.Email.Should().BeNull("an attendee who gave no address has none");
+            p.IsPlaceToClaim.Should().BeTrue();
+            p.BuyerEmail.Should().Be("dara.hollis@example.com", "kept beside the row for the leader only");
+        });
+    }
+
+    [Fact]
+    public void No_two_players_share_an_email_so_the_send_cannot_collide()
+    {
+        var preview = Parse();
+
+        // Tracking has a unique (EventId, Email). Anything that hands two players one address breaks
+        // the send, so this holds over the whole fixture rather than only the trio.
+        var emails = preview.Players.Where(p => p.Email is not null).Select(p => p.Email).ToList();
+
+        emails.Should().HaveCount(144);
+        emails.Should().OnlyHaveUniqueItems();
     }
 
     [Fact]
@@ -71,7 +97,6 @@ public class TicketExportTests
             .ToList();
 
         refused.Should().Contain(["Price", "Card", "Billing Address", "Quantity"]);
-        refused.Should().AllSatisfy(_ => { });
 
         // And the refusal is deliberate, not a shrug: the engine is sure about these.
         preview.Columns
@@ -158,8 +183,8 @@ public class TicketExportTests
 
             preview.IsFatal.Should().BeFalse();
             preview.Summary.AfterSideFilter.Should().Be(164);
-            preview.Summary.WithEmail.Should().Be(147);
-            preview.Summary.PlacesToClaim.Should().Be(17);
+            preview.Summary.WithEmail.Should().Be(144);
+            preview.Summary.PlacesToClaim.Should().Be(20);
             preview.Players.Count(p => p.TicketNumber == "TK-10188").Should().Be(3);
         }
         finally

@@ -68,9 +68,21 @@ public static class SideMatcher
         return beforeOk && afterOk;
     }
 
+    /// <summary>
+    /// Longest cell this will put on the stack. A Team cell is user input, and `stackalloc` sized by
+    /// its length is a stack overflow that .NET cannot catch: it takes the whole process down, not
+    /// just the request (ADVERSARIAL REVIEW B3). A side name is a few words, so anything longer is
+    /// cut before it is compared.
+    /// </summary>
+    private const int MaxStackChars = 256;
+
     private static string Canonical(string value)
     {
-        Span<char> buffer = stackalloc char[value.Length];
+        // Compare on at most MaxStackChars: a real side or team name is far shorter, and a cell that
+        // long is never going to match a side anyway.
+        if (value.Length > MaxStackChars) value = value[..MaxStackChars];
+
+        Span<char> buffer = stackalloc char[MaxStackChars];
         var n = 0;
         var lastWasSpace = true;
         foreach (var raw in value.Trim().ToUpperInvariant())

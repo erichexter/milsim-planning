@@ -89,8 +89,10 @@ public static class ImportEngine
             });
         }
 
+        // The options and the real row numbers come from the preview, so correcting one column on R03 does
+        // not quietly drop the side filter or renumber the rows the leader was just shown.
         return Assemble(preview.SourceKind, preview.FileName, columns, preview.RawRows, preview.RawHeaders,
-            SourceRowsOf(preview), LastOptions(preview));
+            preview.RawSourceRows, preview.Options);
     }
 
     // ---------------------------------------------------------------------
@@ -167,10 +169,17 @@ public static class ImportEngine
                 ownEmail = null;
             }
 
-            // The buyer's address stands in only when the attendee has none of their own. It is marked as a
-            // fallback so that three attendees on one order are never folded into the person who paid.
-            var email = ownEmail ?? buyerEmail;
-            var emailIsFallback = ownEmail is null && buyerEmail is not null;
+            // The buyer's address is NEVER copied onto an attendee. Board C03 is explicit: "17 with no
+            // attendee email become places to claim (we never use the buyer's email for them)".
+            //
+            // My first version used it as a fallback, which Wolf's brief had also described, and the
+            // board overrules both. Copying it is not a small cosmetic difference: it gives three
+            // attendees on one order the same address, which collides with Tracking's unique
+            // (EventId, Email), folds three players into the person who paid, and lets the payer --
+            // who is not a player -- claim all three places. An attendee with no address of their own
+            // is a place to claim, and the buyer's address is kept beside the row as a contact hint
+            // for the leader only (ADVERSARIAL REVIEW B2; Wolf 2026-12-05).
+            var email = ownEmail;
 
             if (string.IsNullOrWhiteSpace(name) && string.IsNullOrWhiteSpace(email))
             {
@@ -210,7 +219,7 @@ public static class ImportEngine
             {
                 Name = string.IsNullOrWhiteSpace(name) ? null : name,
                 Email = email,
-                EmailIsFallback = emailIsFallback,
+                BuyerEmail = buyerEmail,
                 Callsign = Trim(Value(row, columns, RosterField.Callsign)),
                 DiscordName = Trim(Value(row, columns, RosterField.DiscordName)),
                 Team = Trim(team),
@@ -261,6 +270,8 @@ public static class ImportEngine
             Summary = summary,
             RawRows = rows,
             RawHeaders = headers,
+            RawSourceRows = sourceRowNumbers,
+            Options = opts,
         };
     }
 
@@ -272,7 +283,8 @@ public static class ImportEngine
     {
         public string? Name { get; init; }
         public string? Email { get; init; }
-        public bool EmailIsFallback { get; init; }
+        /// <summary>Kept only to show the leader; never an identity. See PlayerRow.BuyerEmail.</summary>
+        public string? BuyerEmail { get; init; }
         public string? Callsign { get; init; }
         public string? DiscordName { get; init; }
         public string? Team { get; init; }
@@ -307,7 +319,7 @@ public static class ImportEngine
         {
             Candidate? existing = null;
 
-            if (c.Email is not null && !c.EmailIsFallback && byEmail.TryGetValue(c.Email, out var byMail))
+            if (c.Email is not null && byEmail.TryGetValue(c.Email, out var byMail))
                 existing = byMail;
 
             if (existing is null && c.Name is not null && c.DiscordName is not null)
@@ -338,7 +350,7 @@ public static class ImportEngine
             c.Rows.Add(c.SourceRow);
             result.Add(c);
 
-            if (c.Email is not null && !c.EmailIsFallback) byEmail[c.Email] = c;
+            if (c.Email is not null) byEmail[c.Email] = c;
             if (c.Name is not null && c.DiscordName is not null) byNameDiscord[NameDiscordKey(c.Name, c.DiscordName)] = c;
             if (mergeOnNameAlone && c.Name is not null) byName[c.Name.Trim()] = c;
         }
@@ -455,6 +467,7 @@ public static class ImportEngine
                 TicketType = c.TicketType,
                 TicketNumber = c.TicketNumber,
                 Phone = c.Phone,
+                BuyerEmail = c.BuyerEmail,
                 SourceRows = c.Rows,
                 Issues = rowIssues,
             });
@@ -518,12 +531,4 @@ public static class ImportEngine
         return ImportSourceKind.DelimitedText;
     }
 
-    private static IReadOnlyList<int> SourceRowsOf(ImportPreview preview) =>
-        Enumerable.Range(1, preview.RawRows.Count).ToList();
-
-    /// <summary>
-    /// <see cref="Apply"/> rebuilds with default options. The side filter and existing-roster lists belong to
-    /// the request, and the caller passes them again when they matter.
-    /// </summary>
-    private static ImportOptions LastOptions(ImportPreview preview) => new();
 }
