@@ -104,6 +104,7 @@ function UserMenu() {
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-label="Account menu"
         className="flex items-center gap-2 rounded-full py-1 pl-1 pr-2 text-fg hover:bg-raised"
       >
         <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#22311C] text-[12px] font-bold text-lime">
