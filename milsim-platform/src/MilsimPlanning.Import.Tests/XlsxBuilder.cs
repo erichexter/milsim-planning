@@ -32,6 +32,56 @@ internal static class XlsxBuilder
         return path;
     }
 
+    /// <summary>
+    /// Writes a sheet with one value far to the right, which is what makes a spreadsheet report a used
+    /// range that wide. ExcelDataReader's FieldCount then follows it, and one ColumnMapping per column
+    /// is what cost 133 MB in the review's probe (ADVERSARIAL REVIEW M1).
+    /// </summary>
+    internal static string WithStrayCell(
+        IReadOnlyList<string> headers,
+        IReadOnlyList<IReadOnlyList<string>> rows,
+        int strayColumn)
+    {
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.Worksheets.Add("Attendees");
+
+        for (var c = 0; c < headers.Count; c++) sheet.Cell(1, c + 1).SetValue(headers[c]);
+        for (var r = 0; r < rows.Count; r++)
+            for (var c = 0; c < rows[r].Count; c++)
+                sheet.Cell(r + 2, c + 1).SetValue(rows[r][c]);
+
+        sheet.Cell(1, strayColumn).SetValue("x");
+
+        var path = Path.Combine(Path.GetTempPath(), $"import-stray-{Guid.NewGuid():N}.xlsx");
+        workbook.SaveAs(path);
+        return path;
+    }
+
+    /// <summary>
+    /// Writes a sheet where the ticket number is a NUMBER and the date is a DATE, which is how a real
+    /// export stores them. Everything else here writes strings, so the numeric and date branches of
+    /// CellToString were never exercised (ADVERSARIAL REVIEW m12).
+    /// </summary>
+    internal static string WithTypedCells()
+    {
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.Worksheets.Add("Attendees");
+
+        sheet.Cell(1, 1).SetValue("Attendee Name");
+        sheet.Cell(1, 2).SetValue("Attendee Email");
+        sheet.Cell(1, 3).SetValue("Order #");
+        sheet.Cell(1, 4).SetValue("Purchased");
+
+        sheet.Cell(2, 1).SetValue("Ava Brennan");
+        sheet.Cell(2, 2).SetValue("ava@example.com");
+        sheet.Cell(2, 3).SetValue(10188);                            // a number, not text
+        sheet.Cell(2, 4).SetValue(new DateTime(2026, 12, 1));        // a real date
+
+        var path = Path.Combine(Path.GetTempPath(), $"import-typed-{Guid.NewGuid():N}.xlsx");
+        workbook.SaveAs(path);
+        return path;
+    }
+
     /// <summary>A small CSV splitter, enough for the fixtures this helper reads.</summary>
     private static List<string> SplitCsvLine(string line)
     {

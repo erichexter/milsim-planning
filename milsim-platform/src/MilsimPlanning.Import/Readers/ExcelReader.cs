@@ -19,9 +19,17 @@ internal static class ExcelReader
         }
     }
 
-    internal static Grid Read(Stream stream, int maxRows)
+    internal static Grid Read(Stream stream, ImportOptions opts)
     {
         EnsureEncodings();
+
+        var maxRows = opts.MaxRows;
+
+        // A spreadsheet is a zip, and ExcelDataReader loads sharedStrings.xml whole. A 1 MB upload whose
+        // parts expand to gigabytes is the cheapest denial of service there is, so the parts are measured
+        // before anything is parsed (ADVERSARIAL REVIEW M1).
+        var zipRefusal = CheckZipExpansion(stream, opts);
+        if (zipRefusal is not null) return Grid.Fatal(zipRefusal);
 
         IExcelDataReader reader;
         try
@@ -43,10 +51,14 @@ internal static class ExcelReader
                 {
                     while (reader.Read())
                     {
-                        var cells = new List<string>(reader.FieldCount);
-                        for (var i = 0; i < reader.FieldCount; i++)
+                        // FieldCount follows the sheet's used range, which one stray cell at column
+                        // 16,000 stretches that far. Read at most MaxColumns of it.
+                        var width = Math.Min(reader.FieldCount, opts.MaxColumns);
+                        var cells = new List<string>(width);
+                        for (var i = 0; i < width; i++)
                         {
-                            cells.Add(CellToString(reader.GetValue(i)));
+                            var cell = CellToString(reader.GetValue(i));
+                            cells.Add(cell.Length > opts.MaxCellLength ? cell[..opts.MaxCellLength] : cell);
                         }
                         raw.Add(cells);
                         if (raw.Count >= maxRows) break;
@@ -62,7 +74,17 @@ internal static class ExcelReader
 
             if (raw.Count == 0) return Grid.Fatal("That spreadsheet has no rows.");
 
-            return ToGrid(raw);
+            var grid = ToGrid(raw, opts);
+            if (grid.FatalMessage is null && raw.Count >= maxRows)
+            {
+                grid = grid with
+                {
+                    Warning = $"Only the first {maxRows:N0} rows were read, so there may be players "
+                              + "missing from the list below. Please split the sheet and import it in parts.",
+                };
+            }
+
+            return grid;
         }
     }
 
@@ -70,7 +92,7 @@ internal static class ExcelReader
     /// Turns raw sheet rows into a grid, skipping banner and merged title rows above the real header.
     /// A merged cell arrives as one filled cell followed by blanks, which is exactly what is skipped.
     /// </summary>
-    private static Grid ToGrid(List<List<string>> raw)
+    private static Grid ToGrid(List<List<string>> raw, ImportOptions opts)
     {
         var kept = new List<(int Line, List<string> Cells)>();
         for (var i = 0; i < raw.Count; i++)
@@ -92,15 +114,64 @@ internal static class ExcelReader
         }
 
         var headers = kept[headerIndex].Cells.Select(h => h.Trim()).ToList();
+
+        // Drop trailing blank headers, which is what a stray far-right cell leaves behind.
+        while (headers.Count > 0 && string.IsNullOrWhiteSpace(headers[^1])) headers.RemoveAt(headers.Count - 1);
+        if (headers.Count == 0) return Grid.Fatal("That spreadsheet has no column headings.");
+
         var rows = new List<IReadOnlyList<string>>();
         var lines = new List<int>();
         for (var i = headerIndex + 1; i < kept.Count; i++)
         {
-            rows.Add(kept[i].Cells);
+            var cells = kept[i].Cells;
+            rows.Add(cells.Count > headers.Count ? cells.GetRange(0, headers.Count) : cells);
             lines.Add(kept[i].Line);
         }
 
         return new Grid { Headers = headers, Rows = rows, SourceRowNumbers = lines };
+    }
+
+    /// <summary>
+    /// Measures a spreadsheet's zip parts and refuses one that expands out of proportion. Returns null when
+    /// the file is fine, or is not a zip at all -- a legacy .xls is not, and is covered by the byte cap.
+    /// </summary>
+    private static string? CheckZipExpansion(Stream stream, ImportOptions opts)
+    {
+        var start = stream.CanSeek ? stream.Position : 0;
+        try
+        {
+            using var zip = new System.IO.Compression.ZipArchive(stream,
+                System.IO.Compression.ZipArchiveMode.Read, leaveOpen: true);
+
+            long uncompressed = 0, compressed = 0;
+            foreach (var entry in zip.Entries)
+            {
+                uncompressed += entry.Length;
+                compressed += entry.CompressedLength;
+            }
+
+            if (uncompressed > opts.MaxUncompressedBytes)
+            {
+                return "That spreadsheet expands to far more data than a roster needs. Please save the "
+                       + "player rows as a .csv and upload that instead.";
+            }
+
+            if (compressed > 0 && uncompressed / compressed > opts.MaxCompressionRatio)
+            {
+                return "That spreadsheet is compressed in a way this cannot safely open. Please save the "
+                       + "player rows as a .csv and upload that instead.";
+            }
+
+            return null;
+        }
+        catch (Exception)
+        {
+            return null;    // Not a zip: a legacy .xls, or a file that is not a spreadsheet at all.
+        }
+        finally
+        {
+            if (stream.CanSeek) stream.Position = start;
+        }
     }
 
     private static string CellToString(object? value) => value switch
@@ -110,7 +181,7 @@ internal static class ExcelReader
         DateTime d => d.ToString("yyyy-MM-dd"),
         double dbl => dbl == Math.Floor(dbl) && Math.Abs(dbl) < 1e15
             ? ((long)dbl).ToString()                 // A ticket number must not become 1.02934E+04.
-            : dbl.ToString("G15"),
+            : dbl.ToString("G15", System.Globalization.CultureInfo.InvariantCulture),
         _ => value.ToString()?.Trim() ?? string.Empty,
     };
 }

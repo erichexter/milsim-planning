@@ -22,6 +22,11 @@ internal static class ColumnMatcher
             var samples = SampleValues(rows, i);
             var (field, confidence) = Guess(header, samples, taken);
 
+            // A payment or private column is locked, and its values do not leave this library -- not even
+            // as examples on the Match columns screen (ADVERSARIAL REVIEW M2).
+            var locked = header.Trim().Length > 0 && HeaderVocabulary.IsNeverImport(header)
+                         && !HeaderVocabulary.Exact.ContainsKey(Collapse(header.Trim()));
+
             // Name is the one field that may legitimately appear twice (First Name + Last Name).
             if (field is not RosterField.DoNotImport and not RosterField.Name) taken.Add(field);
 
@@ -31,7 +36,8 @@ internal static class ColumnMatcher
                 SourceColumn = header,
                 Field = field,
                 Confidence = confidence,
-                ExampleValues = samples.Take(3).ToList(),
+                IsLocked = locked,
+                ExampleValues = locked ? [] : samples.Take(3).ToList(),
             });
         }
 

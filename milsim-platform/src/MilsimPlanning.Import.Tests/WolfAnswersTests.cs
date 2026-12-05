@@ -52,7 +52,7 @@ public class WolfAnswersTests
             Piotr Nowak,p.nowak@example.com,ŻUBR
             """;
 
-        var preview = ImportEngine.ParseText(text.Replace("\\u017b", "Ż"), "signups.csv", new ImportOptions());
+        var preview = ImportEngine.ParseText(text, "signups.csv", new ImportOptions());
 
         var piotr = preview.Players.Single(p => p.Name == "Piotr Nowak");
         var issue = piotr.Issues.Single(i => i.Kind == RowIssueKind.UnstorableCallsign);
@@ -88,7 +88,12 @@ public class WolfAnswersTests
 
         var preview = ImportEngine.ParseText(text, "signups.csv", new ImportOptions());
 
-        foreach (var issue in preview.Issues.Where(i => i.Suggestion is not null))
+        // Assert the count first: without this the loop body never runs if no suggestion is made, and the
+        // test passes while proving nothing (ADVERSARIAL REVIEW m12).
+        var suggestions = preview.Issues.Where(i => i.Suggestion is not null).ToList();
+        suggestions.Should().NotBeEmpty("the fixture holds a callsign that cannot be stored");
+
+        foreach (var issue in suggestions)
         {
             issue.Suggestion!.Length.Should().BeLessThanOrEqualTo(32);
         }

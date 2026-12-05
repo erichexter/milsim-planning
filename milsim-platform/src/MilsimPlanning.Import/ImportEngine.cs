@@ -22,15 +22,28 @@ public static class ImportEngine
 
         var extension = Path.GetExtension(fileName).ToLowerInvariant();
 
+        // Read at most MaxBytes, and say so rather than reading a 5 GB upload into memory. One extra byte
+        // is requested so a file exactly on the limit can be told apart from one over it.
+        var buffered = new MemoryStream();
+        var copied = CopyAtMost(data, buffered, opts.MaxBytes + 1);
+        if (copied > opts.MaxBytes)
+        {
+            return FatalPreview(ImportSourceKind.Unknown, fileName,
+                $"That file is larger than {opts.MaxBytes / (1024 * 1024)} MB. A roster export of a few "
+                + "thousand players is far smaller than that, so please check you picked the right file.");
+        }
+
+        buffered.Position = 0;
+
         if (extension is ".xlsx" or ".xls" or ".xlsm")
         {
-            var sheet = ExcelReader.Read(data, opts.MaxRows);
+            var sheet = ExcelReader.Read(buffered, opts);
             return sheet.FatalMessage is not null
                 ? FatalPreview(ImportSourceKind.TicketExport, fileName, sheet.FatalMessage)
                 : BuildFromGrid(sheet, ImportSourceKind.TicketExport, fileName, opts);
         }
 
-        var text = DelimitedReader.ReadText(data);
+        var text = DelimitedReader.ReadText(buffered);
         return ParseText(text, fileName, opts);
     }
 
@@ -46,7 +59,7 @@ public static class ImportEngine
         if (PasteReader.LooksLikePaste(text))
             return BuildFromPaste(text, fileName, opts);
 
-        var grid = DelimitedReader.Read(text, opts.MaxRows);
+        var grid = DelimitedReader.Read(text, opts);
         if (grid.FatalMessage is not null)
             return FatalPreview(ImportSourceKind.DelimitedText, fileName, grid.FatalMessage);
 
@@ -65,6 +78,8 @@ public static class ImportEngine
         if (preview.IsFatal) return preview;
 
         var columns = new List<ColumnMapping>(preview.Columns.Count);
+        var refusedOverrides = new List<RowIssue>();
+
         foreach (var column in preview.Columns)
         {
             var field = column.Field;
@@ -81,6 +96,22 @@ public static class ImportEngine
                 isOverride = true;
             }
 
+            // A locked column stays locked. Otherwise an override is a way around "payment data is never
+            // stored", whether it came from a mistake on R03 or from a caller of the MCP tool
+            // (ADVERSARIAL REVIEW M2).
+            if (isOverride && column.IsLocked && field != RosterField.DoNotImport)
+            {
+                refusedOverrides.Add(new RowIssue
+                {
+                    Kind = RowIssueKind.LockedColumn,
+                    SourceRow = 0,
+                    Message = $"\"{column.SourceColumn}\" holds payment or private details, so it cannot be "
+                              + "imported into a player field. It stays out of the roster.",
+                });
+                field = RosterField.DoNotImport;
+                isOverride = false;
+            }
+
             columns.Add(column with
             {
                 Field = field,
@@ -91,8 +122,28 @@ public static class ImportEngine
 
         // The options and the real row numbers come from the preview, so correcting one column on R03 does
         // not quietly drop the side filter or renumber the rows the leader was just shown.
-        return Assemble(preview.SourceKind, preview.FileName, columns, preview.RawRows, preview.RawHeaders,
-            preview.RawSourceRows, preview.Options);
+        var rebuilt = Assemble(preview.SourceKind, preview.FileName, columns, preview.RawRows,
+            preview.RawHeaders, preview.RawSourceRows, preview.Options);
+
+        return refusedOverrides.Count == 0
+            ? rebuilt
+            : rebuilt with { Issues = [.. refusedOverrides, .. rebuilt.Issues] };
+    }
+
+    /// <summary>Copies at most <paramref name="limit"/> bytes and returns how many were copied.</summary>
+    private static long CopyAtMost(Stream from, Stream to, long limit)
+    {
+        var buffer = new byte[81920];
+        long total = 0;
+        while (total < limit)
+        {
+            var want = (int)Math.Min(buffer.Length, limit - total);
+            var read = from.Read(buffer, 0, want);
+            if (read <= 0) break;
+            to.Write(buffer, 0, read);
+            total += read;
+        }
+        return total;
     }
 
     // ---------------------------------------------------------------------
@@ -102,7 +153,18 @@ public static class ImportEngine
     private static ImportPreview BuildFromGrid(Grid grid, ImportSourceKind kind, string fileName, ImportOptions opts)
     {
         var columns = ColumnMatcher.Match(grid.Headers, grid.Rows);
-        return Assemble(kind, fileName, columns, grid.Rows, grid.Headers, grid.SourceRowNumbers, opts);
+        var preview = Assemble(kind, fileName, columns, grid.Rows, grid.Headers, grid.SourceRowNumbers, opts);
+
+        if (grid.Warning is null) return preview;
+
+        // A warning about the file as a whole belongs at the top of the list, not against a row.
+        var warning = new RowIssue
+        {
+            Kind = RowIssueKind.FileWarning,
+            SourceRow = 0,
+            Message = grid.Warning,
+        };
+        return preview with { Issues = [warning, .. preview.Issues] };
     }
 
     private static ImportPreview BuildFromPaste(string text, string fileName, ImportOptions opts)

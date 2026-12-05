@@ -58,6 +58,18 @@ public sealed record ColumnMapping
     public IReadOnlyList<string> ExampleValues { get; init; } = [];
     /// <summary>True when the leader overrode the engine's guess.</summary>
     public bool IsOverride { get; init; }
+
+    /// <summary>
+    /// True for a column the engine will not import whatever the leader picks: card numbers, prices,
+    /// billing addresses, emergency contacts. The Match columns screen shows these as locked.
+    ///
+    /// Two separate things follow from it, and both matter. Such a column carries no
+    /// <see cref="ExampleValues"/>, because the preview is handed to the browser and to the
+    /// import_roster MCP tool, and "never stored" has to mean it never left the library either. And an
+    /// override that tries to map it to a roster field is refused rather than obeyed
+    /// (ADVERSARIAL REVIEW M2).
+    /// </summary>
+    public bool IsLocked { get; init; }
 }
 
 /// <summary>Why a row needs a human's attention. Mirrors the tabs on R04.</summary>
@@ -77,6 +89,10 @@ public enum RowIssueKind
     NotAnEmail,
     /// <summary>The engine merged this row into an earlier player.</summary>
     MergedRepeat,
+    /// <summary>A column override was refused because the column holds payment or private data.</summary>
+    LockedColumn,
+    /// <summary>Something about the file itself needs saying, such as unbalanced quoting or truncation.</summary>
+    FileWarning,
 }
 
 /// <summary>One thing a leader may need to fix, tied to the row it came from.</summary>
