@@ -12,11 +12,11 @@ wBtn(k1, 18, 108, "Join Raven's waitlist", { w: 322, h: 40 }); T(k1, 18, 160, "Y
 kicker(c, 16, 296, "Closed");
 const k2 = card(c, 16, 320, 358, 128, { name: "state: closed" });
 iconTile(k2, 18, 18, "lock", W.muted, W.ink, 36); T(k2, 66, 16, "Raven's link closed on Dec 10", { size: 16, weight: 700, color: W.fg, w: 274 });
-T(k2, 66, 42, "Ask BARON in Raven's Discord for a late place.", { size: 13.5, color: W.muted, w: 274, lh: 1.45 });
+T(k2, 66, 42, "Ask BARON in Raven's Facebook group or group text for a late place.", { size: 13.5, color: W.muted, w: 274, lh: 1.45 });
 kicker(c, 16, 468, "Waiting for approval");
 const k3 = card(c, 16, 492, 358, 150, { name: "state: waiting" });
 iconTile(k3, 18, 18, "hourglass", W.warn, "#2B2414", 36); T(k3, 66, 16, "Waiting for approval", { size: 16, weight: 700, color: W.fg, w: 274 });
 T(k3, 66, 42, "You joined by link and are not on BARON's list. You see nothing of the plan until a leader approves; we email you.", { size: 13.5, color: W.muted, w: 274, lh: 1.45 });
 link(k3, 66, 112, "Cancel my request", { size: 13.5, color: W.err });
-mUrl(b, PLAN_URL + "/join/raven-kestrel-ridge");
+mInApp(b, "blufor.hexception.com", "Facebook");
 return b.name;

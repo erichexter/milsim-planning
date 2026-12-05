@@ -18,5 +18,5 @@ T(a1, 46, 40, "Your email was on Raven's imported roster. Your Raven page opens 
 const a2 = card(c, 16, 528, 358, 132, { name: "outcome: waiting" });
 IC(a2, "hourglass", 16, 18, 20, W.warn); T(a2, 46, 14, "Not on the list: waiting for approval", { size: 15, weight: 700, color: W.fg, w: 296 });
 T(a2, 46, 40, "BARON or a co-leader approves link joins. Until then you see only Raven's name and the event date, not the OPORD, map or nets.", { size: 13, color: W.muted, w: 296, lh: 1.45 });
-mUrl(b, PLAN_URL + "/join/raven-kestrel-ridge/confirm");
+mInApp(b, "blufor.hexception.com", "Facebook");
 return b.name;

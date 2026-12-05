@@ -3,18 +3,18 @@
 const b = board("CM1 · Announcements — desktop 1440", 0, 2400, 1440, 960);
 pHeader(b);
 const c = pSide(b, "Announcements");
-pTitle(c, "Announcements", "Email Raven, or only its leaders or staff. Players with an account also see it on their Raven page. On game day, use orders in BLUFOR Tracking.", { subW: 1000 });
+pTitle(c, "Announcements", "Write it once: copy it into your Facebook group or group text, and Planning emails it too. On game day, use orders in BLUFOR Tracking.", { subW: 1000 });
 const k = card(c, 40, 140, 640, 640, { name: "compose" });
 T(k, 24, 20, "New announcement", { size: 17, weight: 700, color: W.fg });
 wLabel(k, 24, 58, "To");
 const aud = [["Everyone on Raven", true], ["Leaders only", false], ["Co-leaders", false], ["Not in a squad yet", false], ["No BLUFOR account yet", false]];
 let ax = 24, ay = 80; aud.forEach(([t, on]) => { const w = tw(t, 13.5, 600) + 30; if (ax + w > 616) { ax = 24; ay += 42; }
   const g = G(k, "audience: " + t, ax, ay, w, 34, on ? "#18213A" : W.panel, { r: 17, stroke: on ? W.accent : W.line }); TC(g, 0, 0, 34, t, { size: 13.5, weight: 600, color: on ? "#7FA6FF" : W.fg, w, align: "center" }); ax += w + 8; });
-T(k, 24, ay + 46, "164 Raven players by email · 157 also see it on their Raven page", { size: 13, color: W.muted });
+T(k, 24, ay + 46, "Copy for anywhere · email to 164 Raven players · 157 also see it on their Raven page", { size: 13, color: W.muted });
 wInput(k, 24, ay + 80, "Subject", { w: 592, value: "Gate moves to 06:30 Saturday" });
 textarea(k, 24, ay + 158, 592, 170, "Message", "The event moved the gate to 06:30 (chrono lines were long last time). Game start (09:00) does not change.\n\nRaven forms up at FOB North at 08:15.\n— BARON", {});
 wCheck(k, 24, ay + 366, true, "Also pin it on Raven's page", { w: 300 }); chip(k, 340, ay + 364, "From an Event facts change", "muted");
-wBtn(k, 640 - 24 - 150, 640 - 60, "Send to 164", { w: 150, icon: "send" }); wBtn(k, 640 - 24 - 150 - 12 - 156, 640 - 60, "Send test to me", { kind: "ghost", w: 156 });
+wBtn(k, 24, 640 - 60, "Copy for Facebook group / group text", { w: 330, icon: "copy" }); wBtn(k, 640 - 24 - 220, 640 - 60, "Also email 164 players", { kind: "ghost", w: 220, icon: "mail" });
 const h = card(c, 696, 140, 456, 640, { name: "history" });
 T(h, 20, 20, "Sent", { size: 17, weight: 700, color: W.fg });
 const sent = [["Comms published", "Everyone on Raven · Dec 3", "157 delivered · 3 bounced"], ["Night op kit list", "Everyone on Raven · Nov 30", "150 delivered"], ["Raven link is open", "Everyone on Raven · Nov 20", "1 failed: retrying"], ["Leaders call Sunday 20:00", "Leaders only · Nov 18", "16 delivered"]];

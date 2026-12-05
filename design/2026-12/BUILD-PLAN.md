@@ -391,13 +391,13 @@ external orchestrator) is disabled in M0 so closing these does not start agent r
 
 ### 6.1 Overview
 
-Board IDs are the files in [boards/](boards/). All 79 boards are placed. CV, DS3 and G09 are references, not screens.
+Board IDs are the files in [boards/](boards/). All 80 boards are placed. CV, DS3 and G09 are references, not screens.
 G07, G08, G10, G11 and K04 are built in airsoft-app. **Every M1 board links only to M1 screens** (review 2 B1).
 
 | Milestone | Boards | Tracking work | Key acceptance tests | Effort |
 |---|---|---|---|---|
 | **M0** Foundations | DS1, DS2, A01, A02, A03, A04, X01, O04, O05, S01 (name and email); MCP skeleton (3.3) | T0 (fixed per review 2 M17); Tracking web keeps the refresh token; Tracking web CI | One session across `/airsoft` and `/plan`; refresh across tabs; 100 joins in 10 minutes cause no 429; `/plan` serves from wolf-prime with no change to any other path | **L**, 2–3 weeks |
-| **M1** Plan my side, complete and shippable | MCP setup tools (3.3) and the new AI-assistant tokens board (S05); M01, M02, O01–O05, C01–C06, C03b, E01–E04, R01–R06, H01–H03, B01–B04, MP1–MP3, CM1, CM2, P01–P06, P02b, P08, A05, S01–S04, X01, X02, G01–G06, G09; Tracking boards G07, G08, G11 | T1 (server + 1.0.4 apps), T9, T5, T7, T3, T2, T8, T10; T11 optional | Section 6.4 | **XL**, 12–14 weeks (was 10–12; +2 for updates after the send, withdraw, radio nets, change requests, email confirmation) |
+| **M1** Plan my side, complete and shippable | MCP setup tools (3.3) and the new AI-assistant tokens board (S05); M01, M02, O01–O05, C01–C06, C03b, C03c, E01–E04, R01–R06, H01–H03, B01–B04, MP1–MP3, CM1, CM2, P01–P06, P02b, P08, A05, S01–S04, X01, X02, G01–G06, G09; Tracking boards G07, G08, G11 | T1 (server + 1.0.4 apps), T9, T5, T7, T3, T2, T8, T10; T11 optional | Section 6.4 | **XL**, 12–14 weeks (was 10–12; +2 for updates after the send, withdraw, radio nets, change requests, email confirmation) |
 | **Beta** One real faction | M0–M1 in production | Watch `ClientTraffic` for old builds | One real faction leader plans and sends a side end to end; a dated issue log; go/no-go review | Calendar: the side's recruiting window (about 4–6 weeks) |
 | **M2** Hardening after the beta | Review 2 deferrals: 360-px variants (P02a, P05), H01 platoon picker, R01 sort, MP2 offline state, 24-px targets and the X01 scrim, M01 screenshots | T11 if not done | Issues from the beta log fixed first | **M**, 2 weeks |
 | **M3** Path B: small-field annual event | K00, K01, K02, K03, K04, G10 | T4 (gate and walk-up add, offline), T6 | Year two in minutes from K01; check-in and a walk-up add with the phone in airplane mode, synced later; a player with no app plays; no waiver acceptance is stored | **M**, 3 weeks, after the beta |
@@ -465,8 +465,13 @@ the confirm step and a test that the tool and the screen give the same answer fo
 
 Acceptance tests:
 - With no other account on BLUFOR, a new user goes from O02 to a live Raven link in under 5 minutes (C01–C04).
-- A pasted Google Sheets block of 176 rows (tab-separated, form headers, 18 repeats) gives 158 players, 17 places to
-  claim and 2 marked callsigns; nobody is emailed unless ticked. A names-only list of 64 Discord names gives 64 places.
+- A ticket export (.xlsx, .xls and .csv) of 300 rows with a Team column filters to 164 BLUFOR rows; a buyer with 3
+  attendee tickets becomes 3 players; payment columns (amount, card) are dropped before storage and never written.
+- A paste from a Facebook event's Going list (222 lines with "Going · 2 mutual friends", "Message", "Add friend")
+  gives 64 clean names as places to claim; nobody is emailed unless ticked.
+- The join pages (P01, P02, P02a, P02b) work in Facebook's and Messenger's in-app browsers (iOS and Android): sign-in,
+  code confirmation and the store links; the link preview (og:image, og:title, og:description) renders in Facebook,
+  Messenger and iMessage.
 - A rostered co-leader email that nobody confirmed cannot gain FactionLeader in Tracking (B2). An account that
   registers someone else's pasted email cannot claim that row without the code sent to that address.
 - A link join not on the imported list sees nothing of the plan until approved.

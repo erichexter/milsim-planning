@@ -17,5 +17,5 @@ f(wInput(c, 16, f.y, "Ticket order number", { w: 358, placeholder: "Optional · 
 f(wInput(c, 16, f.y, "Emergency contact", { w: 358, value: "Luis Ruiz · (512) 555-0143", req: true, hint: "Only Raven's co-leaders see this." }));
 wBtn(c, 16, f.y + 4, "Join Task Force Raven", { w: 358, h: 48 });
 T(c, 16, f.y + 66, "Players on Raven see your name, callsign, team and squad. Raven's co-leaders and your unit leaders see your email.", { size: 12.5, color: W.muted, w: 358, lh: 1.45 });
-mUrl(b, PLAN_URL + "/join/raven-kestrel-ridge");
+mInApp(b, "blufor.hexception.com", "Messenger");
 return b.name;
