@@ -55,9 +55,10 @@ for (const { w, h, tag } of WIDTHS) {
     })
 
     test('A02 account made, then confirm the email', async ({ page }) => {
-      const email = `jordan.fry.${tag}.${Date.now()}@example.com`
+      const email = `jordan.fry${w}.${Date.now() % 100000}@example.com`
       await signIn(page, email, 'jordan-fry-password')
       await expect(page.getByRole('heading', { name: 'Account made' })).toBeVisible()
+      await expect(page.getByText(`New account for ${email}.`)).toBeVisible()
       await page.getByLabel('Name').fill('Jordan Fry')
       await shot(page, 'a02-new-account-name', tag)
       await page.getByRole('button', { name: 'Continue' }).click()

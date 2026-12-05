@@ -76,7 +76,7 @@ export function WelcomePage() {
           <Check size={22} strokeWidth={3} />
         </span>
         <h1 className="mb-1 mt-5 text-[26px] font-bold">Account made</h1>
-        <p className="m-0 text-[15px]">New account for {a?.email ?? '…'}.</p>
+        <p className="m-0 min-h-[22px] text-[15px]">{a ? `New account for ${a.email}.` : ''}</p>
         {!confirmUndo ? (
           <button type="button" className="mt-1 p-0 text-[15px] font-semibold text-link" onClick={() => setConfirmUndo(true)}>
             Not you? Undo (for 10 minutes)
