@@ -8,6 +8,7 @@ T(c, 20, 134, "One account for Planning and Tracking. New or returning: use the 
 wInput(c, 20, 212, "Email", { w: 350, placeholder: "you@example.com" }); wInput(c, 20, 286, "Password", { w: 350, placeholder: "8 characters or more", suffix: "eye" });
 link(c, 20, 358, "Forgot password?", { size: 14 });
 wBtn(c, 20, 398, "Continue", { w: 350, h: 48 });
-T(c, 20, 464, "By continuing you accept the Terms and Privacy.", { size: 12.5, color: W.muted, w: 350 });
+T(c, 20, 462, "New email? We make your account when you continue, and show you the email to check first.", { size: 13, color: W.muted, w: 350, lh: 1.45 });
+T(c, 20, 512, "By continuing you accept the Terms and Privacy.", { size: 12.5, color: W.muted, w: 350 });
 mUrl(b, PLAN_URL + "/sign-in");
 return b.name;

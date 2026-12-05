@@ -1,30 +1,35 @@
-// @page 07 · Go live (handoff to Tracking)
-// G03 Live: join link + gate QR, who joined, map-download reminder, pending changes for Tracking.
-const b = board("G03 · Live in Tracking: join link, gate QR, updates — desktop 1440", 3080, 0, 1440, 1000);
+// @page 07 · Send to Tracking (handoff)
+// G03 In Tracking (Tracking state: Scheduled). "Live" is used only when Tracking says Active (M2). Join links show the real
+// expiry and uses (B2). No gate QR image in Planning: it lasts 4 hours, so it is made on game morning in Tracking.
+const b = board("G03 · In Tracking: links, sign-ups, updates — desktop 1440", 4620, 0, 1440, 1000);
 pHeader(b);
-const c = pSide(b, "Go live", { status: "Live in Tracking", statusKind: "live" });
-pTitle(c, "Live in BLUFOR Tracking", null);
-T(c, 40, 72, "Went live Fri Dec 11, 18:00 · 2 games (Raven, Red Cell) · planning stays open here", { size: 14.5, color: W.muted });
-wBtn(c, 1152 - 190, 30, "Open in Tracking", { w: 190, icon: "ext" });
-const up = G(c, "pending updates", 40, 116, 1112, 64, "#2B2414", { r: 10, stroke: "#5A4520" });
-IC(up, "refresh", 16, 21, 22, W.warn); T(up, 50, 12, "5 changes are not in Tracking yet", { size: 15, weight: 700, color: W.fg }); T(up, 50, 34, "3 squad moves · 1 briefing edit · 1 new point (Water point)", { size: 13, color: W.muted });
-wBtn(up, 1112 - 16 - 200, 13, "Review and send", { w: 200, h: 38 });
-const jl = card(c, 40, 196, 548, 380, { name: "join" });
-T(jl, 24, 20, "Join links (one game per faction)", { size: 17, weight: 700, color: W.fg }); T(jl, 24, 46, "Work until the game ends. Each player got the link for their side.", { size: 13, color: W.muted });
-[["Raven", "K7MP-2RQX", FX.blu], ["Red Cell", "R4TN-8WQZ", FX.red]].forEach(([n, code, col], i) => { const lf = G(jl, "link: " + n, 24, 72 + i * 32, 500, 28, null); R(lf, 0, 5, 4, 18, col, { r: 2 }); TC(lf, 14, 0, 28, n, { size: 13.5, weight: 600, color: W.fg }); TC(lf, 100, 0, 28, "…/join?c=" + code, { size: 13.5, color: W.fg, font: MONO }); IC(lf, "copy", 476, 4, 20, W.accent); });
-hr(jl, 24, 140, 500);
-T(jl, 24, 158, "Gate QR · Raven", { size: 17, weight: 700, color: W.fg }); T(jl, 24, 184, "For the gate table, one per side. Works 4 hours; renew it in the morning.", { size: 13, color: W.muted, w: 300 });
-qr(jl, 368, 158, 132, 5);
-wBtn(jl, 24, 226, "Open the gate QR in Tracking", { kind: "ghost", w: 290, icon: "qr" }); T(jl, 24, 276, "Shown full screen on the gate phone: BLUFOR Tracking → Game → Invite players → Gate QR.", { size: 12.5, color: W.muted, w: 320, lh: 1.45 });
-const jn = card(c, 604, 196, 548, 380, { name: "joined" });
-T(jn, 24, 20, "Players in Tracking", { size: 17, weight: 700, color: W.fg }); T(jn, 24, 46, "Live from BLUFOR Tracking · updated 1 min ago", { size: 13, color: W.muted });
-T(jn, 24, 78, "241", { size: 40, weight: 800, color: W.fg }); T(jn, 110, 96, "of 312 joined", { size: 15, color: W.muted }); bar(jn, 24, 136, 500, 241 / 312, { color: W.ok, h: 8 });
-[["Task Force Raven", "132 / 164", FX.blu], ["Red Cell", "109 / 148", FX.red]].forEach(([n, v, col], i) => { const ry = 168 + i * 40; R(jn, 24, ry + 2, 4, 18, col, { r: 2 }); T(jn, 38, ry, n, { size: 14, color: W.fg }); rlink(jn, 524, ry, v, { size: 14, color: W.fg, weight: 600, font: MONO }); });
-hr(jn, 24, 258, 500);
-T(jn, 24, 274, "71 have not joined. Most of them joined in the last hour before past events.", { size: 13, color: W.muted, w: 500 });
-wBtn(jn, 24, 318, "Remind the 71", { kind: "ghost", w: 160, icon: "mail" }); link(jn, 200, 328, "See who", { size: 13.5 });
-const dl = card(c, 40, 592, 1112, 96, { name: "map download reminder", fill: "#142A20", stroke: "#24563D" });
-IC(dl, "download", 20, 20, 24, LIME); T(dl, 60, 18, "Did players download the map?", { size: 15, weight: 700, color: W.fg });
-T(dl, 60, 42, "Tracking keeps the map, roster and orders on the phone for the field. Planning cannot see who downloaded (open question for the Tracking API).", { size: 13.5, color: W.fg, w: 820, lh: 1.45 });
-link(dl, 940, 20, "Send the reminder again", { size: 13.5 });
+const c = pSide(b, "Go live", { status: "In Tracking · Sat 09:00", statusKind: "ready", sent: true });
+pTitle(c, "In BLUFOR Tracking", null);
+T(c, 40, 72, "Sent Fri Dec 11, 18:00 · 2 games, Scheduled · game starts Sat Dec 12, 09:00", { size: 14.5, color: W.muted });
+const op = G(c, "open in Tracking (picker)", 1152 - 230, 30, 230, 40, W.accent, { r: 8 }); IC(op, "ext", 14, 10, 20, "#FFFFFF"); TC(op, 44, 0, 40, "Open in Tracking", { size: 15, weight: 600, color: "#FFFFFF" }); IC(op, "chevDown", 200, 11, 18, "#FFFFFF");
+const mn = G(c, "picker menu (open)", 1152 - 230, 76, 230, 92, W.panel, { r: 8, stroke: W.line });
+[["Raven game", FX.blu], ["Red Cell game", FX.red]].forEach(([t, col], i) => { R(mn, 14, 14 + i * 40, 4, 22, col, { r: 2 }); TC(mn, 28, 8 + i * 40, 34, t, { size: 14, color: W.fg }); });
+const up = G(c, "pending updates", 40, 116, 860, 64, "#2B2414", { r: 10, stroke: "#5A4520" });
+IC(up, "refresh", 16, 21, 22, W.warn); T(up, 50, 12, "7 changes are not in Tracking yet", { size: 15, weight: 700, color: W.fg }); T(up, 50, 34, "2 moves (1 conflict) · side switch · role · Schedule · new point · 1 rename (not supported)", { size: 13, color: W.muted, w: 620 });
+wBtn(up, 860 - 16 - 190, 13, "Review and send", { w: 190, h: 38 });
+const jl = card(c, 40, 196, 548, 390, { name: "join links" });
+T(jl, 24, 20, "Join links for walk-ups", { size: 17, weight: 700, color: W.fg });
+T(jl, 24, 46, "Rostered players don't need them: they get Tracking's invite email.", { size: 13, color: W.muted, w: 500 });
+[["Raven", "K7MP-2RQX", "22 of 181 uses", FX.blu], ["Red Cell", "R4TN-8WQZ", "9 of 163 uses", FX.red]].forEach(([n, code, u, col], i) => { const ly = 84 + i * 70;
+  R(jl, 24, ly + 4, 4, 40, col, { r: 2 }); T(jl, 38, ly, n, { size: 14, weight: 700, color: W.fg }); T(jl, 130, ly, "…/join?c=" + code, { size: 13.5, color: W.fg, font: MONO });
+  T(jl, 38, ly + 24, "Works until Sun Dec 13, 09:00 · " + u, { size: 13, color: W.muted }); IC(jl, "copy", 500, ly, 20, LINK); });
+hr(jl, 24, 232, 500);
+T(jl, 24, 250, "Gate QR", { size: 17, weight: 700, color: W.fg });
+T(jl, 24, 276, "Make it on game morning in BLUFOR Tracking (Game → Invite players → Gate QR). It lasts 4 hours and allows 30 uses unless you raise it (max 300).", { size: 13, color: W.muted, w: 500, lh: 1.5 });
+T(jl, 24, 340, "Sides over 300 players get one link per platoon (needs no Tracking change), or a higher limit (Tracking change).", { size: 12.5, color: W.muted, w: 500, lh: 1.45 });
+const jn = card(c, 604, 196, 548, 390, { name: "signed up in Tracking" });
+T(jn, 24, 20, "Players in Tracking", { size: 17, weight: 700, color: W.fg }); T(jn, 24, 46, "From BLUFOR Tracking · updated 1 min ago", { size: 13, color: W.muted });
+T(jn, 24, 78, "241", { size: 40, weight: 800, color: W.fg }); T(jn, 110, 96, "of 312 signed in", { size: 15, color: W.muted }); bar(jn, 24, 136, 500, 241 / 312, { color: W.ok, h: 8 });
+[["Task Force Raven", "132 / 164", FX.blu], ["Red Cell", "109 / 148", FX.red], ["Phone ready (key registered)", "198 / 312", W.muted]].forEach(([n, v, col], i) => { const ry = 168 + i * 40; R(jn, 24, ry + 2, 4, 18, col, { r: 2 }); T(jn, 38, ry, n, { size: 14, color: W.fg }); rlink(jn, 524, ry, v, { size: 14, color: W.fg, weight: 600, font: MONO }); });
+hr(jn, 24, 296, 500);
+wBtn(jn, 24, 318, "Remind the 71", { kind: "ghost", w: 160, icon: "mail" }); link(jn, 200, 328, "See who");
+const dl = card(c, 40, 602, 1112, 96, { name: "map download reminder", fill: "#142A20", stroke: "#24563D" });
+IC(dl, "download", 20, 20, 24, LIME); T(dl, 60, 18, "Remind players to download the map", { size: 15, weight: 700, color: W.fg });
+T(dl, 60, 42, "The map, roster and Event briefing work without signal only after the download. Tracking does not report who downloaded.", { size: 13.5, color: W.fg, w: 820, lh: 1.45 });
+rlink(dl, 1092, 20, "Send the reminder again");
 return b.name;

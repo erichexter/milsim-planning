@@ -3,7 +3,7 @@
 const b = board("DS2 · Components — 1440", 1540, 0, 1440, 1500);
 const c = G(b, "content", 0, 0, 1440, 1500, W.bg);
 T(c, 60, 40, "Components", { size: 30, weight: 800, color: W.fg });
-T(c, 60, 82, "From the BLUFOR kit (unchanged): buttons, inputs, checkbox, notes, panels, modal, select. New for Planning: everything below the line.", { size: 15, color: W.muted, w: 1300 });
+T(c, 60, 82, "From the BLUFOR kit, contrast-fixed (DS1): buttons, inputs, checkbox, notes, panels, modal, select. New for Planning: everything below the line.", { size: 15, color: W.muted, w: 1300 });
 kicker(c, 60, 124, "BLUFOR web controls (shared)");
 wBtn(c, 60, 150, "Primary", { w: 120 }); wBtn(c, 192, 150, "Ghost", { kind: "ghost", w: 100 }); wBtn(c, 304, 150, "Danger", { kind: "danger", w: 100 }); wBtn(c, 416, 150, "Disabled", { w: 120, disabled: true }); wBtn(c, 548, 150, "With icon", { w: 150, icon: "plus" });
 wInput(c, 60, 210, "Label", { w: 260, value: "Value" }); wInput(c, 336, 210, "Label (focus)", { w: 260, value: "Value", focus: true }); wInput(c, 612, 210, "Label (error)", { w: 260, value: "jordan.fry@example", err: true, errText: "Email is not complete." });
@@ -15,13 +15,13 @@ const hb = G(c, "header sample", 60, 436, 1320, 56, null, { r: 10, stroke: W.lin
 const sb = G(c, "sidebar sample", 60, 510, 252, 760, null, { r: 10, stroke: W.line }); pSide(sb, "Roster").remove();
 T(c, 60, 1282, "Sidebar: organizer set shown. Players get My assignment · Briefing · Maps · Roster · Radio plan; leaders add Factions & units (view only).", { size: 12.5, color: W.muted, w: 248, lh: 1.45 });
 kicker(c, 340, 510, "Chips");
-let cx = 340; [["Draft", "draft"], ["Published", "open"], ["Live in Tracking", "live"], ["Past", "past"], ["Conflict", "err"], ["Raven", "blu"], ["Red Cell", "red"], ["Goes to Tracking", "lime"]].forEach(([l, k]) => { const g = chip(c, cx, 536, l, k, { dot: ["draft", "open", "live"].includes(k) }); cx += g.width + 10; });
+let cx = 340; [["Draft", "draft"], ["Published", "open"], ["In Tracking", "ready"], ["Live in Tracking", "live"], ["Conflict", "err"], ["Raven", "blu"], ["Red Cell", "red"]].forEach(([l, k]) => { const g = chip(c, cx, 536, l, k, { dot: ["draft", "open", "live"].includes(k) }); cx += g.width + 10; });
 kicker(c, 340, 584, "Table (roster, radio plan, check-in)");
 table(c, 340, 610, 700, [["□", 48], ["Player", 230], ["Callsign", 120], ["Unit", 150], ["Account", 152]], [[{ check: true }, { t: "Dana Ruiz", sub: "dana.ruiz@example.com", av: "VI" }, { t: "VIPER", mono: true, weight: 700 }, "1st Plt · 1-1", { chip: ["Active", "ok"] }], [{ check: false }, { t: "Pat O'Neil", sub: "pat.oneil@example.com", av: "MO" }, { t: "MOOSE", mono: true, weight: 700 }, { t: "Not assigned", color: W.warn }, { chip: ["Not invited", "muted"] }]], { sel: [0] });
 kicker(c, 1060, 584, "Squad card + drag");
 squadCard(c, 1060, 610, 320, "1-2 Dagger", [["DUKE", "Sam Patel", "SL"], ["KITE", "Ivy Fox"]], { count: 8, more: 6, drop: true });
 dragGhost(c, 1100, 800, "RANGER", "Alex Moreno");
-kicker(c, 340, 820, "Wizard steps");
+kicker(c, 340, 820, "Wizard steps"); newWork(c, 1060, 860);
 wizSteps(c, 340, 846, ["Basics", "Sides", "Players", "Review"], 3, { w: 700 });
 kicker(c, 340, 900, "Tabs with counts");
 tabsRow(c, 340, 924, [["All", "312"], ["Not assigned", "44"], ["Raven", "164"]], "All", { w: 700 });
@@ -30,5 +30,5 @@ const k = card(c, 340, 1016, 260, 128, { name: "stat card" }); kicker(k, 20, 18,
 offlineBanner(c, 620, 1016, 760);
 kicker(c, 340, 1170, "Empty, loading, error");
 skel(c, 340, 1196, 200, 18); skel(c, 340, 1224, 320, 12); skel(c, 340, 1246, 260, 12);
-const er = card(c, 700, 1196, 680, 96, { name: "error card", stroke: "#5A2A26" }); IC(er, "warn", 20, 20, 22, W.err); T(er, 56, 18, "Your events did not load", { size: 15, weight: 700, color: W.fg }); T(er, 56, 42, "BLUFOR did not answer (503). Nothing was changed.", { size: 13.5, color: W.muted }); wBtn(er, 680 - 20 - 120, 28, "Try again", { w: 120, sm: true, h: 36 });
+const er = card(c, 700, 1196, 680, 96, { name: "error card", stroke: "#5A2A26" }); IC(er, "warn", 20, 20, 22, W.err); T(er, 56, 18, "Your events did not load", { size: 15, weight: 700, color: W.fg }); T(er, 56, 42, "BLUFOR did not answer. Nothing was changed.", { size: 13.5, color: W.muted }); wBtn(er, 680 - 20 - 120, 28, "Try again", { w: 120, sm: true, h: 36 });
 return b.name;

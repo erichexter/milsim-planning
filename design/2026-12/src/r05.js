@@ -8,7 +8,7 @@ tabsRow(c, 40, 122, [["Waiting", "3"], ["Approved", "12"], ["Denied", "2"]], "Wa
 const reqs = [
   ["WREN", "Al Diaz", "Now: 1st Plt · 1-1", "Please put me with my team Bravo-6 in 1-2.", "12 min ago"],
   ["MOOSE", "Pat O'Neil", "Now: not assigned", "I can only make Saturday. Any squad that leaves late is fine.", "3 h ago"],
-  ["SPARROW", "Kim Vo", "Now: Red Cell · 2-3", "Switch to BLUFOR side? My friends signed up there.", "yesterday"],
+  ["SPARROW", "Kim Vo", "Now: Red Cell · 2-3", "Switch to Task Force Raven? My friends signed up there.", "yesterday"],
 ];
 reqs.forEach(([cs, n, now, msg, when], i) => { const sel = i === 0;
   const k = card(c, 40, 182 + i * 128, 540, 116, { name: "request: " + cs, stroke: sel ? W.accent : W.line, sw: sel ? 2 : 1 });
@@ -25,8 +25,8 @@ wLabel(d, 290, 92, "To");
 wSelect(d, 290, 110, 238, "1st Plt › 1-2 (8/10)");
 note(d, 24, 170, 504, "4 of the 8 players in 1-2 are on team Bravo-6.", "ok");
 wInput(d, 24, 232, "Note to the player (optional)", { w: 504, value: "Done, see you at the gate." });
-wCheck(d, 24, 310, true, "Email WREN and the 1-2 squad leader (DUKE)", { w: 504 });
-T(d, 24, 352, "If the event is already live in BLUFOR Tracking, the move waits in Send update to Tracking (see G06).", { size: 12.5, color: W.muted, w: 504, lh: 1.45 });
+wCheck(d, 24, 310, true, "Email WREN and both squad leaders (VIPER, DUKE)", { w: 504 });
+T(d, 24, 352, "After the event is sent to Tracking, the email says the move reaches Tracking when you send the update.", { size: 12.5, color: W.muted, w: 504, lh: 1.45 });
 wBtn(d, 24, 406, "Approve and move", { w: 196 }); wBtn(d, 232, 406, "Deny…", { kind: "danger", w: 100 });
 T(d, 24, 456, "Deny asks for a reason the player sees.", { size: 12.5, color: W.muted });
 return b.name;

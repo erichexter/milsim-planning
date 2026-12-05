@@ -8,7 +8,7 @@ R(b, 0, 0, 390, 844, "#05070A", { op: 0.62, name: "sheet backdrop" });
 const s = G(b, "sheet: move RANGER", 0, 330, 390, 514, W.panel, { r: 0 });
 s.borderRadiusTopLeft = 18; s.borderRadiusTopRight = 18; s.borderRadiusBottomLeft = 0; s.borderRadiusBottomRight = 0;
 R(s, 177, 8, 36, 5, "#4A5060", { r: 3, name: "grabber" });
-T(s, 20, 28, "Move RANGER", { size: 18, weight: 700, color: W.fg }); T(s, 20, 54, "Alex Moreno · not assigned · no team", { size: 13, color: W.muted });
+T(s, 20, 28, "Move RANGER", { size: 18, weight: 700, color: W.fg }); T(s, 20, 54, "Alex Moreno · not assigned · no club", { size: 13, color: W.muted });
 kicker(s, 20, 88, "1st Platoon “Hammer”");
 const opts = [["1-1 Viper", "9/10", false], ["1-2 Dagger", "8/10 · 4 from Bravo-6", true], ["1-3 Saber", "10/10 · full", false]];
 opts.forEach(([n, sub, on], i) => { const r = G(s, "option: " + n, 12, 110 + i * 56, 366, 52, on ? "#18213A" : null, { r: 10, stroke: on ? W.accent : null });

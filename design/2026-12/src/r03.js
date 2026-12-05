@@ -15,7 +15,7 @@ const rows = [
   [{ t: "full_name", mono: true }, { t: "Dana Ruiz, Marcus Lee, Sam Patel", color: W.muted }, sel("Name"), { chip: ["Required", "muted"] }],
   [{ t: "email", mono: true }, { t: "dana.ruiz@example.com, m.lee@…", color: W.muted }, sel("Email"), { chip: ["Required", "muted"] }],
   [{ t: "callsign", mono: true }, { t: "VIPER, KNOX, DUKE", color: W.muted }, sel("Callsign"), ""],
-  [{ t: "team", mono: true }, { t: "Bravo-6, Bravo-6, Hill Country AS", color: W.muted }, sel("Team"), ""],
+  [{ t: "team", mono: true }, { t: "Bravo-6, Bravo-6, Hill Country AS", color: W.muted }, sel("Club"), ""],
   [{ t: "side_pref", mono: true }, { t: "BLUFOR, BLUFOR, OPFOR", color: W.muted }, sel("Faction preference"), { t: "BLUFOR → Raven, OPFOR → Red Cell", color: W.muted, size: 12.5 }],
   [{ t: "ticket_no", mono: true }, { t: "TK-10293, TK-10294", color: W.muted }, sel("Ticket number"), ""],
   [{ t: "t_shirt", mono: true }, { t: "L, M, XL", color: W.muted }, sel("Do not import"), ""],

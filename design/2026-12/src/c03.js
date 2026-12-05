@@ -11,8 +11,9 @@ toggle(k1, 24, 22, true); T(k1, 80, 18, "Public sign-up link", { size: 16, weigh
 wInput(k1, 80, 78, "Opens", { w: 220, value: "Now (when you publish)", suffix: "calendar" }); wInput(k1, 316, 78, "Closes", { w: 220, value: "Thu, Dec 10, 23:59", suffix: "calendar" });
 wCheck(k1, 552, 110, true, "Waitlist when a faction is full", { w: 300 });
 T(k1, 80, 168, "Questions", { size: 14, weight: 700, color: W.fg });
-const qs = [["Callsign", "Required", true], ["Team or club", "Optional", true], ["Ticket or order number", "Optional · for matching your ticket site", true], ["Waiver: I have read and accept the field waiver (link)", "Required", true], ["Emergency contact (name + phone)", "Required · organizers only", true]];
-qs.forEach(([q, s, on], i) => { const qy = 196 + (i % 3) * 30; const qx = 80 + Math.floor(i / 3) * 400; wCheck(k1, qx, qy, on, q, { w: 380 }); });
+const qs = [["Name and callsign (always asked)", "Required", true], ["Club", "Optional", true], ["Ticket or order number", "Optional · for matching your ticket site", true], ["Waiver: I have read and accept the field waiver (link)", "Required", true], ["Emergency contact (name + phone)", "Required · organizers only", true]];
+qs.forEach(([q, s, on], i) => { const qy = 196 + (i % 3) * 30; const qx = 80 + Math.floor(i / 3) * 400; wCheck(k1, qx, qy, on, q, { w: 380, disabled: i === 0 }); });
+wInput(k1, 480, 250, "", { w: 360, value: "kestrelranch.example/waiver.pdf", h: 32, size: 13 });
 const k2 = card(c, X, 468, 880, 120, { name: "csv import" });
 toggle(k2, 24, 22, true); T(k2, 80, 18, "I will also import a CSV from my ticket site", { size: 16, weight: 700, color: W.fg });
 T(k2, 80, 42, "Imported players get an invite email. When the same email signs up through the link, the two records join; nobody is added twice.", { size: 13.5, color: W.muted, w: 760, lh: 1.45 });

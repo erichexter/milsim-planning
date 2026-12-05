@@ -10,8 +10,13 @@ const EV = { name: "OP: KESTREL RIDGE", date: "Dec 12–13, 2026", where: "Kestr
 // Same role labels as BLUFOR Tracking 1.0.3 (server enum -> what people read), plus the Planning-only Organizer.
 const ROLES = ["Organizer", "Faction leader", "Platoon leader", "Squad leader", "Player", "Marshal"];
 // Faction colors: blue = BLUFOR side, red = OPFOR side (same hues as Tracking map markers).
-const FX = { blu: "#4D8DFF", bluBg: "#16264A", bluFg: "#7FA6FF", red: "#F0605A", redBg: "#3A1B1B", redFg: "#FF8A80" };
-const LIME = "#C6F28A", BRAND_BG = "#141C12", RAISED = "#232733", PH = "#5F6678";
+// M16 (review): faction colors moved off the link blue and the error red; always shown with the faction name.
+const FX = { blu: "#2EC4B6", bluBg: "#0F2E2C", bluFg: "#5FD8CC", red: "#FF8A3D", redBg: "#3A2312", redFg: "#FFA266" };
+const LIME = "#C6F28A", BRAND_BG = "#141C12", RAISED = "#232733", PH = "#8089A0";
+// M16: primary fill darkened so white labels pass 4.5:1 (4.75); links get their own lighter blue (6.1:1 on panel);
+// control edges (inputs, selects, checkboxes) get a 3:1 border. Card and divider lines stay W.line (decorative).
+W.accent = "#2F6BEB"; W.focus = "#6B9BFF";
+const LINK = "#6B9BFF", CTRL = "#636B7E";
 // Light variant (Planning only: print and daylight reading). Same hues, re-balanced for contrast >= 4.5:1.
 const LIGHT = { bg: "#F5F6F8", panel: "#FFFFFF", line: "#D9DEE7", fg: "#151922", muted: "#5A6375", accent: "#2C63E0",
   err: "#C8372D", ok: "#16855A", warn: "#A86A12", ink: "#EDF0F5", focus: "#2C63E0" };
@@ -63,7 +68,7 @@ function tw(s, size, weight = 400) { return String(s).length * size * (weight >=
 
 // ---- chips / badges ---------------------------------------------------------------------------------
 const CHIP = {
-  draft: ["#2B2414", W.warn], open: ["#18213A", "#7FA6FF"], live: ["#142A20", W.ok], past: ["#23262F", W.muted],
+  draft: ["#2B2414", W.warn], open: ["#18213A", "#7FA6FF"], live: ["#142A20", W.ok], ready: ["#1A2614", LIME], past: ["#23262F", W.muted],
   err: ["#2E1A1A", W.err], blu: [FX.bluBg, FX.bluFg], red: [FX.redBg, FX.redFg], warn: ["#2B2414", W.warn],
   ok: ["#142A20", W.ok], lime: ["#1A2614", LIME], muted: ["#23262F", W.muted],
 };
@@ -92,9 +97,9 @@ function toggle(p, x, y, on, o = {}) {
 }
 function radio(p, x, y, on) { E(p, x, y, 20, 20, on ? W.accent : W.panel, { stroke: on ? null : PH, sw: 1.5 }); if (on) E(p, x + 6, y + 6, 8, 8, "#FFFFFF"); }
 function hr(p, x, y, w, c) { return R(p, x, y, w, 1, c || W.line); }
-function link(p, x, y, label, o = {}) { return T(p, x, y, label, { size: o.size || 14, weight: 600, color: o.color || W.accent }); }
+function link(p, x, y, label, o = {}) { return T(p, x, y, label, { size: o.size || 14, weight: 600, color: o.color || LINK }); }
 // right-aligned link/text ending at x (fixed box, so estimates never shift it)
-function rlink(p, xr, y, label, o = {}) { return T(p, xr - 200, y, label, { size: o.size || 14, weight: o.weight || 600, color: o.color || W.accent, w: 200, align: "right", font: o.font }); }
+function rlink(p, xr, y, label, o = {}) { return T(p, xr - 200, y, label, { size: o.size || 14, weight: o.weight || 600, color: o.color || LINK, w: 200, align: "right", font: o.font }); }
 function kicker(p, x, y, label, o = {}) { return T(p, x, y, label.toUpperCase(), { size: o.size || 11.5, weight: 700, color: o.color || W.muted, ls: 0.6 }); }
 function skel(p, x, y, w, h, o = {}) { return R(p, x, y, w, h, o.fill || "#232733", { r: o.r ?? 6, name: "skeleton" }); }
 function card(p, x, y, w, h, o = {}) { return G(p, o.name || "card", x, y, w, h, o.fill || W.panel, { r: o.r ?? 12, stroke: o.stroke || W.line, sw: o.sw || 1, clip: o.clip }); }
@@ -107,7 +112,7 @@ function iconTile(p, x, y, icon, col, bg, s = 40) { const g = G(p, "icon tile: "
 function textarea(p, x, y, w, h, label, lines, o = {}) {
   const g = G(p, "textarea: " + label, x, y, w, h + (label ? 20 : 0), null, { clip: false });
   if (label) wLabel(g, 0, 0, label);
-  const box = G(g, "field", 0, label ? 20 : 0, w, h, W.panel, { r: 8, stroke: o.focus ? W.focus : W.line, sw: o.focus ? 2 : 1 });
+  const box = G(g, "field", 0, label ? 20 : 0, w, h, W.panel, { r: 8, stroke: o.focus ? W.focus : CTRL, sw: o.focus ? 2 : 1 });
   T(box, 12, 10, lines, { size: 14, color: o.placeholder ? PH : W.fg, w: w - 24, lh: 1.5, font: o.mono ? MONO : FONT });
   return g;
 }
@@ -194,7 +199,7 @@ function pSide(b, sel, o = {}) {
     hr(s, 20, y + 8, 208);
     const on = sel === "Go live";
     const gl = G(s, "nav: Go live", 12, y + 20, 224, 40, on ? "#142A20" : null, { r: 8, stroke: on ? "#24563D" : null });
-    IC(gl, "play", 14, 10, 20, W.ok); TC(gl, 44, 0, 40, o.statusKind === "live" ? "Live in Tracking" : "Go live in Tracking", { size: 14.5, weight: 700, color: W.ok });
+    IC(gl, "play", 14, 10, 20, W.ok); TC(gl, 44, 0, 40, o.sent ? "Tracking" : "Send to Tracking", { size: 14.5, weight: 700, color: W.ok });
     const st = G(s, "nav: Event settings", 12, y + 66, 224, 38, sel === "Event settings" ? W.panel : null, { r: 8, stroke: sel === "Event settings" ? W.line : null });
     IC(st, "gear", 14, 9, 20, sel === "Event settings" ? W.fg : W.muted); TC(st, 44, 0, 38, "Event settings", { size: 14.5, weight: sel === "Event settings" ? 700 : 500, color: sel === "Event settings" ? W.fg : W.muted });
   }
@@ -216,8 +221,8 @@ function tabsRow(p, x, y, labels, sel, o = {}) {
     if (on) R(g, tx, 37, lw, 3, W.accent, { r: 1.5 }); tx += lw + 32; });
   return g;
 }
-function search(p, x, y, w, ph) { const g = G(p, "search", x, y, w, 38, W.panel, { r: 8, stroke: W.line }); IC(g, "search", 12, 10, 18, W.muted); TC(g, 40, 0, 38, ph, { size: 14, color: PH }); return g; }
-function filterBtn(p, x, y, label, o = {}) { const w = o.w || tw(label, 14, 500) + 58; const g = G(p, "filter: " + label, x, y, w, 38, W.panel, { r: 8, stroke: W.line }); TC(g, 14, 0, 38, label, { size: 14, color: W.fg }); IC(g, "chevDown", w - 28, 10, 18, W.muted); return g; }
+function search(p, x, y, w, ph) { const g = G(p, "search", x, y, w, 38, W.panel, { r: 8, stroke: CTRL }); IC(g, "search", 12, 10, 18, W.muted); TC(g, 40, 0, 38, ph, { size: 14, color: PH }); return g; }
+function filterBtn(p, x, y, label, o = {}) { const w = o.w || tw(label, 14, 500) + 58; const g = G(p, "filter: " + label, x, y, w, 38, W.panel, { r: 8, stroke: CTRL }); TC(g, 14, 0, 38, label, { size: 14, color: W.fg }); IC(g, "chevDown", w - 28, 10, 18, W.muted); return g; }
 // Wizard steps (horizontal, numbered)
 function wizSteps(p, x, y, labels, cur, o = {}) {
   const w = o.w || 900; const sw = w / labels.length;
@@ -253,7 +258,7 @@ function mHeader(b, o = {}) {
   const y = mStatus(b); const g = G(b, "header", 0, y, b.width, 56, W.bg); hr(g, 0, 55, b.width);
   if (o.back) { IC(g, "chevLeft", 12, 16, 24, W.fg); T(g, 42, 9, o.title, { size: 16, weight: 800, color: W.fg, w: b.width - 110 }); if (o.sub) T(g, 42, 30, o.sub, { size: 12, color: W.muted, w: b.width - 110 }); }
   else { wedge(g, 16, 14, 28); T(g, 54, 17, "BLUFOR", { size: 16, weight: 800, color: W.fg }); T(g, 126, 18, o.product || "Planning", { size: 15, color: W.muted }); IC(g, "chevUpDown", 126 + tw(o.product || "Planning", 15) + 6, 18, 16, W.muted); }
-  if (o.signedOut) { T(g, b.width - 76, 18, "Sign in", { size: 15, weight: 600, color: W.accent }); }
+  if (o.signedOut) { T(g, b.width - 76, 18, "Sign in", { size: 15, weight: 600, color: LINK }); }
   else { ini(g, b.width - 92, 12, (o.user || ["HX"])[0], 32); const m = G(g, "menu", b.width - 52, 8, 40, 40, null, { r: 8 }); IC(m, "menu", 8, 8, 24, W.fg); }
   return y + 56;
 }
@@ -268,7 +273,7 @@ function mTabs(b, y, labels, sel) { // horizontally scrolling tab row; overflow 
 function mPlayerTabs(b, sel) {
   const y = b.height - 82 - 60; const g = G(b, "player tab bar", 0, y, b.width, 60, W.bg); hr(g, 0, 0, b.width);
   const tabs = [["home", "Home"], ["book", "Briefing"], ["map", "Maps"], ["users", "Roster"]]; const w = b.width / 4;
-  tabs.forEach(([ic, t], i) => { const on = t === sel; IC(g, ic, i * w + w / 2 - 11, 9, 22, on ? W.accent : W.muted); T(g, i * w, 35, t, { size: 11.5, weight: 600, color: on ? W.accent : W.muted, w, align: "center" }); });
+  tabs.forEach(([ic, t], i) => { const on = t === sel; IC(g, ic, i * w + w / 2 - 11, 9, 22, on ? LINK : W.muted); T(g, i * w, 35, t, { size: 11.5, weight: 600, color: on ? LINK : W.muted, w, align: "center" }); });
 }
 // Offline banner (Planning is online-only): one line, no offline mode.
 function offlineBanner(p, x, y, w) {
@@ -287,7 +292,7 @@ const PLAYERS = [
   ["Sam Patel", "sam.p@example.com", "DUKE", "Hill Country AS", "blu", "1st Plt · 1-2", "Squad leader", "Active"],
   ["Jo Becker", "jo.becker@example.com", "HAWK", "Hill Country AS", "blu", "1st Plt · 1-2", "Player", "Invited"],
   ["Alex Moreno", "alex.m@example.com", "RANGER", "—", "blu", "—", "Player", "Active"],
-  ["Chris Tan", "ctan@example.com", "BARON", "Task Force Raven", "blu", "Command", "Faction leader", "Active"],
+  ["Chris Tan", "ctan@example.com", "BARON", "Hill Country AS", "blu", "Command", "Faction leader", "Active"],
   ["Riley Shaw", "riley.s@example.com", "GHOST", "Lone Star Tactical", "red", "Command", "Faction leader", "Active"],
   ["Pat O'Neil", "pat.oneil@example.com", "MOOSE", "Lone Star Tactical", "red", "—", "Player", "Not invited"],
   ["Kim Vo", "kim.vo@example.com", "SPARROW", "—", "red", "2nd Plt · 2-3", "Player", "Active"],
@@ -307,7 +312,7 @@ function squadCard(p, x, y, w, name, members, o = {}) {
     T(g, (o.readOnly ? 14 : 28) + 96, ry + 7, nm, { size: 13.5, color: W.muted, w: w - 220 });
     if (tag) chip(g, w - 14 - Math.round(tw(tag.toUpperCase(), 10, 700) + 20), ry + 6, tag, "lime", { size: 10, h: 20 }); });
   if (o.more) T(g, o.readOnly ? 14 : 28, 46 + members.length * 34 + 7, `+ ${o.more} more`, { size: 13, color: W.muted });
-  if (o.drop) { const dz = G(g, "drop here", 10, h - 40, w - 20, 32, null, { r: 8 }); R(dz, 0, 0, w - 20, 32, null, { r: 8, stroke: W.accent, sw: 1.5, dash: true }); TC(dz, 0, 0, 32, "Drop to add to " + name, { size: 13, weight: 600, color: W.accent, w: w - 20, align: "center" }); }
+  if (o.drop) { const dz = G(g, "drop here", 10, h - 40, w - 20, 32, null, { r: 8 }); R(dz, 0, 0, w - 20, 32, null, { r: 8, stroke: W.accent, sw: 1.5, dash: true }); TC(dz, 0, 0, 32, "Drop to add to " + name, { size: 13, weight: 600, color: LINK, w: w - 20, align: "center" }); }
   if (o.dim) g.opacity = 0.5;
   return g;
 }
@@ -322,8 +327,9 @@ function dragGhost(p, x, y, cs, nm) {   // a player row being dragged
 const NAV_PLAYER = [["home", "My assignment"], ["book", "Briefing"], ["map", "Maps"], ["users", "Roster"], ["radio", "Radio plan"]];
 // squad/platoon leaders also get the unit structure, view only (H03)
 const NAV_LEADER = [["home", "My assignment"], ["book", "Briefing"], ["map", "Maps"], ["users", "Roster"], ["layers", "Factions & units"], ["radio", "Radio plan"]];
-const BRIEF = [["Situation", "All players", "pub"], ["Mission", "All players", "edit"], ["Schedule", "All players", "pub"], ["Comms plan", "All players", "pub"],
-  ["What to bring", "All players", "pub"], ["Rules and safety", "All players", "pub"], ["Raven: scheme of maneuver", "Task Force Raven", "pub"], ["Red Cell: orders", "Red Cell", "draft"]];
+// B4 (review): every section has a side. Side-specific plans live only in that side's sections.
+const BRIEF = [["Situation", "All sides", "pub"], ["Schedule", "All sides", "pub"], ["What to bring", "All sides", "pub"], ["Rules and safety", "All sides", "pub"],
+  ["Raven: mission", "Task Force Raven", "edit"], ["Raven: comms plan", "Task Force Raven", "pub"], ["Red Cell: mission", "Red Cell", "draft"], ["Red Cell: comms plan", "Red Cell", "pub"]];
 
 // Penpot cannot create an empty text shape; skip empty strings instead of failing the whole board.
 { const T0 = T; T = (p, x, y, s, o) => (s === "" || s == null) ? null : T0(p, x, y, s, o); }
@@ -333,9 +339,47 @@ function pSettings(b, sel) {
   pHeader(b);
   const nav = G(b, "settings nav", 0, 56, 260, b.height - 56, W.bg); R(nav, 259, 0, 1, b.height - 56, W.line);
   T(nav, 24, 24, "Settings", { size: 22, weight: 700, color: W.fg });
-  [["person", "Account"], ["bell", "Email and notifications"], ["card", "Plan and billing"], ["key", "API tokens"], ["plug", "Connected apps (MCP)"]].forEach(([ic, t], i) => {
+  [["person", "Account"], ["bell", "Email and notifications"], ["card", "Plan and billing"], ["key", "API tokens"], ["plug", "Connected apps"]].forEach(([ic, t], i) => {
     const on = t === sel; const r = G(nav, "nav: " + t, 12, 70 + i * 44, 236, 38, on ? W.panel : null, { r: 8, stroke: on ? W.line : null });
     IC(r, ic, 12, 9, 20, on ? W.fg : W.muted); TC(r, 42, 0, 38, t, { size: 14.5, weight: on ? 700 : 500, color: on ? W.fg : W.muted }); });
   T(nav, 24, 70 + 5 * 44 + 16, "Shared with BLUFOR Tracking", { size: 12, color: W.muted, w: 212 });
   return G(b, "settings content", 260, 56, b.width - 260, b.height - 56, W.bg);
 }
+
+// ---- review fixes (2026-12-05 adversarial review) -------------------------------------------------
+// M16: control edges at 3:1 and readable placeholders. These replace the BLUFOR 1.0.2 kit versions
+// (same signatures); the kit itself (lib.js) stays a verbatim copy.
+function wInput(p, x, y, label, o = {}) {
+  const w = o.w || 260, h = o.h || 38;
+  const extra = o.hint || o.errText ? 6 + 17 * Math.ceil(String(o.hint || o.errText).length * 6.2 / (w - 4)) : 0;
+  const g = G(p, `input: ${label}`, x, y, w, (label ? 20 : 0) + h + extra, null, { clip: false });
+  if (label) wLabel(g, 0, 0, label + (o.req ? "  *" : ""));
+  const box = G(g, "field", 0, label ? 20 : 0, w, h, W.panel, { r: 8, stroke: o.err ? W.err : o.focus ? W.focus : CTRL, sw: o.err || o.focus ? 2 : 1 });
+  const has = o.value != null && o.value !== "";
+  TC(box, 12, 0, h, has ? o.value : (o.placeholder || ""), { size: o.size || 14, color: has ? W.fg : PH, font: o.mono ? MONO : FONT });
+  if (o.suffix) IC(box, o.suffix, w - 32, (h - 18) / 2, 18, W.muted);
+  if (o.errText) { IC(g, "warn", 0, (label ? 20 : 0) + h + 5, 14, W.err); T(g, 20, (label ? 20 : 0) + h + 3, o.errText, { size: 12.5, color: W.err, w: w - 20 }); }
+  else if (o.hint) T(g, 0, (label ? 20 : 0) + h + 5, o.hint, { size: 12, color: W.muted, w, lh: 1.4 });
+  return g;
+}
+function wSelect(p, x, y, w, value, o = {}) { const g = G(p, "select: " + value, x, y, w, 36, W.panel, { r: 8, stroke: CTRL }); TC(g, 12, 0, 36, value, { size: 14, color: o.muted ? W.muted : W.fg }); IC(g, "chevDown", w - 28, 9, 18, W.muted); return g; }
+function wCheck(p, x, y, on, label, o = {}) {
+  const g = G(p, `checkbox: ${on ? "on" : "off"}`, x, y, o.w || 260, o.h || Math.max(20, 19 * Math.ceil(label.length * 7.2 / ((o.w || 260) - 30))), null, { clip: false });
+  R(g, 0, 1, 20, 20, on ? W.accent : W.panel, { r: 5, stroke: on ? null : (o.err ? W.err : CTRL), sw: 1.5 });
+  if (on) IC(g, "check", 2, 3, 16, "#FFFFFF", 3);
+  T(g, 30, 0, label, { size: 13.5, color: o.disabled ? W.muted : W.fg, w: (o.w || 260) - 30, lh: 1.4, weight: o.weight || 400 });
+  if (o.disabled) g.opacity = 0.6;
+  return g;
+}
+// Marks anything Tracking does not do today. Used on every board that relies on it (README: "Tracking API additions required").
+function newWork(p, x, y, label = "NEW TRACKING WORK") {
+  const w = Math.round(tw(label, 10.5, 700) + label.length * 0.6 + 24);
+  const g = G(p, "tag: " + label, x, y, w, 20, "#1A2614", { r: 4, stroke: LIME, sw: 1 });
+  TC(g, 0, 0, 20, label, { size: 10.5, weight: 800, color: LIME, w, align: "center", ls: 0.5 }); return g;
+}
+// Event times (M5): Planning owns gate, start, end and time zone. Tracking stores only StartsAt.
+const TIMES = { gate: "Sat Dec 12, 06:30", start: "Sat Dec 12, 09:00", end: "Sun Dec 13, 13:00", tz: "Central (America/Chicago)", inviteEnds: "Sun Dec 13, 09:00" };
+// Offline pack (M6): Tracking's formula — tiles × 50 KiB; warn above 12,000 tiles, refuse above 40,000; event pack max zoom 18.
+const PACK = { zoom: "13–18", tiles: "≈ 260 tiles", size: "about 13 MB" };
+// Radio (M17): legal US channels by default (FRS/GMRS/MURS); licensed bands are opt-in.
+const NETS_RAVEN = [["Command", "BARON", "GMRS 20", "462.6750", "GMRS 18 · 462.6250"], ["Hammer (1st Plt)", "KNOX", "FRS 1", "462.5625", "FRS 2 · 462.5875"], ["Viper (1-1)", "VIPER", "FRS 8", "467.5625", "—"], ["Anvil (2nd Plt)", "—", "FRS 3", "462.6125", "FRS 4 · 462.6375"], ["Medic / marshal", "—", "MURS 1", "151.8200", "—"]];
