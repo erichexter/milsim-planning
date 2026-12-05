@@ -1,0 +1,53 @@
+// @page 05 · Briefing, maps, comms
+// B01 Briefing editor. Every section has a side (B4). "In Tracking" puts the section in the per-game Event briefing,
+// a read-only document cached offline in BLUFOR Tracking — NEW TRACKING WORK, separate from orders (B1, M15).
+// Two editors: a section someone else is editing is locked (M18).
+const b = board("B01 · Briefing editor — desktop 1440", 0, 0, 1440, 1000);
+pHeader(b);
+const c = pSide(b, "Briefing");
+pTitle(c, "Briefing", null);
+T(c, 40, 72, "Raven reads this on the web before the event. Sections marked “In Tracking” are also in Raven's Event briefing in BLUFOR Tracking.", { size: 14.5, color: W.muted, w: 900 });
+wBtn(c, 1152 - 160, 30, "Preview as…", { kind: "ghost", w: 160, icon: "eye" });
+const L = card(c, 40, 116, 300, 800, { name: "sections", fill: W.bg });
+T(L, 16, 16, "Sections", { size: 15, weight: 700, color: W.fg }); rlink(L, 284, 16, "+ Add", { size: 14 });
+BRIEF.forEach(([t, aud, st], i) => { const on = t === "Mission (OPORD)"; const r = G(L, "section: " + t, 8, 48 + i * 62, 284, 56, on ? W.panel : null, { r: 8, stroke: on ? W.accent : null, sw: on ? 1.5 : 1 });
+  IC(r, "grip", 6, 18, 18, "#4A5060", 3); T(r, 30, 9, t, { size: 14, weight: 600, color: W.fg, w: 170 });
+  T(r, 30, 31, aud, { size: 12, color: aud === "Leaders only" ? W.warn : aud.includes("event's rules") ? W.muted : FX.bluFg });
+  if (st === "edit") chip(r, 284 - 12 - 88, 17, "Unsaved", "warn", { w: 80, size: 10, h: 20 });
+  if (st === "draft") chip(r, 284 - 12 - 66, 17, "Draft", "draft", { w: 58, size: 10, h: 20 });
+  if (t === "Schedule") { IC(r, "lock", 284 - 36, 18, 18, W.muted); } });
+T(L, 16, 48 + 8 * 62 + 10, "Schedule is open in ATLAS's browser. You can read it; editing unlocks when ATLAS leaves or after 10 minutes idle.", { size: 12.5, color: W.muted, w: 268, lh: 1.45 });
+const ex = 356, ew = 520;
+const ed = card(c, ex, 116, ew, 800, { name: "editor" });
+wInput(ed, 20, 18, "Section title", { w: ew - 40, value: "Mission (OPORD)" });
+const tb = G(ed, "toolbar", 20, 92, ew - 40, 40, W.ink, { r: 8, stroke: W.line });
+["heading", "bold", "list", "link", "image", "file"].forEach((ic, i) => IC(tb, ic, 12 + i * 40, 10, 20, W.muted));
+T(tb, ew - 40 - 150, 11, "Write · Preview", { size: 13, weight: 600, color: W.muted });
+const body = G(ed, "body (rich text)", 20, 144, ew - 40, 470, W.panel, { r: 8, stroke: W.focus, sw: 2 });
+T(body, 16, 14, "Task Force Raven", { size: 17, weight: 700, color: W.fg });
+T(body, 16, 44, "Hold Kestrel Ridge (OBJ HAMMER) from game start, Saturday 09:00, until ENDEX Sunday 13:00. Deny the enemy use of the ridge road.", { size: 14, color: W.fg, w: ew - 72, lh: 1.55 });
+T(body, 16, 134, "Scoring", { size: 17, weight: 700, color: W.fg });
+["Each radio relay held at the top of the hour: 1 point", "OBJ HAMMER held at ENDEX: 10 points", "Marshals decide ties"].forEach((l, i) => T(body, 16, 164 + i * 24, "•  " + l, { size: 14, color: W.fg, w: ew - 72 }));
+R(body, 16 + tw("Marshals decide ties", 14) + 18, 236, 2, 20, W.focus, { name: "caret" });
+T(ed, 20, 630, "Attachments", { size: 14, weight: 700, color: W.fg });
+const att = G(ed, "attachment", 20, 656, ew - 40, 48, W.ink, { r: 8, stroke: W.line }); IC(att, "file", 12, 14, 20, W.muted); TC(att, 42, 0, 48, "Scoring-sheet.pdf · 220 KB", { size: 13.5, color: W.fg }); rlink(att, ew - 56, 15, "Remove", { size: 14, color: W.err });
+T(ed, 20, 722, "Drop PDF or images here, up to 25 MB each", { size: 13, color: W.muted });
+const sx = ex + ew + 16, sw = 1152 - sx;
+const st = card(c, sx, 116, sw, 490, { name: "section settings" });
+T(st, 20, 18, "Who can read this section", { size: 15, weight: 700, color: W.fg });
+[["Everyone on Raven", true], ["Leaders only", false], ["Co-leaders only (never sent)", false]].forEach(([t, on], i) => { radio(st, 20, 50 + i * 32, on); T(st, 50, 50 + i * 32, t, { size: 14, color: W.fg }); });
+T(st, 50, 148, "Leaders = squad leader and up. Put objectives in the leaders' annex.", { size: 12, color: W.muted, w: sw - 70, lh: 1.35 });
+hr(st, 20, 204, sw - 40);
+T(st, 20, 218, "BLUFOR Tracking", { size: 15, weight: 700, color: W.fg }); newWork(st, 20, 242);
+toggle(st, 20, 274, true); T(st, 72, 272, "In the Event briefing", { size: 14, weight: 600, color: W.fg });
+T(st, 72, 294, "Raven reads it offline in Tracking, with the files. Not an order.", { size: 13, color: W.muted, w: sw - 92, lh: 1.4 });
+T(st, 20, 360, "Off and locked for co-leaders-only sections: the Event briefing has only everyone or leaders.", { size: 12, color: W.muted, w: sw - 40, lh: 1.35 });
+hr(st, 20, 412, sw - 40);
+T(st, 20, 426, "Last published Dec 3 by ATLAS", { size: 13, color: W.muted }); link(st, 20, 448, "History (4 versions)", { size: 14 });
+const pb = card(c, sx, 622, sw, 300, { name: "publish" });
+chip(pb, 20, 20, "Unsaved changes", "warn", { dot: true });
+T(pb, 20, 56, "Players see the last published version until you publish.", { size: 13.5, color: W.muted, w: sw - 40, lh: 1.45 });
+wCheck(pb, 20, 110, true, "Email the readers", { w: sw - 40 });
+T(pb, 50, 136, "164 Raven players can read this", { size: 12.5, color: W.muted });
+wBtn(pb, 20, 178, "Publish changes", { w: sw - 40 }); wBtn(pb, 20, 228, "Save draft", { w: sw - 40, kind: "ghost" });
+return b.name;
