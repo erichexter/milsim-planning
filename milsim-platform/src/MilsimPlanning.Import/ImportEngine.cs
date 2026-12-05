@@ -1,0 +1,494 @@
+using MilsimPlanning.Import.Mapping;
+using MilsimPlanning.Import.Readers;
+using MilsimPlanning.Import.Rules;
+
+namespace MilsimPlanning.Import;
+
+/// <summary>
+/// Turns whatever a faction leader has — a ticket export, a Google Form, or a paste from Facebook — into a
+/// roster they can check before anything is stored.
+///
+/// Nothing here throws on bad input. A leader sees counts and sentences (board R04), because the person
+/// holding the file is standing in a field with a phone, not reading a log.
+/// </summary>
+public static class ImportEngine
+{
+    /// <summary>Reads the data and returns what would be imported. Nothing is stored.</summary>
+    public static ImportPreview Parse(Stream data, string fileName, ImportOptions opts)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(opts);
+        fileName ??= string.Empty;
+
+        var extension = Path.GetExtension(fileName).ToLowerInvariant();
+
+        if (extension is ".xlsx" or ".xls" or ".xlsm")
+        {
+            var sheet = ExcelReader.Read(data, opts.MaxRows);
+            return sheet.FatalMessage is not null
+                ? FatalPreview(ImportSourceKind.TicketExport, fileName, sheet.FatalMessage)
+                : BuildFromGrid(sheet, ImportSourceKind.TicketExport, fileName, opts);
+        }
+
+        var text = DelimitedReader.ReadText(data);
+        return ParseText(text, fileName, opts);
+    }
+
+    /// <summary>Reads pasted text. The same rules as <see cref="Parse(Stream,string,ImportOptions)"/>.</summary>
+    public static ImportPreview ParseText(string text, string fileName, ImportOptions opts)
+    {
+        ArgumentNullException.ThrowIfNull(opts);
+        fileName ??= string.Empty;
+
+        if (string.IsNullOrWhiteSpace(text))
+            return FatalPreview(ImportSourceKind.Unknown, fileName, "There is nothing to import.");
+
+        if (PasteReader.LooksLikePaste(text))
+            return BuildFromPaste(text, fileName, opts);
+
+        var grid = DelimitedReader.Read(text, opts.MaxRows);
+        if (grid.FatalMessage is not null)
+            return FatalPreview(ImportSourceKind.DelimitedText, fileName, grid.FatalMessage);
+
+        var kind = DetectDelimitedKind(grid, fileName);
+        return BuildFromGrid(grid, kind, fileName, opts);
+    }
+
+    /// <summary>
+    /// Re-reads the same data with the leader's column choices from the "Match columns" screen. The preview is
+    /// rebuilt, never patched, so what the leader sees on Check is what the overridden mapping really produces.
+    /// </summary>
+    public static ImportPreview Apply(ImportPreview preview, MappingOverrides overrides)
+    {
+        ArgumentNullException.ThrowIfNull(preview);
+        ArgumentNullException.ThrowIfNull(overrides);
+        if (preview.IsFatal) return preview;
+
+        var columns = new List<ColumnMapping>(preview.Columns.Count);
+        foreach (var column in preview.Columns)
+        {
+            var field = column.Field;
+            var isOverride = false;
+
+            if (overrides.ByIndex.TryGetValue(column.Index, out var byIndex))
+            {
+                field = byIndex;
+                isOverride = true;
+            }
+            else if (overrides.ByName.TryGetValue(column.SourceColumn, out var byName))
+            {
+                field = byName;
+                isOverride = true;
+            }
+
+            columns.Add(column with
+            {
+                Field = field,
+                IsOverride = isOverride,
+                Confidence = isOverride ? MatchConfidence.High : column.Confidence,
+            });
+        }
+
+        return Assemble(preview.SourceKind, preview.FileName, columns, preview.RawRows, preview.RawHeaders,
+            SourceRowsOf(preview), LastOptions(preview));
+    }
+
+    // ---------------------------------------------------------------------
+    // building
+    // ---------------------------------------------------------------------
+
+    private static ImportPreview BuildFromGrid(Grid grid, ImportSourceKind kind, string fileName, ImportOptions opts)
+    {
+        var columns = ColumnMatcher.Match(grid.Headers, grid.Rows);
+        return Assemble(kind, fileName, columns, grid.Rows, grid.Headers, grid.SourceRowNumbers, opts);
+    }
+
+    private static ImportPreview BuildFromPaste(string text, string fileName, ImportOptions opts)
+    {
+        var people = PasteReader.Read(text, opts.MaxRows);
+        var kind = people.Any(p => p.DiscordName is not null) && people.Count(p => p.DiscordName is not null) > people.Count / 2
+            ? ImportSourceKind.DiscordList
+            : ImportSourceKind.PastedNames;
+
+        var headers = new List<string> { "Name", "Email", "Discord" };
+        var rows = people
+            .Select(p => (IReadOnlyList<string>)new List<string> { p.Name, p.Email ?? "", p.DiscordName ?? "" })
+            .ToList();
+        var lines = people.Select(p => p.SourceLine).ToList();
+
+        var columns = new List<ColumnMapping>
+        {
+            new() { Index = 0, SourceColumn = "Name", Field = RosterField.Name, Confidence = MatchConfidence.High },
+            new() { Index = 1, SourceColumn = "Email", Field = RosterField.Email, Confidence = MatchConfidence.High },
+            new() { Index = 2, SourceColumn = "Discord", Field = RosterField.DiscordName, Confidence = MatchConfidence.High },
+        };
+
+        return Assemble(kind, fileName, columns, rows, headers, lines, opts);
+    }
+
+    private static ImportPreview Assemble(
+        ImportSourceKind kind,
+        string? fileName,
+        IReadOnlyList<ColumnMapping> columns,
+        IReadOnlyList<IReadOnlyList<string>> rows,
+        IReadOnlyList<string> headers,
+        IReadOnlyList<int> sourceRowNumbers,
+        ImportOptions opts)
+    {
+        var issues = new List<RowIssue>();
+        var built = new List<Candidate>();
+
+        var nameColumns = columns.Where(c => c.Field == RosterField.Name).Select(c => c.Index).ToList();
+        var sourceRowCount = rows.Count;
+        var afterFilter = 0;
+
+        for (var r = 0; r < rows.Count; r++)
+        {
+            var row = rows[r];
+            var sourceRow = r < sourceRowNumbers.Count ? sourceRowNumbers[r] : r + 1;
+
+            var team = Value(row, columns, RosterField.Team);
+            if (!SideMatcher.Matches(team, opts.SideFilter, opts.SideSynonyms)) continue;
+            afterFilter++;
+
+            var name = JoinNames(row, nameColumns);
+            var ownEmail = EmailRules.Normalize(Value(row, columns, RosterField.Email));
+            var buyerEmail = EmailRules.Normalize(Value(row, columns, RosterField.BuyerEmail));
+
+            var rawEmail = Value(row, columns, RosterField.Email);
+            if (!string.IsNullOrWhiteSpace(rawEmail) && !EmailRules.IsPlausible(rawEmail))
+            {
+                issues.Add(new RowIssue
+                {
+                    Kind = RowIssueKind.NotAnEmail,
+                    SourceRow = sourceRow,
+                    Message = $"\"{rawEmail.Trim()}\" is not an email address, so it was left out.",
+                });
+                ownEmail = null;
+            }
+
+            // The buyer's address stands in only when the attendee has none of their own. It is marked as a
+            // fallback so that three attendees on one order are never folded into the person who paid.
+            var email = ownEmail ?? buyerEmail;
+            var emailIsFallback = ownEmail is null && buyerEmail is not null;
+
+            if (string.IsNullOrWhiteSpace(name) && string.IsNullOrWhiteSpace(email))
+            {
+                issues.Add(new RowIssue
+                {
+                    Kind = RowIssueKind.NothingToKeep,
+                    SourceRow = sourceRow,
+                    Message = "No name and no email, so there is nothing to keep.",
+                    StillImported = false,
+                });
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                issues.Add(new RowIssue
+                {
+                    Kind = RowIssueKind.MissingName,
+                    SourceRow = sourceRow,
+                    Message = "No name on this row. The email is kept and the player can fill it in.",
+                });
+            }
+
+            if (!string.IsNullOrWhiteSpace(team) && team!.Trim().Length > opts.MaxTeamLabelLength)
+            {
+                issues.Add(new RowIssue
+                {
+                    Kind = RowIssueKind.TeamLabelTooLong,
+                    SourceRow = sourceRow,
+                    Message = $"The team name is longer than {opts.MaxTeamLabelLength} characters, "
+                              + "which Tracking refuses. Shorten it before the send.",
+                    Suggestion = team.Trim()[..opts.MaxTeamLabelLength].Trim(),
+                });
+            }
+
+            built.Add(new Candidate
+            {
+                Name = string.IsNullOrWhiteSpace(name) ? null : name,
+                Email = email,
+                EmailIsFallback = emailIsFallback,
+                Callsign = Trim(Value(row, columns, RosterField.Callsign)),
+                DiscordName = Trim(Value(row, columns, RosterField.DiscordName)),
+                Team = Trim(team),
+                TicketType = Trim(Value(row, columns, RosterField.TicketType)),
+                TicketNumber = Trim(Value(row, columns, RosterField.TicketNumber)),
+                Phone = Trim(Value(row, columns, RosterField.Phone)),
+                SourceRow = sourceRow,
+            });
+        }
+
+        // A paste is one person's screen, so the same name twice is the same person: the fix for M1 says
+        // the paste board "merges duplicate submissions". A FILE is not treated that way, because two
+        // different people really can share a name and fusing them loses one of them silently.
+        var mergeOnNameAlone = kind is ImportSourceKind.PastedNames or ImportSourceKind.DiscordList;
+        var merged = Merge(built, mergeOnNameAlone, out var mergedRepeatCount, issues);
+        var players = ApplyCallsignRules(merged, opts, issues);
+
+        var existingEmails = opts.ExistingEmails
+            .Select(EmailRules.Normalize)
+            .Where(e => e is not null)
+            .ToHashSet(StringComparer.Ordinal)!;
+
+        var updates = players.Count(p => p.Email is not null && existingEmails.Contains(p.Email));
+        var callsignsToFix = players.Count(p =>
+            p.Issues.Any(i => i.Kind is RowIssueKind.DuplicateCallsign or RowIssueKind.UnstorableCallsign));
+        var errors = issues.Count(i => i.Kind == RowIssueKind.NothingToKeep);
+        var withEmail = players.Count(p => !p.IsPlaceToClaim);
+
+        var summary = new ImportSummary
+        {
+            NewPlayers = players.Count - updates,
+            UpdatesAndMergedRepeats = updates + mergedRepeatCount,
+            CallsignsToFix = callsignsToFix,
+            Errors = errors,
+            SourceRowCount = sourceRowCount,
+            AfterSideFilter = afterFilter,
+            WithEmail = withEmail,
+            PlacesToClaim = players.Count - withEmail,
+        };
+
+        return new ImportPreview
+        {
+            SourceKind = kind,
+            FileName = fileName,
+            Columns = columns,
+            Players = players,
+            Issues = issues,
+            Summary = summary,
+            RawRows = rows,
+            RawHeaders = headers,
+        };
+    }
+
+    // ---------------------------------------------------------------------
+    // merging
+    // ---------------------------------------------------------------------
+
+    private sealed class Candidate
+    {
+        public string? Name { get; init; }
+        public string? Email { get; init; }
+        public bool EmailIsFallback { get; init; }
+        public string? Callsign { get; init; }
+        public string? DiscordName { get; init; }
+        public string? Team { get; init; }
+        public string? TicketType { get; init; }
+        public string? TicketNumber { get; init; }
+        public string? Phone { get; init; }
+        public int SourceRow { get; init; }
+        public List<int> Rows { get; } = [];
+    }
+
+    /// <summary>
+    /// Board R03's rule: rows with the same email, or the same name and Discord, update that player and are
+    /// never added twice.
+    ///
+    /// One exception carries the C03 case. When an email came from the BUYER rather than the attendee, it is
+    /// not an identity. Otherwise one order with three attendee tickets would collapse into the one person who
+    /// paid, and two players would vanish without a word.
+    /// </summary>
+    private static List<Candidate> Merge(
+        List<Candidate> candidates,
+        bool mergeOnNameAlone,
+        out int mergedRepeats,
+        List<RowIssue> issues)
+    {
+        var byEmail = new Dictionary<string, Candidate>(StringComparer.Ordinal);
+        var byNameDiscord = new Dictionary<string, Candidate>(StringComparer.OrdinalIgnoreCase);
+        var byName = new Dictionary<string, Candidate>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<Candidate>();
+        mergedRepeats = 0;
+
+        foreach (var c in candidates)
+        {
+            Candidate? existing = null;
+
+            if (c.Email is not null && !c.EmailIsFallback && byEmail.TryGetValue(c.Email, out var byMail))
+                existing = byMail;
+
+            if (existing is null && c.Name is not null && c.DiscordName is not null)
+            {
+                var key = NameDiscordKey(c.Name, c.DiscordName);
+                if (byNameDiscord.TryGetValue(key, out var byNd)) existing = byNd;
+            }
+
+            if (existing is null && mergeOnNameAlone && c.Name is not null
+                && byName.TryGetValue(c.Name.Trim(), out var byNameOnly))
+            {
+                existing = byNameOnly;
+            }
+
+            if (existing is not null)
+            {
+                existing.Rows.Add(c.SourceRow);
+                mergedRepeats++;
+                issues.Add(new RowIssue
+                {
+                    Kind = RowIssueKind.MergedRepeat,
+                    SourceRow = c.SourceRow,
+                    Message = $"Same player as row {existing.SourceRow}, so the rows were merged.",
+                });
+                continue;
+            }
+
+            c.Rows.Add(c.SourceRow);
+            result.Add(c);
+
+            if (c.Email is not null && !c.EmailIsFallback) byEmail[c.Email] = c;
+            if (c.Name is not null && c.DiscordName is not null) byNameDiscord[NameDiscordKey(c.Name, c.DiscordName)] = c;
+            if (mergeOnNameAlone && c.Name is not null) byName[c.Name.Trim()] = c;
+        }
+
+        return result;
+    }
+
+    private static string NameDiscordKey(string name, string discord) =>
+        $"{name.Trim().ToLowerInvariant()}\u0001{discord.Trim().ToLowerInvariant()}";
+
+    // ---------------------------------------------------------------------
+    // callsigns
+    // ---------------------------------------------------------------------
+
+    /// <summary>
+    /// One rule everywhere (M3, R04): a duplicate or unusable callsign never drops the player. It is marked,
+    /// and the send waits until every callsign is unique and storable.
+    /// </summary>
+    private static List<PlayerRow> ApplyCallsignRules(List<Candidate> candidates, ImportOptions opts, List<RowIssue> issues)
+    {
+        var seen = new Dictionary<string, string>(StringComparer.Ordinal);   // normalized -> owner's name
+        foreach (var existing in opts.ExistingCallsigns)
+        {
+            if (string.IsNullOrWhiteSpace(existing)) continue;
+            seen.TryAdd(CallsignRules.NormalizeForComparison(existing), "someone already on the roster");
+        }
+
+        var players = new List<PlayerRow>(candidates.Count);
+
+        foreach (var c in candidates)
+        {
+            var rowIssues = new List<RowIssue>();
+
+            if (!string.IsNullOrWhiteSpace(c.Callsign))
+            {
+                var normalized = CallsignRules.NormalizeForComparison(c.Callsign);
+
+                if (seen.TryGetValue(normalized, out var owner))
+                {
+                    var issue = new RowIssue
+                    {
+                        Kind = RowIssueKind.DuplicateCallsign,
+                        SourceRow = c.SourceRow,
+                        Message = $"Imported. {c.Callsign.Trim()} is {owner}'s; "
+                                  + $"{c.Name ?? "this player"} is asked to pick another.",
+                    };
+                    rowIssues.Add(issue);
+                    issues.Add(issue);
+                }
+                else
+                {
+                    seen[normalized] = c.Name ?? "another player";
+                }
+
+                if (!CallsignRules.IsStorable(c.Callsign))
+                {
+                    var suggestion = CallsignRules.Suggest(c.Callsign);
+                    var issue = new RowIssue
+                    {
+                        Kind = RowIssueKind.UnstorableCallsign,
+                        SourceRow = c.SourceRow,
+                        Message = suggestion is null
+                            ? $"Imported. Tracking cannot store {c.Callsign.Trim()}; please pick another."
+                            : $"Imported. Tracking cannot store {c.Callsign.Trim()}; we suggest {suggestion}.",
+                        Suggestion = suggestion,
+                    };
+                    rowIssues.Add(issue);
+                    issues.Add(issue);
+                }
+            }
+
+            players.Add(new PlayerRow
+            {
+                Name = c.Name,
+                Email = c.Email,
+                Callsign = c.Callsign,
+                DiscordName = c.DiscordName,
+                Team = c.Team,
+                TicketType = c.TicketType,
+                TicketNumber = c.TicketNumber,
+                Phone = c.Phone,
+                SourceRows = c.Rows,
+                Issues = rowIssues,
+            });
+        }
+
+        return players;
+    }
+
+    // ---------------------------------------------------------------------
+    // helpers
+    // ---------------------------------------------------------------------
+
+    private static string? Value(IReadOnlyList<string> row, IReadOnlyList<ColumnMapping> columns, RosterField field)
+    {
+        foreach (var column in columns)
+        {
+            if (column.Field != field) continue;
+            if (column.Index >= row.Count) continue;
+            var value = row[column.Index];
+            if (!string.IsNullOrWhiteSpace(value)) return value;
+        }
+        return null;
+    }
+
+    private static string JoinNames(IReadOnlyList<string> row, List<int> nameColumns)
+    {
+        var parts = new List<string>(nameColumns.Count);
+        foreach (var index in nameColumns)
+        {
+            if (index >= row.Count) continue;
+            var value = row[index];
+            if (!string.IsNullOrWhiteSpace(value)) parts.Add(value.Trim());
+        }
+        return string.Join(' ', parts).Trim();
+    }
+
+    private static string? Trim(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static ImportPreview FatalPreview(ImportSourceKind kind, string fileName, string message) => new()
+    {
+        SourceKind = kind,
+        FileName = fileName,
+        Columns = [],
+        Players = [],
+        Issues = [],
+        Summary = new ImportSummary { NewPlayers = 0, UpdatesAndMergedRepeats = 0, CallsignsToFix = 0, Errors = 0 },
+        FatalMessage = message,
+    };
+
+    private static ImportSourceKind DetectDelimitedKind(Grid grid, string fileName)
+    {
+        var headers = grid.Headers.Select(h => h.Trim().ToLowerInvariant()).ToList();
+
+        // Google Forms always writes a timestamp column first and spells out "Email Address".
+        if (headers.Count > 0 && headers[0].Contains("timestamp") && headers.Any(h => h.Contains("email address")))
+            return ImportSourceKind.GoogleForm;
+
+        if (headers.Any(h => h.Contains("ticket") || h.Contains("order") || h.Contains("attendee") || h.Contains("buyer")))
+            return ImportSourceKind.TicketExport;
+
+        return ImportSourceKind.DelimitedText;
+    }
+
+    private static IReadOnlyList<int> SourceRowsOf(ImportPreview preview) =>
+        Enumerable.Range(1, preview.RawRows.Count).ToList();
+
+    /// <summary>
+    /// <see cref="Apply"/> rebuilds with default options. The side filter and existing-roster lists belong to
+    /// the request, and the caller passes them again when they matter.
+    /// </summary>
+    private static ImportOptions LastOptions(ImportPreview preview) => new();
+}

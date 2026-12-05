@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MilsimPlanning.Import.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- ExcelDataReader is MIT (https://github.com/ExcelDataReader/ExcelDataReader/blob/develop/LICENSE).
+         Chosen over ClosedXML because it reads legacy .xls (BIFF) as well as .xlsx; ClosedXML is .xlsx only
+         and the brief asks for both. CodePages supplies the single-byte encodings .xls files declare. -->
+    <PackageReference Include="ExcelDataReader" Version="3.7.*" />
+    <PackageReference Include="System.Text.Encoding.CodePages" Version="9.0.*" />
+  </ItemGroup>
+
+</Project>
