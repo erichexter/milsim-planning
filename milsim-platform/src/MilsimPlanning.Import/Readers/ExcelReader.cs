@@ -45,6 +45,7 @@ internal static class ExcelReader
         using (reader)
         {
             var raw = new List<List<string>>();
+            var widestSeen = 0;
             try
             {
                 do
@@ -52,8 +53,15 @@ internal static class ExcelReader
                     while (reader.Read())
                     {
                         // FieldCount follows the sheet's used range, which one stray cell at column
-                        // 16,000 stretches that far. Read at most MaxColumns of it.
-                        var width = Math.Min(reader.FieldCount, opts.MaxColumns);
+                        // 16,000 stretches that far. Read at most MaxColumns of it, but remember how wide
+                        // it really was, because that is what decides whether to refuse the file.
+                        // Read ONE column past the cap. That extra column is what makes the two cases
+                        // tell themselves apart further down: a genuinely wide sheet fills it, while a
+                        // sheet whose used range was stretched by one stray far-right cell leaves it
+                        // blank. Measuring anything after the cut cannot distinguish them, because the
+                        // cut has already removed the evidence.
+                        if (reader.FieldCount > widestSeen) widestSeen = reader.FieldCount;
+                        var width = Math.Min(reader.FieldCount, opts.MaxColumns + 1);
                         var cells = new List<string>(width);
                         for (var i = 0; i < width; i++)
                         {
@@ -74,7 +82,7 @@ internal static class ExcelReader
 
             if (raw.Count == 0) return Grid.Fatal("That spreadsheet has no rows.");
 
-            var grid = ToGrid(raw, opts);
+            var grid = ToGrid(raw, opts, widestSeen);
             if (grid.FatalMessage is null && raw.Count >= maxRows)
             {
                 grid = grid with
@@ -92,7 +100,7 @@ internal static class ExcelReader
     /// Turns raw sheet rows into a grid, skipping banner and merged title rows above the real header.
     /// A merged cell arrives as one filled cell followed by blanks, which is exactly what is skipped.
     /// </summary>
-    private static Grid ToGrid(List<List<string>> raw, ImportOptions opts)
+    private static Grid ToGrid(List<List<string>> raw, ImportOptions opts, int widestSeen)
     {
         var kept = new List<(int Line, List<string> Cells)>();
         for (var i = 0; i < raw.Count; i++)
@@ -133,6 +141,20 @@ internal static class ExcelReader
         // Drop trailing blank headers, which is what a stray far-right cell leaves behind.
         while (headers.Count > 0 && string.IsNullOrWhiteSpace(headers[^1])) headers.RemoveAt(headers.Count - 1);
         if (headers.Count == 0) return Grid.Fatal("That spreadsheet has no column headings.");
+
+        // Refused, not quietly cut. A CSV this wide is refused, and a spreadsheet silently losing its
+        // right-hand columns while a CSV is turned away is the kind of inconsistency that makes a leader
+        // think the file was fine (re-verification 6).
+        //
+        // The test is how many columns actually carry a HEADING, not what the used range claims. One stray
+        // cell makes a spreadsheet report thousands of columns, and that file has to be cut rather than
+        // turned away (M1); a sheet with more real headings than the cap is genuinely too wide.
+        var headed = headers.Count(h => !string.IsNullOrWhiteSpace(h));
+        if (headed > opts.MaxColumns)
+        {
+            return Grid.Fatal($"That spreadsheet has {Math.Max(widestSeen, headed)} columns, which is more than the "
+                              + $"{opts.MaxColumns} this can read. Please remove the extra columns and try again.");
+        }
 
         var rows = new List<IReadOnlyList<string>>();
         var lines = new List<int>();

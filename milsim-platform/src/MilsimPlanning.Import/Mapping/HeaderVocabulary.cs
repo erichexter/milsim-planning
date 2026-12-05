@@ -139,13 +139,24 @@ internal static class HeaderVocabulary
         "billing", "shipping",
         // shop noise
         "sku", "variant", "quantity", "qty", "shop", "fulfillment", "vendor",
-        // Someone else's details, which a roster must never carry. ADVERSARIAL-REVIEW-2 lists emergency
-        // contacts as "never sent", and an Eventbrite export has an "Emergency Contact Name" column that
-        // the fuzzy "name" rule happily joined onto the player's own name: "Maria Brennan Acme"
-        // (ADVERSARIAL REVIEW M7).
-        "emergency", "contact name", "contact email", "contact phone", "next of kin", "kin ",
+    ];
+
+    /// <summary>
+    /// Phrases that mean the column is about SOMEBODY ELSE, or is sensitive personal data a roster has no
+    /// business carrying. These are checked FIRST and are not subject to the e-mail carve-out below:
+    /// "Emergency Contact Email" is an email, and that is exactly why it was being imported as the
+    /// player's own address -- the emergency contact's address ended up on the player (re-verification 1).
+    ///
+    /// Matched by WHOLE WORD, never by substring. As substrings, "age" is inside "Ticket Package" and
+    /// "Team Manager", and "kin" is inside "Parking", so those columns were being locked
+    /// (re-verification 2).
+    /// </summary>
+    internal static readonly string[] SomebodyElseFragments =
+    [
+        "emergency", "contact name", "contact email", "contact phone", "next of kin", "kin",
         "company", "organisation", "organization", "employer", "job title", "dietary", "medical",
-        "allerg", "insurance", "date of birth", "birth", "age",
+        "allergy", "allergies", "insurance", "date of birth", "birth", "birthdate", "birthday", "dob", "age", "guardian",
+        "parent", "carer", "spouse", "partner name",
     ];
 
     /// <summary>
@@ -194,17 +205,62 @@ internal static class HeaderVocabulary
     /// <summary>True when this header must never reach the roster, whatever else it looks like.</summary>
     internal static bool IsNeverImport(string header)
     {
-        var h = " " + header.Trim().ToLowerInvariant() + " ";
+        var tokens = Tokenize(header);
+        if (tokens.Count == 0) return false;
 
-        // "Email Address" and "E-mail address" are contact fields, not postal ones. Without this, the
-        // "address" fragment below swallows the header Google Forms writes on every single export.
-        if ((h.Contains("email", StringComparison.Ordinal) || h.Contains("e-mail", StringComparison.Ordinal))
-            && !MoneyFragments.Any(f => h.Contains(f, StringComparison.Ordinal)))
+        // 1. Somebody else's details first, BEFORE the e-mail carve-out. An emergency contact's address is
+        //    an email address, and letting the carve-out see it first put that address on the player.
+        if (SomebodyElseFragments.Any(f => ContainsPhrase(tokens, f))) return true;
+
+        // 2. "Email Address" and "E-mail address" are contact fields, not postal ones. Without this, the
+        //    "address" fragment swallows the header Google Forms writes on every single export.
+        var mentionsEmail = ContainsPhrase(tokens, "email") || ContainsPhrase(tokens, "e-mail")
+                            || ContainsPhrase(tokens, "e mail");
+        if (mentionsEmail && !MoneyFragments.Any(f => ContainsPhrase(tokens, f))) return false;
+
+        // 3. Everything else: money, cards, postal addresses, shop noise.
+        return NeverImportFragments.Any(f => ContainsPhrase(tokens, f));
+    }
+
+    /// <summary>Splits a header into lower-case word tokens, dropping punctuation.</summary>
+    private static List<string> Tokenize(string header)
+    {
+        var tokens = new List<string>();
+        var current = new System.Text.StringBuilder();
+
+        foreach (var c in header.Trim().ToLowerInvariant())
         {
-            return false;
+            if (char.IsLetterOrDigit(c)) current.Append(c);
+            else
+            {
+                if (current.Length > 0) { tokens.Add(current.ToString()); current.Clear(); }
+            }
         }
 
-        return NeverImportFragments.Any(f => h.Contains(f, StringComparison.Ordinal));
+        if (current.Length > 0) tokens.Add(current.ToString());
+        return tokens;
+    }
+
+    /// <summary>
+    /// True when the header's tokens contain the phrase's tokens as a run. Whole words only, so "age"
+    /// matches "Age" and "Player Age" but never "Ticket Package".
+    /// </summary>
+    private static bool ContainsPhrase(List<string> tokens, string phrase)
+    {
+        var wanted = Tokenize(phrase);
+        if (wanted.Count == 0 || wanted.Count > tokens.Count) return false;
+
+        for (var i = 0; i + wanted.Count <= tokens.Count; i++)
+        {
+            var hit = true;
+            for (var j = 0; j < wanted.Count; j++)
+            {
+                if (!string.Equals(tokens[i + j], wanted[j], StringComparison.Ordinal)) { hit = false; break; }
+            }
+            if (hit) return true;
+        }
+
+        return false;
     }
 
     /// <summary>The fragments that mean money, which override even a contact-looking header.</summary>

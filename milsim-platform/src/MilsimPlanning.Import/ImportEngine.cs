@@ -208,6 +208,23 @@ public static class ImportEngine
         var sourceRowCount = rows.Count;
         var afterFilter = 0;
 
+        // Whether this file can be filtered by side at all, decided once rather than per row.
+        var hasSideColumn = columns.Any(c => c.Field == RosterField.Side);
+        var hasTeamColumn = columns.Any(c => c.Field == RosterField.Team);
+        var wantsFilter = !string.IsNullOrWhiteSpace(opts.SideFilter);
+        var canFilter = wantsFilter && (hasSideColumn || hasTeamColumn);
+
+        if (wantsFilter && !canFilter)
+        {
+            issues.Add(new RowIssue
+            {
+                Kind = RowIssueKind.FileWarning,
+                SourceRow = 0,
+                Message = $"This file has no side or team column, so the \"{opts.SideFilter!.Trim()}\" "
+                          + "filter was not applied and every row is listed. Check the list before you send it.",
+            });
+        }
+
         for (var r = 0; r < rows.Count; r++)
         {
             var row = rows[r];
@@ -217,16 +234,18 @@ public static class ImportEngine
             // none, the Team column stands in, which is what board C03 means by "Team = Side filter".
             var team = Value(row, columns, RosterField.Team);
             var sideColumn = Value(row, columns, RosterField.Side);
-            var hasSideColumn = columns.Any(c => c.Field == RosterField.Side);
             var side = hasSideColumn ? sideColumn : team;
 
-            if (!SideMatcher.Matches(side, opts.SideFilter, opts.SideSynonyms)) continue;
+            // With a side filter but nothing to filter ON, every row failed to match and the leader got an
+            // empty list with no explanation. Ignoring the filter and saying so is the only honest answer:
+            // the file simply does not record which side anybody is on (re-verification 5).
+            if (canFilter && !SideMatcher.Matches(side, opts.SideFilter, opts.SideSynonyms)) continue;
             afterFilter++;
 
             // With a real Side column present, Team is the club and keeps its own value. Without one, the
             // Team column was just used as the side, so it is NOT also recorded as a club: that is what
             // labelled every player "BLUFOR" in Tracking.
-            if (!hasSideColumn && !string.IsNullOrWhiteSpace(opts.SideFilter)) team = null;
+            if (!hasSideColumn && canFilter) team = null;
 
             var name = JoinNames(row, nameColumns);
             var ownEmail = EmailRules.Normalize(Value(row, columns, RosterField.Email));
@@ -423,6 +442,17 @@ public static class ImportEngine
                 // correcting a callsign they mistyped. Keeping the first row and discarding the rest threw
                 // away exactly the data the player resubmitted in order to fix (ADVERSARIAL REVIEW M10).
                 var changed = new List<string>();
+
+                // The email too. A name-plus-Discord merge used to drop it, so a player who left the field
+                // blank the first time and filled it in on the second submission ended up with no address
+                // at all -- a place to claim instead of an invitation (re-verification 4).
+                var emailBefore = existing.Email;
+                existing.Email = Later(existing.Email, c.Email, "email", changed);
+                if (existing.Email is not null && !string.Equals(existing.Email, emailBefore, StringComparison.Ordinal))
+                {
+                    byEmail[existing.Email] = existing;      // so a third row with that address merges too
+                }
+
                 existing.Name = Later(existing.Name, c.Name, "name", changed);
                 existing.Callsign = Later(existing.Callsign, c.Callsign, "callsign", changed);
                 existing.DiscordName = Later(existing.DiscordName, c.DiscordName, "Discord name", changed);

@@ -216,9 +216,15 @@ internal static class DelimitedReader
             switch (c)
             {
                 case '"':
-                    // Only a quote in the first position opens a section. Anywhere else it is part of a
-                    // name, as in Sam "Doc" Patel.
-                    if (atCellStart) inQuotes = true;
+                    // Only a quote at the start of a cell opens a section. Anywhere else it is part of a
+                    // name, as in Sam "Doc" Patel. Leading whitespace still counts as the start, because
+                    // exports write `, "Bravo, 6"` and the space must not stop the quote from protecting
+                    // the comma inside (re-verification 3).
+                    if (atCellStart)
+                    {
+                        inQuotes = true;
+                        cell.Clear();           // drop any spaces that preceded the quote
+                    }
                     else cell.Append('"');
                     break;
                 case '\r':
@@ -237,7 +243,9 @@ internal static class DelimitedReader
             }
 
             // The next character starts a new cell only just after a delimiter or a line break.
-            atCellStart = c == delimiter || c == '\n' || c == '\r';
+            // A new cell begins after a delimiter or a line break, and whitespace does not end it.
+            atCellStart = c == delimiter || c == '\n' || c == '\r'
+                          || (atCellStart && char.IsWhiteSpace(c));
         }
 
         if (cell.Length > 0 || row.Count > 0)
