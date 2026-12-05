@@ -1,0 +1,139 @@
+name: CI (Planning API + web)
+
+# Replaces deploy.yml (GitHub-hosted runners, deployed to Azure; retired by BUILD-PLAN 2.2). Runs on OUR
+# runner (standing rule: no paid GitHub-hosted minutes): wolf-prime-milsimplanning.
+#
+# The runner shares wolf-prime with live services, so every step here:
+#   - binds no fixed port (Testcontainers and `docker compose` pick free ports; never 5180/5186/5199/5200);
+#   - kills nothing by pattern (no pkill/killall) and calls no systemctl;
+#   - writes only inside the job workspace, and removes only the containers it started (by project name).
+# Nothing here deploys. Production releases go through deploy/wolf-prime/publish.sh with Hex's OK.
+
+on:
+  push:
+    branches: [master]
+    paths-ignore:
+      - 'design/**'
+      - '**/*.md'
+  pull_request:
+    paths-ignore:
+      - 'design/**'
+      - '**/*.md'
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_ROOT: /home/eric/.dotnet
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  NODE_VERSION: '22.14.0'
+  PNPM: 'npx -y pnpm@10.11.0'
+
+jobs:
+  api:
+    name: API tests (.NET, Testcontainers Postgres)
+    runs-on: [self-hosted, Linux, X64, wolf-prime]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        working-directory: milsim-platform/src
+        run: $DOTNET_ROOT/dotnet build MilsimPlanning.Api.Tests -c Release
+
+      - name: Test
+        working-directory: milsim-platform/src
+        run: $DOTNET_ROOT/dotnet test MilsimPlanning.Api.Tests -c Release --no-build --logger "trx;LogFileName=api.trx" --results-directory ../../test-results
+
+      # A suite that silently ran nothing passes for the wrong reason.
+      - name: The suite actually ran
+        run: |
+          set -euo pipefail
+          total=$(grep -o 'total="[0-9]*"' test-results/api.trx | head -1 | grep -o '[0-9]*')
+          echo "api tests: $total"
+          [ "$total" -ge 50 ]
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: api-test-results
+          path: test-results
+
+  web:
+    name: Web (lint, vitest, build, audit)
+    runs-on: [self-hosted, Linux, X64, wolf-prime]
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: $PNPM install --frozen-lockfile
+      - run: $PNPM lint
+      - run: $PNPM test
+      - run: $PNPM build
+      # BUILD-PLAN risk 3: one XSS exposes both products, so known-vulnerable runtime dependencies fail CI.
+      - name: Dependency audit (runtime dependencies)
+        run: $PNPM audit --prod --audit-level high
+
+  e2e:
+    name: Playwright smoke (compose stack, fake Tracking)
+    runs-on: [self-hosted, Linux, X64, wolf-prime]
+    needs: [api, web]
+    timeout-minutes: 25
+    env:
+      COMPOSE_PROJECT_NAME: planning-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      # Empty = Docker picks a free loopback port for each.
+      PLANNING_DEV_PORT: ''
+      PLANNING_DEV_PG_PORT: ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Start the stack
+        run: |
+          set -euo pipefail
+          docker compose up -d --build --wait --wait-timeout 180 planning-pg fake-tracking
+          docker compose up -d --build edge planning
+          port=$(docker compose port edge 80 | sed 's/.*://')
+          echo "PLANNING_URL=http://127.0.0.1:$port" >> "$GITHUB_ENV"
+          for i in $(seq 1 90); do
+            curl -fsS "http://127.0.0.1:$port/plan/api/health" >/dev/null 2>&1 && break
+            sleep 2
+          done
+          curl -fsS "http://127.0.0.1:$port/plan/api/health"
+
+      - name: Install Playwright's Chromium
+        working-directory: web
+        run: |
+          $PNPM install --frozen-lockfile
+          $PNPM exec playwright install chromium
+
+      - name: Smoke test
+        working-directory: web
+        run: $PNPM exec playwright test e2e/smoke.spec.ts
+
+      - name: Logs
+        if: failure()
+        run: docker compose logs --no-color --tail 200
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-results
+          path: web/test-results
+
+      - name: Stop the stack (only this run's containers)
+        if: always()
+        run: docker compose down -v --remove-orphans --rmi local

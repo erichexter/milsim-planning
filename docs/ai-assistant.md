@@ -1,0 +1,70 @@
+# Use BLUFOR Planning with an AI assistant
+
+BLUFOR Planning has an MCP server, so a faction leader can hand the setup of a side to an AI assistant:
+Claude, ChatGPT, or any other client that speaks the Model Context Protocol.
+
+- **Server URL:** `https://blufor.hexception.com/plan/mcp` (Streamable HTTP)
+- **Sign-in:** your BLUFOR account, the same one you use for Planning and Tracking.
+
+The assistant acts as you. It sees only the plans you can see and can do only what you can do in the
+browser: it goes through the same permission checks as the web app.
+
+## Connect
+
+### Claude (claude.ai, Claude Desktop)
+
+Settings › Connectors › Add custom connector. Name it "BLUFOR Planning" and paste the server URL. Claude
+opens the BLUFOR sign-in page; sign in and allow access. The connection then appears in your BLUFOR
+account's token list as a named token.
+
+### Claude Code
+
+```
+claude mcp add --transport http blufor-planning https://blufor.hexception.com/plan/mcp
+```
+
+Run `/mcp` in Claude Code to sign in.
+
+### ChatGPT
+
+Settings › Connectors › Create (needs a plan with custom connectors and developer mode). Use the server
+URL and sign in with your BLUFOR account when ChatGPT asks.
+
+### Other MCP clients, or a client without OAuth
+
+Make a personal API token in BLUFOR Tracking: Settings › API tokens › New token. Give it a name you will
+recognize (for example "Claude on my laptop") and choose **read** (look only) or **write**. Send it as
+`Authorization: Bearer bft_…`. The token is shown once; keep it like a password.
+
+## What it can do
+
+Today (M0): `whoami` (which account the assistant acts for) and `list_my_plans` (the sides you lead, help
+plan, or play in).
+
+Next (M1, the setup tools): create a faction plan, import your roster from a pasted sheet, CSV or a
+Discord list (a preview first), set units and move players, write briefing sections, set the map and check
+the map pack, set radio nets from the legal channel lists, draft an announcement, check send readiness, and
+send your side to Tracking.
+
+## Safety
+
+- **You confirm the big steps.** Anything that emails players, sends to Tracking, withdraws your side, or
+  changes who has access returns a preview and a confirm token first. Nothing happens until a second call
+  with that token. Read the preview before you tell the assistant to go ahead.
+- **Some things need you, in a browser.** An assistant cannot confirm an email address and cannot give
+  itself or anyone else co-leader rights.
+- **Everything is logged.** Each change appears in the plan's activity log as "via AI assistant
+  (token name)".
+- **Calls are rate limited** per account, so a looping assistant stops quickly.
+- **Revoke at any time.** Remove the token (or the connected app) in Settings and the assistant loses
+  access at once (within a minute in Planning).
+
+## Example prompt
+
+> Set up Raven for OP: KESTREL RIDGE. The event is Sat Dec 12 to Sun Dec 13, 2026 at Kestrel Ranch
+> (Central time). My side is Task Force Raven, BLUFOR, teal, cap 200; the other side is just OPFOR.
+> Here is my Discord list: [paste]. Import it as places to claim (names now, emails later), show me the
+> preview first, and do not email anyone.
+
+The assistant should answer with the preview (how many players, how many places to claim, callsigns that
+need a fix) and wait for your go-ahead.

@@ -59,6 +59,9 @@ public sealed record MyPlans(IReadOnlyList<PlanSummary> Lead, IReadOnlyList<Plan
 /// </summary>
 public sealed class FactionPlanService(AppDbContext db, ICurrentUser me, IPlanAccess access, IActivityLog activity, TimeProvider clock)
 {
+    /// <summary>Plans one account may own. Far above a real faction leader; stops a script (or a looping assistant).</summary>
+    public const int MaxOwnedPlans = 50;
+
     private static readonly Regex HexColor = new("^#[0-9A-Fa-f]{6}$", RegexOptions.Compiled);
 
     public async Task<PlanDto> CreateAsync(PlanFacts facts, CancellationToken ct = default)
@@ -141,6 +144,7 @@ public sealed class FactionPlanService(AppDbContext db, ICurrentUser me, IPlanAc
     public async Task<PlanDto> DuplicateAsync(Guid sourceId, DuplicatePlanRequest request, CancellationToken ct = default)
     {
         await access.RequireAsync(sourceId, PlanRole.CoLeader, ct);
+        await EnsureAccountAsync(ct);
         FactionPlan source = await db.FactionPlans
             .Include(p => p.Platoons).ThenInclude(pl => pl.Squads)
             .AsNoTracking()
@@ -219,6 +223,9 @@ public sealed class FactionPlanService(AppDbContext db, ICurrentUser me, IPlanAc
     {
         if (!await db.Accounts.AnyAsync(a => a.Id == me.AccountId, ct))
             throw new InvalidOperationException("The signed-in account has no Planning row.");
+        int owned = await db.FactionStaff.CountAsync(s => s.AccountId == me.AccountId && s.Role == StaffRole.Owner, ct);
+        if (owned >= MaxOwnedPlans)
+            throw new ApiProblemException(409, "tooManyPlans", $"An account can own at most {MaxOwnedPlans} plans. Delete old drafts first.");
     }
 
     private static void Apply(FactionPlan plan, PlanFacts f, bool creating)

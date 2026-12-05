@@ -9,6 +9,17 @@ import { useSession } from '@/hooks/useSession'
 import { enter } from '@/lib/tracking'
 import { safeNext } from '@/lib/utils'
 
+/** A notice left by the page that sent us here (sign-out), read once. */
+function takeStoredNotice(): string {
+  try {
+    const n = sessionStorage.getItem('blufor_notice') ?? ''
+    sessionStorage.removeItem('blufor_notice')
+    return n
+  } catch {
+    return ''
+  }
+}
+
 /** A01 (desktop) and A03 (phone): one form that signs in or creates the account (Tracking POST /auth/enter). */
 export function SignInPage() {
   const [params] = useSearchParams()
@@ -17,7 +28,7 @@ export function SignInPage() {
   const [email, setEmail] = useState(() => params.get('email') ?? lastEmail())
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState<Notice | null>(() => PAGE_NOTICES[params.get('notice') ?? ''] ?? null)
+  const [notice, setNotice] = useState<Notice | null>(() => PAGE_NOTICES[params.get('notice') ?? takeStoredNotice()] ?? null)
   const next = safeNext(params.get('next'))
   const session = useSession()
 

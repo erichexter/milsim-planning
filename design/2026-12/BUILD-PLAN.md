@@ -16,6 +16,7 @@ Paths: `PL/` = this repo's `milsim-platform/src/MilsimPlanning.Api/`, `web/` = t
 | Architecture | **Keep Planning's own ASP.NET API and its own database. BLUFOR Tracking is the identity provider.** | Planning releases never restart or migrate the live Tracking server, and the handoff uses only Tracking's public API, which the contract tests already guard. |
 | Hosting | **wolf-prime, behind the existing `blufor-prod` Cloudflare tunnel, at `blufor.hexception.com/plan`.** | Same origin is required for one session (Q1). Azure cannot serve a path on a host that the wolf-prime tunnel owns. |
 | Auth | **Tracking's bearer and refresh tokens, shared in same-origin `localStorage`. The Planning API checks each token against a new Tracking `GET /me` (cached 60 s).** | No second login, no cookie change in the live Tracking auth pipeline, and deleted accounts stop working in Planning too. |
+| AI assistants | **An MCP server at `blufor.hexception.com/plan/mcp`, on the same BLUFOR account auth, through the same services and per-plan checks as the web UI** (section 3.3). | Hex, 2026-12-05: "there should be an mcp server so a leader could use an ai agent to do the setup." |
 
 **Reworked 2026-12-05 for the faction leader** (README "Who plans"). Hex: "the plan my side is the primary use case.
 it's easier for a faction leader to pick a system then convert a whole event." The root of Planning is a **faction
@@ -203,6 +204,46 @@ Tracking ranks above Soldier can invite (`TR/MemberCapabilities.cs:39`). `CanAdm
 
 ---
 
+### 3.3 MCP server for AI assistants
+
+Hex, 2026-12-05: "there should be an mcp server so a leader could use an ai agent to do the setup." A faction
+leader connects Claude, ChatGPT or any MCP client and lets it do the setup of C01–C04, E04, H01, B01, MP2, CM2
+and G01 for them. User guide: [docs/ai-assistant.md](../../docs/ai-assistant.md).
+
+**Shape (follows Tracking's MCP server, `TR/McpTools.cs`, `TR/OAuthEndpoints.cs`, `TR/ApiTokens.cs`):**
+
+| | |
+|---|---|
+| Endpoint | `POST /plan/mcp`, Streamable HTTP, stateless (each call is its own HTTP request with its own user and DbContext; a restart or the tunnel cannot strand a session). |
+| Auth | The same BLUFOR account auth as the web API (section 3.1): the Planning API checks the bearer against Tracking `GET /me` (T0). An assistant uses a Tracking personal API token (`bft_…`, scope `read` or `write`) or Tracking's OAuth connector flow, which issues the same tokens. Planning publishes RFC 9728 metadata at `/plan/.well-known/oauth-protected-resource` naming Tracking (`/airsoft-api`) as the authorization server, and a 401 from `/plan/mcp` points there. T0's `/me` returns `via` and the token's id, name and scope, so Planning knows which token is acting. |
+| Same rules as the UI | Every tool calls the same service the REST controller calls, and every service asks the one per-plan policy (`IPlanAccess`, section 3.2). A tool never reads or writes a table directly. Tests prove a token with no staff rights on a plan cannot see it. |
+| Read vs write | A `read` token is refused on every write tool and on every non-GET REST call. |
+| Interactive only | Confirming an email (Q18), granting or removing staff (S03, takeover) and creating or revoking API tokens are never tools, and the REST routes refuse API tokens (`403 interactiveOnly`). So an assistant cannot approve its own email confirmation or give itself staff rights. |
+| Confirm step | Anything that emails players, sends to Tracking, withdraws, or changes who has access is two calls: the first returns a preview and a single-use **confirm token** (Data Protection–sealed: tool, plan, arguments hash, account, 10-minute expiry); the second call with that token does it. A changed argument, another account, or an expired or reused token is refused. |
+| Rate limit | 60 MCP calls a minute per account (`RateLimit:McpPerMinute`), on top of the global per-account limit. |
+| Audit | Every change lands in the plan's activity log (`PlanActivity.Via`) as "via AI assistant (token name)"; web changes say "web". |
+| Revoke | The token or connected app is revoked in Settings; Planning stops accepting it within the 60 s `/me` cache. **Needs a Settings board** (S05 "AI assistants and API tokens": list with name, scope, last used, revoke; how to connect Claude/ChatGPT). Until it exists, the list lives in Tracking web's Settings › API tokens. |
+
+**M0 (built):** the server, the auth, the rate limit, the activity-log channel, and two read-only tools:
+`whoami` and `list_my_plans`.
+
+**M1 tool set** (each a thin wrapper over the M1 service it names; † = confirm step):
+
+| Tool | Does | Service / boards |
+|---|---|---|
+| `create_faction_plan` | Event name, start and end dates, time zone, field, side name, short name, color, cap, OPFOR name | FactionPlanService (C01, C02) |
+| `import_roster` | Pasted text (tab-separated Sheets block, form export, Discord names-only list) or CSV, with C03's column matching and C03b's "names now, emails later" places to claim. **Dry run by default**: returns the R04-style preview (add N, update M, places to claim, callsigns marked). Applying needs `apply: true`; emailing the imported people is a separate †. | RosterService (C03, C03b, R03, R04) |
+| `set_units` / `move_player` | Platoons and squads; move one player | HierarchyService (H01, H02) |
+| `write_briefing_section` | Title, Markdown body, audience (side, leaders only), "In the Event briefing" toggle | ContentService (B01) |
+| `set_map` / `validate_map` | AO polygon, points and zones with audience (everyone, platoon, squad; "leaders" stays in Planning); validate runs the tile test and the pack size (MP2, G01 limits) | Map service (MP2) |
+| `set_radio_plan` | Nets from the legal channel lists only (US FRS/GMRS/MURS, EU PMR446, Q14), with the conflict check and the event's marshal net | Radio service (CM2) |
+| `draft_announcement` | Writes a draft only; sending it is † | Announcements (CM1) |
+| `get_send_readiness` | G01's checks: confirmed co-leader emails, callsign rule, Tracking limits, map tile test | Send service (G01) |
+| `send_to_tracking` † | Send now, or schedule; first call returns G01/G02's preview | Send service (G01, G02, G02b) |
+| `email_players` †, `withdraw` †, `add_co_leader` † (invite only; acceptance stays interactive) | | CM1, S04, S03/A05 |
+
+---
+
 ## 4. Tracking API additions
 
 All of them follow Tracking's approved rules in `airsoft-app/design/1.0.3/API-COMPAT-PLAN.md` (rules 1–7): additive
@@ -221,7 +262,7 @@ an end time, a Planning link, a renamed unit) and asserts that the old fields ar
 
 | # | Addition | Endpoint and entity shape | `/meta` feature | Migration | Contract tests to add | Client work |
 |---|---|---|---|---|---|---|
-| T0 | **Who am I** (review 2 M17) | `GET /me` → `{ userId, email }`, **outside `/auth`** (API tokens get 403 under `/auth`, `TR/ApiTokens.cs:186`). Bearer or API token. Loopback calls are exempt from the per-IP limiter; others get a per-user limit. No `displayName` (never set, `TR/Domain.cs:12`). | `me` | None | A test that an API token gets 200, a deleted account 401, and 100 loopback calls a minute are not limited. |
+| T0 | **Who am I** (review 2 M17) | `GET /me` → `{ userId, email, emailConfirmed, via, token }` (`token` = id, name, scope of a `bft_` token, for the MCP audit line), **outside `/auth`** (API tokens get 403 under `/auth`, `TR/ApiTokens.cs:186`). Bearer or API token. Loopback calls are exempt from the per-IP limiter; others get a per-user limit. No `displayName` (never set, `TR/Domain.cs:12`). | `me` | None | A test that an API token gets 200, a deleted account 401, and 100 loopback calls a minute are not limited. |
 | T1 | **Event briefing** (blocks the handoff) | Tables `EventBriefingVersion` (Id, EventId, Version, PublishedAt, PublishedByUserId), `EventBriefingSection` (VersionId, Order, Title ≤ 200, BodyMarkdown ≤ 50,000, Audience `all\|leaders`), `EventBriefingFile` (Id, VersionId, Name, ContentType, SizeBytes, Sha256, StoragePath). `POST /events/{id}/briefing/files` (multipart, 25 MB per file, 150 MB per version); `PUT /events/{id}/briefing` (sections + file ids; always makes a new immutable version); `GET /events/{id}/briefing` (members; `leaders` sections only for SquadLeader and above, filtered on the server); `GET /events/{id}/briefing/files/{fileId}` (members; `ETag` = Sha256); `GET /events/{id}/briefing/version` (cheap check). Writes are added to the `NeedsAdmin` list (`TR/EventAccess.cs:73-125`). No acknowledgement and no link to orders. **No new gateway wire message in v1**: apps check the version when the game opens and when the map pack downloads. | `events.briefing` | 3 new tables | Old `GET /events/{id}`, `/events/mine` and orders requests against a game with a briefing: unchanged fields, and **no new order appears** (the briefing must never show up as an order in old apps). Publishing a briefing sends no gateway push. | **iOS and Android 1.0.4:** "Event briefing" row on the game screen (G08), a read-only reader with Markdown and files (G11), cached to disk with the map pack and readable offline. **Web:** read-only Briefing tab in `TRW/pages/EventLayout.tsx`. **Planning:** sends the version and shows its number. |
 | T2 | **End time and time zone** (wanted; no longer blocking after the faction-led rework: without it the end time stays in Planning) | `Event.EndsAt` (DateTimeOffset?), `Event.TimeZone` (IANA id, ≤ 64, checked with `TimeZoneInfo.TryFindSystemTimeZoneById`). Optional on `POST /events` (record `CreateEvent`, `TR/Program.cs:997`) and on the edit (`EditEvent`, `TR/EventLifecycleEndpoints.cs:200`): **absent means unchanged** on edit. Returned by `Detail` (`TR/Program.cs:820`) and `/events/mine`. 400 + `reason` `endsBeforeStart` or `badTimeZone`. Invite-code expiry stays at start + 24 h (`TR/JoinCodes.cs:123-132`). | `events.endsAtTimeZone` | 2 nullable columns | Old iOS/Android `POST /events` and `PUT /events/{id}` without the fields: same status, and an existing `EndsAt` is not cleared. Old `Detail` decoding works when the fields are set. | iOS, Android, web: show start–end in the event's zone on the game card. Small. |
 | T3 | **Planning link** (wanted; no longer blocking) | `Event.PlanningEventId` (Guid?, the faction plan), `Event.PlanningUrl` (accepted only if it starts with `https://blufor.hexception.com/plan/`, so it cannot become a phishing link), `Event.PlanningSide` (≤ 64), `Event.PlanningEventName` (≤ 200). Optional on create and edit; returned by `Detail` and `/events/mine`. | `events.planningLink` | 4 nullable columns | Same as T2, for create, edit and `/events/mine` with a linked game. | Web: "Planned in BLUFOR Planning" banner and ownership card (G07). iOS and Android 1.0.4: the same on the game screen (G08). |
@@ -355,8 +396,8 @@ G07, G08, G10, G11 and K04 are built in airsoft-app. **Every M1 board links only
 
 | Milestone | Boards | Tracking work | Key acceptance tests | Effort |
 |---|---|---|---|---|
-| **M0** Foundations | DS1, DS2, A01, A02, A03, A04, X01, O04, O05, S01 (name and email) | T0 (fixed per review 2 M17); Tracking web keeps the refresh token; Tracking web CI | One session across `/airsoft` and `/plan`; refresh across tabs; 100 joins in 10 minutes cause no 429; `/plan` serves from wolf-prime with no change to any other path | **L**, 2–3 weeks |
-| **M1** Plan my side, complete and shippable | M01, M02, O01–O05, C01–C06, C03b, E01–E04, R01–R06, H01–H03, B01–B04, MP1–MP3, CM1, CM2, P01–P06, P02b, P08, A05, S01–S04, X01, X02, G01–G06, G09; Tracking boards G07, G08, G11 | T1 (server + 1.0.4 apps), T9, T5, T7, T3, T2, T8, T10; T11 optional | Section 6.4 | **XL**, 12–14 weeks (was 10–12; +2 for updates after the send, withdraw, radio nets, change requests, email confirmation) |
+| **M0** Foundations | DS1, DS2, A01, A02, A03, A04, X01, O04, O05, S01 (name and email); MCP skeleton (3.3) | T0 (fixed per review 2 M17); Tracking web keeps the refresh token; Tracking web CI | One session across `/airsoft` and `/plan`; refresh across tabs; 100 joins in 10 minutes cause no 429; `/plan` serves from wolf-prime with no change to any other path | **L**, 2–3 weeks |
+| **M1** Plan my side, complete and shippable | MCP setup tools (3.3) and the new AI-assistant tokens board (S05); M01, M02, O01–O05, C01–C06, C03b, E01–E04, R01–R06, H01–H03, B01–B04, MP1–MP3, CM1, CM2, P01–P06, P02b, P08, A05, S01–S04, X01, X02, G01–G06, G09; Tracking boards G07, G08, G11 | T1 (server + 1.0.4 apps), T9, T5, T7, T3, T2, T8, T10; T11 optional | Section 6.4 | **XL**, 12–14 weeks (was 10–12; +2 for updates after the send, withdraw, radio nets, change requests, email confirmation) |
 | **Beta** One real faction | M0–M1 in production | Watch `ClientTraffic` for old builds | One real faction leader plans and sends a side end to end; a dated issue log; go/no-go review | Calendar: the side's recruiting window (about 4–6 weeks) |
 | **M2** Hardening after the beta | Review 2 deferrals: 360-px variants (P02a, P05), H01 platoon picker, R01 sort, MP2 offline state, 24-px targets and the X01 scrim, M01 screenshots | T11 if not done | Issues from the beta log fixed first | **M**, 2 weeks |
 | **M3** Path B: small-field annual event | K00, K01, K02, K03, K04, G10 | T4 (gate and walk-up add, offline), T6 | Year two in minutes from K01; check-in and a walk-up add with the phone in airplane mode, synced later; a player with no app plays; no waiver acceptance is stored | **M**, 3 weeks, after the beta |
@@ -389,6 +430,8 @@ Scope:
   (A01–A04), offline banner and unsaved-change guard (X01), load and error states (O04, O05).
 - Hosting: `planning-pg`, `planning-api.service`, publish script, NAS backup, the `/plan` tunnel rule (section 2.1).
 - Real email through Resend (replace the stub at `PL/Services/EmailService.cs:11`).
+- MCP server skeleton at `/plan/mcp` (section 3.3): auth, rate limit, activity-log channel, `whoami` and
+  `list_my_plans`; a test that a token without staff rights on a plan cannot see it. User guide in `docs/`.
 - Tracking: T0, plus Tracking web keeping the refresh token, plus Tracking web CI.
 
 Acceptance tests:
@@ -414,6 +457,9 @@ One release at the end; four internal stages, each reviewed:
    and the iOS/Android 1.0.4 builds submitted at the start of this stage.
 3. **Send to Tracking for one side** (about 3 weeks): G01, G02, G02b, G03, G04 as a persisted job with the sender's
    API token; send into a new game or one the sender owns; Planning's own player email with per-player resend.
+Across all four stages: each stage adds its MCP tools from section 3.3 next to the service it wraps, with
+the confirm step and a test that the tool and the screen give the same answer for the same account.
+
 4. **After the send** (about 2 weeks): Send update (G06: moves, roles with the current unit kept, removals by revoke,
    start moved, briefing versions, AO and points, unit rename via T5), withdraw (S04), game day (G05).
 
@@ -433,6 +479,8 @@ Acceptance tests:
 - P02a works at 320 px wide.
 - A 1.0.2 and a 1.0.3 app join and play; a 1.0.4 app reads the Event briefing in airplane mode.
 - No path A screen mentions or requires a promoter or OPFOR, except C02's unticked "Invite the OPFOR leader".
+- An AI assistant with a `write` token sets up Raven from the example prompt in docs/ai-assistant.md; nothing is
+  emailed or sent until the confirm token is used; a `read` token and a stranger's token are refused.
 
 ### 6.5 Beta with one real faction
 
@@ -476,6 +524,7 @@ PR1 only, if a promoter asks for it. A leader can start a plan from a listing; p
 | 8 | **Partial sends.** Tracking unit creation is not idempotent. | Persisted send job with the Tracking id per step; roster import is already idempotent on (event, email) (`TR/Program.cs:419-561`). |
 | 9 | **Large sides.** Join codes cap at 300 uses (`TR/JoinCodes.cs:111-112`). | Per-platoon codes (README section 2); the cap raise stays optional. |
 | 10 | **Planning depends on Tracking being up** for sign-in. | They run on the same box anyway; the 60-second cache rides out a Tracking restart. |
+| 11 | **An AI assistant acts for a leader and gets it wrong**: emails 200 players, sends a half-built side, or is talked into it by text it read (prompt injection from a pasted sheet or a briefing). | The confirm step (3.3): every tool that emails players, sends to Tracking, withdraws or changes access returns a preview and a single-use confirm token bound to the tool, plan, arguments and account; import is a dry run by default; interactive-only actions are never tools; `read` tokens cannot write; per-account rate limit; every action in the activity log as "via AI assistant (token name)"; revoke in Settings. |
 
 ## 8. Questions only Hex can answer
 

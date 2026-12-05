@@ -107,12 +107,16 @@ public class AuthTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture>,
     }
 
     [Fact]
-    public async Task After_30_refused_tokens_from_one_address_Tracking_is_no_longer_asked()
+    public async Task After_60_refused_tokens_from_one_address_Tracking_is_no_longer_asked_and_the_answer_is_429()
     {
         await using var f = new PlanningApiFactory(pg.ConnectionString);
-        for (int i = 0; i < 30; i++) (await f.ClientWith($"junk-{i}").GetAsync("api/account")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        for (int i = 0; i < 60; i++) (await f.ClientWith($"junk-{i}").GetAsync("api/account")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         int calls = f.Tracking.Calls;
-        for (int i = 30; i < 40; i++) (await f.ClientWith($"junk-{i}").GetAsync("api/account")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        // 429 rather than 401, so browsers sharing the address keep their sessions instead of signing out.
+        string good = f.Tracking.Session(Guid.NewGuid(), "shared-wifi@example.com");
+        HttpResponseMessage res = await f.ClientWith(good).GetAsync("api/account");
+        res.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        (await f.ClientWith("junk-x").GetAsync("api/account")).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
         f.Tracking.Calls.Should().Be(calls);
     }
 

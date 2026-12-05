@@ -1,0 +1,53 @@
+# BLUFOR Planning in production on wolf-prime (BUILD-PLAN 2.1). NOT STARTED by M0: the first release
+# needs Hex's OK, the planning.env secrets, and the /plan tunnel rule (README.md here).
+#
+#   planning-pg   Postgres 17 for Planning only, 127.0.0.1:5436. Not inside fieldcoord-pg2, so Tracking's
+#                 backups, restores and migrations stay separate.
+#   planning-api  web + API in one process, 127.0.0.1:5186, host network so Tracking's /me is called on
+#                 loopback (127.0.0.1:5199), which T0 exempts from the per-IP limiter.
+#
+# Always run through publish.sh, which sets PLANNING_TAG and applies migrations after a pg_dump.
+
+name: blufor-planning
+
+services:
+  planning-pg:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    env_file: ${PLANNING_ENV_FILE:-/home/eric/deploy/planning/planning.env}
+    environment:
+      POSTGRES_DB: planning
+      POSTGRES_USER: planning
+    ports:
+      - "127.0.0.1:5436:5432"
+    volumes:
+      - planning-pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U planning -d planning"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 512m
+
+  planning-api:
+    image: blufor-planning:${PLANNING_TAG:?set by publish.sh}
+    restart: unless-stopped
+    network_mode: host
+    env_file: ${PLANNING_ENV_FILE:-/home/eric/deploy/planning/planning.env}
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://127.0.0.1:5186
+      Tracking__BaseUrl: http://127.0.0.1:5199
+      Tracking__PublicBaseUrl: https://blufor.hexception.com/airsoft-api
+      Planning__PublicBaseUrl: https://blufor.hexception.com/plan
+      Files__Root: /data/files
+      Database__MigrateOnStartup: "false"
+    volumes:
+      - /home/eric/deploy/planning/state/files:/data/files
+    depends_on:
+      planning-pg:
+        condition: service_healthy
+    mem_limit: 1g
+
+volumes:
+  planning-pg-data:

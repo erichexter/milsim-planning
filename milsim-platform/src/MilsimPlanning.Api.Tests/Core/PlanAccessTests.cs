@@ -198,6 +198,26 @@ public class PlanAccessTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
         log.Should().Contain(a => a.Action == "plan.updated" && a.Via == "AI assistant (Claude on BARON's laptop)");
     }
 
+    [Fact]
+    public async Task An_account_can_own_at_most_50_plans()
+    {
+        (Guid id, _, HttpClient c, _) = await _f.NewUserAsync();
+        await _f.DbAsync(async db =>
+        {
+            for (int i = 0; i < 50; i++)
+            {
+                var p = new FactionPlan { Id = Guid.NewGuid(), EventName = $"OP {i}", SideName = "Raven", CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow };
+                p.Staff.Add(new FactionStaff { AccountId = id, Role = StaffRole.Owner, AddedAt = DateTimeOffset.UtcNow });
+                db.FactionPlans.Add(p);
+            }
+            await db.SaveChangesAsync();
+            return 0;
+        });
+        HttpResponseMessage res = await c.PostAsJsonAsync("api/plans", Raven);
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reason").GetString().Should().Be("tooManyPlans");
+    }
+
     [Theory]
     [InlineData("{\"eventName\":\"\",\"sideName\":\"Raven\"}", "eventNameBlank")]
     [InlineData("{\"eventName\":\"OP\",\"sideName\":\" \"}", "sideNameBlank")]

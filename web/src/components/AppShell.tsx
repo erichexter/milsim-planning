@@ -92,9 +92,16 @@ function UserMenu() {
   const label = a ? (a.displayName?.trim().split(/\s+/)[0] ?? a.email.split('@')[0]) : '…'
 
   const signOut = () => {
+    // The shell sends a signed-out visitor to the sign-in page by itself; the notice rides in
+    // sessionStorage so that redirect and this one cannot race.
+    try {
+      sessionStorage.setItem('blufor_notice', 'signedOut')
+    } catch {
+      /* storage blocked: no notice */
+    }
     clearSession()
     queryClient.clear()
-    navigate('/sign-in?notice=signedOut', { replace: true })
+    navigate('/sign-in', { replace: true })
   }
 
   return (

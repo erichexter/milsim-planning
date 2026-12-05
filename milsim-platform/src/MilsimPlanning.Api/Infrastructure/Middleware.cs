@@ -61,8 +61,10 @@ public static class Middleware
                 {
                     errorId = Convert.ToHexString(RandomNumberGenerator.GetBytes(4)).ToLowerInvariant();
                     errorId = $"{errorId[..4]}-{errorId[4..]}";
-                    ctx.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Planning.Errors")
-                        .LogError(ex, "Request failed ({ErrorId}) {Method} {Path}", errorId, ctx.Request.Method, ctx.Request.Path);
+                    ILogger log = ctx.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Planning.Errors");
+                    // A bug gets its stack; an outside system being down (Tracking 503, email 502) gets one line.
+                    if (status == 500) log.LogError(ex, "Request failed ({ErrorId}) {Method} {Path}", errorId, ctx.Request.Method, ctx.Request.Path);
+                    else log.LogWarning("Request failed ({ErrorId}) {Method} {Path}: {Reason}", errorId, ctx.Request.Method, ctx.Request.Path, reason);
                 }
 
                 ctx.Response.Clear();

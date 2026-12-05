@@ -13,7 +13,7 @@ import { LoadError } from './MyPlansPage'
 
 function SettingsNav() {
   return (
-    <aside className="border-line md:min-h-[calc(100vh-56px)] md:w-[260px] md:shrink-0 md:border-r md:px-3 md:py-8">
+    <aside className="border-line px-4 pt-4 md:min-h-[calc(100vh-56px)] md:w-[260px] md:shrink-0 md:border-r md:px-3 md:py-8">
       <h2 className="mx-3 mb-4 mt-0 hidden text-[22px] font-bold md:block">Settings</h2>
       <nav aria-label="Settings" className="flex gap-2 md:flex-col">
         <NavLink

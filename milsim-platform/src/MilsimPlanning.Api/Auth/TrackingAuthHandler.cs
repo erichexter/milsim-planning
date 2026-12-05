@@ -43,7 +43,7 @@ public sealed class TrackingAuthHandler(
 
     private const int MaxTokenLength = 4096;
     /// <summary>Refused tokens one client IP may present per minute before Planning stops asking Tracking.</summary>
-    public const int MaxRefusalsPerMinute = 30;
+    public const int MaxRefusalsPerMinute = 60;
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
@@ -61,8 +61,10 @@ public sealed class TrackingAuthHandler(
             // A client spraying made-up tokens would make every one a call to Tracking. After
             // MaxRefusalsPerMinute refused tokens from one IP, stop asking Tracking for a minute.
             string refusedKey = "refused:" + (Context.Connection.RemoteIpAddress?.ToString() ?? "unknown");
+            // 429, not 401: a 401 would make every browser behind that address (a field's one Wi-Fi) drop
+            // its session, which would turn this limit into a way to sign other people out.
             if (cache.TryGetValue(refusedKey, out int refused) && refused >= MaxRefusalsPerMinute)
-                return AuthenticateResult.Fail("Too many refused tokens from this address.");
+                throw new ApiProblemException(429, "rateLimited", "Too many refused sign-ins from this network. Wait a minute.", TimeSpan.FromMinutes(1));
 
             me = await tracking.GetMeAsync(token, Context.RequestAborted);   // throws → 503 upstream
             TimeSpan lifetime = TimeSpan.FromSeconds(config.GetValue("Auth:MeCacheSeconds", CacheLifetime.TotalSeconds));
