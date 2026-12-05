@@ -1,0 +1,165 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using MilsimPlanning.Api.Infrastructure;
+using MilsimPlanning.Api.Tests.Fixtures;
+
+namespace MilsimPlanning.Api.Tests.Core;
+
+/// <summary>The shared sign-in: Planning accepts only what BLUFOR Tracking's GET /me vouches for (BUILD-PLAN 3.1).</summary>
+public class AuthTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture>, IAsyncLifetime
+{
+    private PlanningApiFactory _f = null!;
+
+    public Task InitializeAsync()
+    {
+        _f = new PlanningApiFactory(pg.ConnectionString);
+        return Task.CompletedTask;
+    }
+
+    public async Task DisposeAsync() => await _f.DisposeAsync();
+
+    [Fact]
+    public async Task No_token_is_401_with_the_MCP_resource_metadata_challenge()
+    {
+        HttpResponseMessage res = await _f.ClientWith(null).GetAsync("api/account");
+        res.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        res.Headers.WwwAuthenticate.ToString().Should().Contain("resource_metadata=").And.Contain("/plan/.well-known/oauth-protected-resource");
+    }
+
+    [Fact]
+    public async Task A_token_Tracking_refuses_is_401()
+    {
+        HttpResponseMessage res = await _f.ClientWith("not-a-real-token").GetAsync("api/account");
+        res.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task A_Tracking_session_token_signs_in_and_creates_the_Planning_account()
+    {
+        Guid id = Guid.NewGuid();
+        string token = _f.Tracking.Session(id, "Dana.Ruiz@Example.com");
+        HttpResponseMessage res = await _f.ClientWith(token).GetAsync("api/account");
+        res.StatusCode.Should().Be(HttpStatusCode.OK);
+        JsonElement body = await res.Content.ReadFromJsonAsync<JsonElement>();
+        body.GetProperty("id").GetGuid().Should().Be(id);
+        body.GetProperty("email").GetString().Should().Be("dana.ruiz@example.com");
+        body.GetProperty("emailConfirmed").GetBoolean().Should().BeFalse();
+        body.GetProperty("via").GetString().Should().Be("web");
+
+        (await _f.DbAsync(db => db.Accounts.AnyAsync(a => a.Id == id))).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Tracking_down_is_503_not_401_so_nobody_is_signed_out()
+    {
+        string token = _f.Tracking.Session(Guid.NewGuid(), "down@example.com");
+        _f.Tracking.Down = true;
+        try
+        {
+            HttpResponseMessage res = await _f.ClientWith(token).GetAsync("api/account");
+            res.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+            (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reason").GetString().Should().Be("trackingUnavailable");
+        }
+        finally { _f.Tracking.Down = false; }
+    }
+
+    [Fact]
+    public async Task Answers_are_cached_so_Tracking_is_asked_once_per_token()
+    {
+        string token = _f.Tracking.Session(Guid.NewGuid(), "cache@example.com");
+        HttpClient c = _f.ClientWith(token);
+        int before = _f.Tracking.Calls;
+        for (int i = 0; i < 5; i++) (await c.GetAsync("api/account")).EnsureSuccessStatusCode();
+        (_f.Tracking.Calls - before).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_deleted_Tracking_account_gets_401_once_the_cache_expires()
+    {
+        await using var f = new PlanningApiFactory(pg.ConnectionString, new Dictionary<string, string?> { ["Auth:MeCacheSeconds"] = "1" });
+        Guid id = Guid.NewGuid();
+        string token = f.Tracking.Session(id, "gone@example.com");
+        HttpClient c = f.ClientWith(token);
+        (await c.GetAsync("api/account")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        f.Tracking.DeleteUser(id);
+        await Task.Delay(TimeSpan.FromSeconds(1.5));
+        (await c.GetAsync("api/account")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task A_new_email_in_Tracking_unconfirms_the_account()
+    {
+        await using var f = new PlanningApiFactory(pg.ConnectionString, new Dictionary<string, string?> { ["Auth:MeCacheSeconds"] = "1" });
+        (Guid id, string email, HttpClient c, _) = await f.NewUserAsync("first@example.com");
+        await f.ConfirmEmailAsync(c, email);
+        (await c.GetFromJsonAsync<JsonElement>("api/account")).GetProperty("emailConfirmed").GetBoolean().Should().BeTrue();
+
+        f.Tracking.ChangeEmail(id, "second@example.com");
+        await Task.Delay(TimeSpan.FromSeconds(1.5));
+        await Task.Delay(TimeSpan.FromSeconds(0.1));
+        JsonElement after = await c.GetFromJsonAsync<JsonElement>("api/account");
+        after.GetProperty("email").GetString().Should().Be("second@example.com");
+        after.GetProperty("emailConfirmed").GetBoolean().Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task After_30_refused_tokens_from_one_address_Tracking_is_no_longer_asked()
+    {
+        await using var f = new PlanningApiFactory(pg.ConnectionString);
+        for (int i = 0; i < 30; i++) (await f.ClientWith($"junk-{i}").GetAsync("api/account")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        int calls = f.Tracking.Calls;
+        for (int i = 30; i < 40; i++) (await f.ClientWith($"junk-{i}").GetAsync("api/account")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        f.Tracking.Calls.Should().Be(calls);
+    }
+
+    [Fact]
+    public async Task A_read_only_API_token_cannot_write()
+    {
+        Guid id = Guid.NewGuid();
+        string read = _f.Tracking.ApiToken(id, "reader@example.com", scope: "read");
+        HttpResponseMessage res = await _f.ClientWith(read).PostAsJsonAsync("api/plans", new { eventName = "OP: TEST", sideName = "Raven" });
+        res.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reason").GetString().Should().Be("readOnlyToken");
+
+        string write = _f.Tracking.ApiToken(id, "reader@example.com", scope: "write");
+        (await _f.ClientWith(write).PostAsJsonAsync("api/plans", new { eventName = "OP: TEST", sideName = "Raven" }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
+    [Fact]
+    public async Task Every_answer_carries_the_strict_CSP_and_no_cookies()
+    {
+        string token = _f.Tracking.Session(Guid.NewGuid(), "csp@example.com");
+        HttpResponseMessage api = await _f.ClientWith(token).GetAsync("api/account");
+        HttpResponseMessage page = await _f.ClientWith(null).GetAsync("some/page");
+        foreach (HttpResponseMessage res in new[] { api, page })
+        {
+            res.Headers.GetValues("Content-Security-Policy").Single().Should().Be(Middleware.ContentSecurityPolicy);
+            res.Headers.Contains("Set-Cookie").Should().BeFalse();
+            res.Headers.GetValues("X-Frame-Options").Single().Should().Be("DENY");
+        }
+        Middleware.ContentSecurityPolicy.Should().Contain("script-src 'self';").And.NotContain("unsafe-inline").And.NotContain("unsafe-eval");
+    }
+
+    [Fact]
+    public async Task Health_is_anonymous_and_reports_the_database()
+    {
+        HttpResponseMessage res = await _f.ClientWith(null).GetAsync("api/health");
+        res.StatusCode.Should().Be(HttpStatusCode.OK);
+        JsonElement body = await res.Content.ReadFromJsonAsync<JsonElement>();
+        body.GetProperty("database").GetString().Should().Be("ok");
+        body.GetProperty("tracking").GetString().Should().Be("unreachable");   // Tracking:BaseUrl points nowhere in tests
+    }
+
+    [Fact]
+    public async Task Unknown_api_paths_are_JSON_404_not_the_web_app()
+    {
+        HttpResponseMessage res = await _f.ClientWith(null).GetAsync("api/nope");
+        res.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reason").GetString().Should().Be("notFound");
+    }
+}

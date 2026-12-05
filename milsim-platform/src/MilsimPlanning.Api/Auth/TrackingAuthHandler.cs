@@ -1,0 +1,139 @@
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Encodings.Web;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Options;
+using MilsimPlanning.Api.Data;
+
+namespace MilsimPlanning.Api.Auth;
+
+/// <summary>
+/// The only way into the Planning API: a BLUFOR Tracking token (BUILD-PLAN 3.1).
+///
+/// The browser sends <c>Authorization: Bearer &lt;fc_token&gt;</c>, the same token Tracking web keeps in
+/// same-origin localStorage. An AI assistant sends a Tracking personal API token (<c>bft_…</c>). Either
+/// way Planning asks Tracking <c>GET /me</c> and caches the answer for 60 seconds, keyed by a SHA-256 of
+/// the token (never the token itself). A token Tracking refuses is a 401 here too, so a deleted Tracking
+/// account stops working in Planning within the cache lifetime. If Tracking cannot answer, the request
+/// fails with 503 (see <see cref="TrackingUnavailableException"/>), not 401, so a Tracking restart does
+/// not sign anyone out.
+///
+/// No cookies are read or written anywhere, so there is no ambient credential for CSRF to ride on.
+/// </summary>
+public sealed class TrackingAuthHandler(
+    IOptionsMonitor<AuthenticationSchemeOptions> options,
+    ILoggerFactory logger,
+    UrlEncoder encoder,
+    ITrackingClient tracking,
+    IMemoryCache cache,
+    IServiceScopeFactory scopes,
+    TimeProvider clock,
+    IConfiguration config)
+    : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+{
+    public const string SchemeName = "BluforTracking";
+    public static readonly TimeSpan CacheLifetime = TimeSpan.FromSeconds(60);
+    /// <summary>Refusals are cached briefly so a client retrying a dead token does not hammer Tracking.</summary>
+    public static readonly TimeSpan RefusalCacheLifetime = TimeSpan.FromSeconds(5);
+    /// <summary>The Account row's LastSeenAt is written at most this often per account.</summary>
+    public static readonly TimeSpan SeenResolution = TimeSpan.FromMinutes(5);
+
+    private const int MaxTokenLength = 4096;
+    /// <summary>Refused tokens one client IP may present per minute before Planning stops asking Tracking.</summary>
+    public const int MaxRefusalsPerMinute = 30;
+
+    protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
+    {
+        string? header = Request.Headers.Authorization.FirstOrDefault();
+        if (string.IsNullOrEmpty(header) || !header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            return AuthenticateResult.NoResult();
+
+        string token = header["Bearer ".Length..].Trim();
+        if (token.Length == 0 || token.Length > MaxTokenLength)
+            return AuthenticateResult.Fail("Malformed bearer token.");
+
+        string key = "me:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+        if (!cache.TryGetValue(key, out TrackingMe? me))
+        {
+            // A client spraying made-up tokens would make every one a call to Tracking. After
+            // MaxRefusalsPerMinute refused tokens from one IP, stop asking Tracking for a minute.
+            string refusedKey = "refused:" + (Context.Connection.RemoteIpAddress?.ToString() ?? "unknown");
+            if (cache.TryGetValue(refusedKey, out int refused) && refused >= MaxRefusalsPerMinute)
+                return AuthenticateResult.Fail("Too many refused tokens from this address.");
+
+            me = await tracking.GetMeAsync(token, Context.RequestAborted);   // throws → 503 upstream
+            TimeSpan lifetime = TimeSpan.FromSeconds(config.GetValue("Auth:MeCacheSeconds", CacheLifetime.TotalSeconds));
+            cache.Set(key, me, me is null ? RefusalCacheLifetime : lifetime);
+            if (me is null) cache.Set(refusedKey, refused + 1, TimeSpan.FromMinutes(1));
+        }
+        if (me is null) return AuthenticateResult.Fail("BLUFOR Tracking refused the token.");
+
+        await SyncAccountAsync(me);
+
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.NameIdentifier, me.UserId.ToString()),
+            new(PlanningClaims.Email, me.Email),
+            new(PlanningClaims.Via, me.Token is null ? PlanningClaims.ViaSession : PlanningClaims.ViaApiToken),
+        };
+        if (me.Token is not null)
+        {
+            claims.Add(new Claim(PlanningClaims.TokenId, me.Token.Id.ToString()));
+            claims.Add(new Claim(PlanningClaims.TokenName, me.Token.Name));
+            claims.Add(new Claim(PlanningClaims.TokenScope, me.Token.Scope));
+        }
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, SchemeName));
+        return AuthenticateResult.Success(new AuthenticationTicket(principal, SchemeName));
+    }
+
+    /// <summary>
+    /// Upserts the Planning account for this Tracking user. When Tracking reports a new email, the
+    /// account's Planning confirmation no longer applies (it proved the old address).
+    /// </summary>
+    private async Task SyncAccountAsync(TrackingMe me)
+    {
+        string seenKey = $"seen:{me.UserId}:{me.Email.ToLowerInvariant()}";
+        if (cache.TryGetValue(seenKey, out _)) return;
+
+        await using AsyncServiceScope scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        DateTimeOffset now = clock.GetUtcNow();
+        string email = me.Email.Trim().ToLowerInvariant();
+
+        // Insert-or-ignore first so two parallel first requests cannot both insert.
+        await db.Database.ExecuteSqlInterpolatedAsync($@"
+            INSERT INTO ""Accounts"" (""Id"", ""Email"", ""CreatedAt"", ""LastSeenAt"")
+            VALUES ({me.UserId}, {email}, {now}, {now})
+            ON CONFLICT (""Id"") DO NOTHING", Context.RequestAborted);
+
+        await db.Accounts.Where(a => a.Id == me.UserId)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(a => a.Email, email)
+                .SetProperty(a => a.LastSeenAt, now), Context.RequestAborted);
+
+        cache.Set(seenKey, true, SeenResolution);
+    }
+
+    protected override Task HandleChallengeAsync(AuthenticationProperties properties)
+    {
+        Response.StatusCode = StatusCodes.Status401Unauthorized;
+        // RFC 9728: an MCP client follows resource_metadata to find where to sign the user in.
+        string metadata = $"{Request.Scheme}://{Request.Host}{Request.PathBase}/.well-known/oauth-protected-resource";
+        Response.Headers.WWWAuthenticate = $"Bearer resource_metadata=\"{metadata}\"";
+        return Task.CompletedTask;
+    }
+}
+
+public static class PlanningClaims
+{
+    public const string Email = "blufor_email";
+    public const string Via = "blufor_via";
+    public const string ViaSession = "session";
+    public const string ViaApiToken = "apiToken";
+    public const string TokenId = "blufor_token_id";
+    public const string TokenName = "blufor_token_name";
+    public const string TokenScope = "blufor_token_scope";
+}

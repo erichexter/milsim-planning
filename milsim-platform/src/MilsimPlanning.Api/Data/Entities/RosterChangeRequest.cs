@@ -10,7 +10,7 @@ public enum RosterChangeStatus
 public class RosterChangeRequest
 {
     public Guid Id { get; set; }
-    public Guid EventId { get; set; }
+    public Guid FactionPlanId { get; set; }
     public Guid EventPlayerId { get; set; }
     public string Note { get; set; } = null!;
     public RosterChangeStatus Status { get; set; } = RosterChangeStatus.Pending;
@@ -19,6 +19,6 @@ public class RosterChangeRequest
     public DateTime? ResolvedAt { get; set; }
 
     // Navigation properties
-    public Event Event { get; set; } = null!;
+    public FactionPlan FactionPlan { get; set; } = null!;
     public EventPlayer EventPlayer { get; set; } = null!;
 }
