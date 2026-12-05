@@ -4,23 +4,32 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
 
+// Planning lives at blufor.hexception.com/plan (Q1): same origin as Tracking web, one session.
+// In dev, `vite` proxies /plan/api to the Planning API and /airsoft-api to Tracking (or the fake).
 export default defineConfig({
+  base: '/plan/',
   plugins: [react(), tailwindcss()],
   resolve: {
-    alias: {
-      '@': path.resolve(__dirname, './src'),
-    },
+    alias: { '@': path.resolve(__dirname, './src') },
+  },
+  build: {
+    // Inline nothing: every asset is a file, so the CSP needs no 'unsafe-inline' or data: scripts.
+    assetsInlineLimit: 0,
   },
   server: {
     port: 5173,
-    host: '0.0.0.0',
     proxy: {
-      '/api': process.env.VITE_API_URL ?? 'http://localhost:5000'
-    }
+      '/plan/api': process.env.PLANNING_API_URL ?? 'http://localhost:5166',
+      '/airsoft-api': {
+        target: process.env.TRACKING_URL ?? 'http://localhost:7199',
+        rewrite: (p) => p.replace(/^\/airsoft-api/, ''),
+      },
+    },
   },
   test: {
     environment: 'happy-dom',
     globals: true,
-    setupFiles: ['./src/test-setup.ts'],
-  }
+    setupFiles: ['./src/test/setup.ts'],
+    include: ['src/**/*.test.{ts,tsx}'],
+  },
 })

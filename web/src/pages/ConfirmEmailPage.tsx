@@ -1,0 +1,127 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router'
+import { useQueryClient } from '@tanstack/react-query'
+import { Check, Mail } from 'lucide-react'
+import { CodeInput } from '@/components/CodeInput'
+import { Button, Card, Note } from '@/components/ui'
+import { useOnline } from '@/hooks/useOnline'
+import { ApiError, NetworkError, get, post, type ConfirmationState } from '@/lib/api'
+import { safeNext } from '@/lib/utils'
+
+function message(err: unknown): string {
+  if (err instanceof ApiError || err instanceof NetworkError) return err.message
+  return 'Something went wrong. Try again.'
+}
+
+/**
+ * Planning's own email confirmation (Q18, P02b, A05 step 1). The code goes to the email on the BLUFOR
+ * account; until it is confirmed the account cannot claim a place on a side or take a role.
+ * A code is sent when the page opens, unless one is still live.
+ */
+export function ConfirmEmailPage() {
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const online = useOnline()
+  const [params] = useSearchParams()
+  const next = safeNext(params.get('next'))
+  const [state, setState] = useState<ConfirmationState | null>(null)
+  const [code, setCode] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [info, setInfo] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const started = useRef(false)
+
+  useEffect(() => {
+    if (started.current) return
+    started.current = true
+    ;(async () => {
+      try {
+        const s = await get<ConfirmationState>('account/email-confirmation')
+        if (!s.confirmed && !s.codeExpiresAt) setState(await post<ConfirmationState>('account/email-confirmation'))
+        else setState(s)
+      } catch (err) {
+        setError(message(err))
+      }
+    })()
+  }, [])
+
+  async function resend() {
+    setError(null)
+    setInfo(null)
+    try {
+      setState(await post<ConfirmationState>('account/email-confirmation'))
+      setCode('')
+      setInfo('A new code is on its way. The old one no longer works.')
+    } catch (err) {
+      setError(message(err))
+    }
+  }
+
+  async function confirm(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setError(null)
+    setInfo(null)
+    try {
+      const s = await post<ConfirmationState>('account/email-confirmation/verify', { code })
+      setState(s)
+      await queryClient.invalidateQueries({ queryKey: ['account'] })
+      await queryClient.invalidateQueries({ queryKey: ['plans'] })
+    } catch (err) {
+      setError(message(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (state?.confirmed) {
+    return (
+      <main className="flex justify-center px-4 pb-16 pt-8 md:pt-16">
+        <Card className="w-full max-w-[460px] p-6 md:p-8">
+          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#13291F] text-ok" aria-hidden>
+            <Check size={22} strokeWidth={3} />
+          </span>
+          <h1 className="mb-2 mt-5 text-[26px] font-bold">Email confirmed</h1>
+          <p className="m-0 text-[15px] leading-relaxed text-muted">
+            {state.email} is yours. You can now take your place on a side, or a role a faction leader gives you.
+          </p>
+          <Button className="mt-6 h-12" block onClick={() => navigate(next, { replace: true })}>
+            Continue
+          </Button>
+        </Card>
+      </main>
+    )
+  }
+
+  return (
+    <main className="flex justify-center px-4 pb-16 pt-8 md:pt-16">
+      <Card className="w-full max-w-[460px] p-6 md:p-8">
+        <span className="flex h-12 w-12 items-center justify-center rounded-[12px] bg-info-bg text-link" aria-hidden>
+          <Mail size={22} />
+        </span>
+        <h1 className="mb-2 mt-5 text-[26px] font-bold">Check your email</h1>
+        <p className="m-0 text-[15px] leading-relaxed text-muted">
+          We sent a 6-digit code to <span className="text-fg">{state?.email ?? 'your email'}</span>. It proves the address is yours, so nobody else can take your place on a side.
+        </p>
+
+        <form onSubmit={confirm} className="mt-6 flex flex-col gap-3">
+          {error && <Note tone="error">{error}</Note>}
+          {info && <Note tone="info">{info}</Note>}
+          <CodeInput value={code} onChange={setCode} invalid={!!error} disabled={busy} />
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13.5px]">
+            <span className="text-muted">Code works for 15 minutes.</span>
+            <button type="button" onClick={resend} disabled={!online} className="p-0 font-semibold text-link disabled:text-muted">
+              Send a new code
+            </button>
+          </div>
+          <Button type="submit" block className="mt-2 h-12" disabled={busy || !online || code.length !== 6}>
+            {busy ? 'Checking…' : 'Confirm'}
+          </Button>
+        </form>
+        <p className="mb-0 mt-5 text-[13px] text-muted">
+          Wrong address? It belongs to your BLUFOR account. <Link to="/settings/account">See your account</Link>.
+        </p>
+      </Card>
+    </main>
+  )
+}

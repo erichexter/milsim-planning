@@ -1,0 +1,69 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { ACCOUNT, json, renderAt, routeFetch } from '@/test/render'
+import { saveTokens } from '@/lib/session'
+
+const RAVEN = {
+  id: 'p1', eventName: 'OP: KESTREL RIDGE', sideName: 'Task Force Raven', sideColor: '#2EC4B6',
+  startsOn: '2099-12-12', endsOn: '2099-12-13', fieldName: 'Kestrel Ranch', status: 'Recruiting', myRole: 'owner',
+}
+
+beforeEach(() => {
+  vi.restoreAllMocks()
+  saveTokens({ accessToken: 'tok', refreshToken: 'r', expiresIn: 3600 })
+})
+
+describe('My plans: O04 loading, O05 error, the list', () => {
+  it('O04: shows skeletons while loading', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({ 'GET /plan/api/account': () => json(ACCOUNT), 'GET /plan/api/plans': () => new Promise(() => {}) }),
+    )
+    renderAt('/plans')
+    expect(await screen.findByLabelText('Loading your plans')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'My plans' })).toBeInTheDocument()
+  })
+
+  it('O05: says nothing changed, shows the error id, and Try again reloads', async () => {
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({
+        'GET /plan/api/account': () => json(ACCOUNT),
+        'GET /plan/api/plans': () => {
+          calls++
+          return calls <= 2
+            ? json({ error: 'x', reason: 'serverError', errorId: '7f3a-91c2' }, 500)
+            : json({ lead: [RAVEN], helpPlan: [], playIn: [] })
+        },
+      }),
+    )
+    renderAt('/plans')
+    expect(await screen.findByRole('heading', { name: 'Your plans did not load' }, { timeout: 5000 })).toBeInTheDocument()
+    expect(screen.getByText(/nothing was changed/)).toBeInTheDocument()
+    expect(screen.getByText('Error id 7f3a-91c2 · tell support this id if it keeps happening.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('Task Force Raven')).toBeInTheDocument()
+  })
+
+  it('groups sides I lead, help plan and play in', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({
+        'GET /plan/api/account': () => json(ACCOUNT),
+        'GET /plan/api/plans': () =>
+          json({ lead: [RAVEN], helpPlan: [{ ...RAVEN, id: 'p2', sideName: 'Viper Company', myRole: 'coLeader' }], playIn: [] }),
+      }),
+    )
+    renderAt('/plans')
+    expect(await screen.findByText('Sides I lead')).toBeInTheDocument()
+    expect(screen.getByText('Sides I help plan')).toBeInTheDocument()
+    expect(screen.queryByText('I play in')).not.toBeInTheDocument()
+    expect(screen.getAllByText(/OP: KESTREL RIDGE · Dec 12–13, 2099 · Kestrel Ranch/)).toHaveLength(2)
+  })
+
+  it('a signed-out visitor is sent to sign in', async () => {
+    localStorage.clear()
+    const { router } = renderAt('/plans')
+    expect(await screen.findByRole('heading', { name: 'Sign in to BLUFOR' })).toBeInTheDocument()
+    expect(router.state.location.search).toContain('next=%2Fplans')
+  })
+})

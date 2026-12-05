@@ -1,62 +1,68 @@
-services:
+# Local development for BLUFOR Planning. Everything binds to 127.0.0.1 only, on ports that do not
+# collide with wolf-prime's live services (5180/5186/5199/5200/5436 stay free). Small and throwaway:
+#
+#   docker compose up -d --build        then open http://127.0.0.1:5390/plan/
+#   docker compose down -v              when done
+#
+# Sign in as BARON: ctan@example.com / raven-baron-2026 (fake Tracking, dev only).
+# Any new email makes an account; read its confirmation code at /plan/api/dev/outbox?to=<email>.
+#
+#   edge          nginx in front, like the Cloudflare tunnel: /plan → planning, /airsoft* → fake Tracking
+#   planning      the Planning image (web + API), Development mode, dev outbox instead of real email
+#   planning-pg   Postgres 17 for Planning only
+#   fake-tracking a stand-in for BLUFOR Tracking's auth routes and GET /me (never deployed)
 
-  db:
-    image: postgres:17
+name: blufor-planning-dev
+
+services:
+  planning-pg:
+    image: postgres:17-alpine
     environment:
-      POSTGRES_DB: milsim_dev
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: planning_dev
+      POSTGRES_USER: planning
+      POSTGRES_PASSWORD: planning-dev
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${PLANNING_DEV_PG_PORT:-5437}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
+      test: ["CMD-SHELL", "pg_isready -U planning -d planning_dev"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    mem_limit: 256m
 
-  api:
-    build:
-      context: .
-      dockerfile: Dockerfile.api
-    ports:
-      - "5000:5000"
+  fake-tracking:
+    build: ./tools/fake-tracking
+    environment:
+      PORT: "7199"
+    mem_limit: 96m
+
+  planning:
+    build: .
     environment:
       ASPNETCORE_ENVIRONMENT: Development
-      ASPNETCORE_URLS: http://+:5000
-      ConnectionStrings__DefaultConnection: "Host=db;Port=5432;Database=milsim_dev;Username=postgres;Password=postgres"
-      Jwt__Issuer: milsim-platform
-      Jwt__Audience: milsim-platform
-      Jwt__Secret: dev-placeholder-secret-32-chars!!
-      AppUrl: http://localhost:5173
-      Resend__ApiKey: re_placeholder
-      R2__AccountId: placeholder
-      R2__AccessKeyId: placeholder
-      R2__SecretAccessKey: placeholder
-      R2__BucketName: milsim-dev
-    volumes:
-      - devuploads:/app/dev-uploads
+      ConnectionStrings__DefaultConnection: "Host=planning-pg;Port=5432;Database=planning_dev;Username=planning;Password=planning-dev"
+      Tracking__BaseUrl: "http://fake-tracking:7199"
+      Dev__Outbox: "true"
+      Dev__Seed: "true"
     depends_on:
-      db:
+      planning-pg:
         condition: service_healthy
+      fake-tracking:
+        condition: service_started
+    mem_limit: 384m
 
-  web:
-    build:
-      context: .
-      dockerfile: Dockerfile.web
-    ports:
-      - "5173:5173"
-    environment:
-      VITE_API_URL: http://api:5000
+  edge:
+    image: nginx:1.30.6-alpine
     volumes:
-      # Mount source for hot reload — node_modules stays in container
-      - ./web/src:/app/src
-      - ./web/public:/app/public
-      - ./web/index.html:/app/index.html
+      - ./tools/dev-edge/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "127.0.0.1:${PLANNING_DEV_PORT:-5390}:80"
     depends_on:
-      - api
+      - planning
+      - fake-tracking
+    mem_limit: 64m
 
 volumes:
   pgdata:
-  devuploads:
