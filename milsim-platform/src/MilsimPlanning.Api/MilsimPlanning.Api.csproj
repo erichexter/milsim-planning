@@ -11,12 +11,6 @@
     <InternalsVisibleTo Include="MilsimPlanning.Api.Tests" />
   </ItemGroup>
 
-  <!-- Old feature code waiting to be ported onto FactionPlan + IPlanAccess (M0 port in progress). -->
-  <ItemGroup>
-    <Compile Remove="Legacy/**" />
-    <None Include="Legacy/**" />
-  </ItemGroup>
-
   <ItemGroup>
     <PackageReference Include="CsvHelper" Version="33.1.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.11">

@@ -22,6 +22,22 @@ public sealed class FakeEmail : IEmailService
         return emails.Count;
     }
 
+    /// <summary>
+    /// Waits for an email that the background worker sends (announcements, squad moves, decisions).
+    /// Throws when none arrives within <paramref name="timeout"/> (default 10 s).
+    /// </summary>
+    public async Task<OutgoingEmail> WaitForAsync(Func<OutgoingEmail, bool> match, TimeSpan? timeout = null)
+    {
+        DateTime until = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(10));
+        while (DateTime.UtcNow < until)
+        {
+            OutgoingEmail? found = Sent.FirstOrDefault(match);
+            if (found is not null) return found;
+            await Task.Delay(25);
+        }
+        throw new TimeoutException("The expected email was not sent.");
+    }
+
     /// <summary>The 6-digit code in the newest email to <paramref name="to"/>.</summary>
     public string LastCodeFor(string to)
     {

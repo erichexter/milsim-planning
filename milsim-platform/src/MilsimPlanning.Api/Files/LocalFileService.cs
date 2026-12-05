@@ -1,0 +1,170 @@
+using System.Text.RegularExpressions;
+using MilsimPlanning.Api.Auth;
+
+namespace MilsimPlanning.Api.Files;
+
+/// <summary>An upload slot handed to the browser: PUT the bytes to <see cref="PresignedPutUrl"/>, then confirm <see cref="R2Key"/>.</summary>
+/// <remarks>The names match the old R2 flow, so a client written for it keeps working; R2 stays possible later (BUILD-PLAN 1.2).</remarks>
+public sealed record UploadUrlResponse(Guid UploadId, string PresignedPutUrl, string R2Key);
+
+/// <summary>
+/// Briefing attachments and map files on wolf-prime's disk, backed up with the database (BUILD-PLAN 1.2:
+/// "Reuse LocalFileService"; the R2 FileService and the AWS SDK are gone).
+///
+/// A file's key is <c>plans/{planId}/{resourceId}/{uploadId}/{fileName}</c>. Keys are built here and
+/// parsed back with one strict pattern, and every disk path is checked to stay under <c>Files:Root</c>,
+/// so no key a client sends can name a file outside its plan's folder (the old dev upload proxy wrote
+/// wherever <c>../</c> pointed, with no sign-in). Who may read or write which plan's files is decided by
+/// the callers through <see cref="IPlanAccess"/>; this class only keeps the bytes.
+/// </summary>
+public sealed class LocalFileService
+{
+    public const long MaxFileBytes = 10L * 1024 * 1024;
+
+    /// <summary>The API's public path base (Program.cs <c>UsePathBase</c>). Upload URLs are root-relative.</summary>
+    public const string PathBase = "/plan";
+
+    /// <summary>
+    /// What may be uploaded. Images and PDFs for the briefing, KML/KMZ/zip for maps. No SVG or HTML: a file
+    /// is served from Planning's own origin, where either could run script.
+    /// </summary>
+    public static readonly IReadOnlySet<string> AllowedContentTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "application/pdf",
+        "image/jpeg",
+        "image/png",
+        "image/gif",
+        "application/vnd.google-earth.kmz",
+        "application/vnd.google-earth.kml+xml",
+        "application/zip",
+    };
+
+    private static readonly Regex SafeName = new("^[A-Za-z0-9_-][A-Za-z0-9._-]{0,119}$", RegexOptions.Compiled);
+    private static readonly Regex KeyPattern = new(
+        "^plans/(?<plan>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/" +
+        "(?<resource>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/" +
+        "(?<upload>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/" +
+        "(?<name>[A-Za-z0-9_-][A-Za-z0-9._-]{0,119})$",
+        RegexOptions.Compiled);
+
+    private readonly string _root;
+
+    public LocalFileService(IConfiguration config, IHostEnvironment env)
+    {
+        string configured = config["Files:Root"] ?? "";
+        _root = Path.GetFullPath(string.IsNullOrWhiteSpace(configured) ? Path.Combine(env.ContentRootPath, "uploads") : configured);
+    }
+
+    /// <summary>
+    /// A new upload slot for a resource (briefing section or map resource) of a plan. Checks the type and
+    /// the declared size; the PUT checks the real size again.
+    /// </summary>
+    public UploadUrlResponse NewUpload(Guid planId, Guid resourceId, string? fileName, string? contentType, long declaredBytes)
+    {
+        CheckType(contentType);
+        if (declaredBytes > MaxFileBytes)
+            throw new ApiProblemException(400, "fileTooLarge", "A file can be at most 10 MB.");
+
+        Guid uploadId = Guid.NewGuid();
+        string name = SafeFileName(fileName);
+        // The PUT route of FilesController. It needs the person's bearer token, like every other API call.
+        string url = $"{PathBase}/api/plans/{planId:D}/files/{resourceId:D}/{uploadId:D}/{name}";
+        return new UploadUrlResponse(uploadId, url, Key(planId, resourceId, uploadId, name));
+    }
+
+    public static void CheckType(string? contentType)
+    {
+        if (contentType is null || !AllowedContentTypes.Contains(contentType))
+            throw new ApiProblemException(400, "fileTypeNotAllowed", $"Files of type '{contentType}' cannot be uploaded. Use PDF, JPEG, PNG, GIF, KML, KMZ or ZIP.");
+    }
+
+    public static string Key(Guid planId, Guid resourceId, Guid uploadId, string fileName) =>
+        $"plans/{planId:D}/{resourceId:D}/{uploadId:D}/{fileName}";
+
+    /// <summary>Parses a key that a client sent back. Null when it is not a key this service could have made.</summary>
+    public static (Guid PlanId, Guid ResourceId)? ParseKey(string? key)
+    {
+        if (key is null) return null;
+        Match m = KeyPattern.Match(key);
+        if (!m.Success) return null;
+        return (Guid.Parse(m.Groups["plan"].Value), Guid.Parse(m.Groups["resource"].Value));
+    }
+
+    public static bool IsSafeFileName(string? name) => name is not null && SafeName.IsMatch(name);
+
+    /// <summary>
+    /// Writes an uploaded file. Never overwrites (a confirmed file cannot be swapped under its key) and
+    /// stops at <see cref="MaxFileBytes"/> whatever the request claims. Returns the size written.
+    /// </summary>
+    public async Task<long> SaveAsync(string key, Stream body, CancellationToken ct)
+    {
+        string path = PathFor(key);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        FileStream fs;
+        try
+        {
+            fs = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        }
+        catch (IOException) when (File.Exists(path))
+        {
+            throw new ApiProblemException(409, "fileExists", "This upload slot already has a file. Ask for a new upload URL.");
+        }
+
+        long total = 0;
+        bool ok = false;
+        try
+        {
+            await using (fs)
+            {
+                byte[] buffer = new byte[81920];
+                int read;
+                while ((read = await body.ReadAsync(buffer, ct)) > 0)
+                {
+                    total += read;
+                    if (total > MaxFileBytes)
+                        throw new ApiProblemException(413, "fileTooLarge", "A file can be at most 10 MB.");
+                    await fs.WriteAsync(buffer.AsMemory(0, read), ct);
+                }
+            }
+            ok = true;
+            return total;
+        }
+        finally
+        {
+            if (!ok) File.Delete(path);
+        }
+    }
+
+    /// <summary>The size of a stored file, or null when nothing was uploaded under the key.</summary>
+    public long? SizeOf(string key)
+    {
+        var info = new FileInfo(PathFor(key));
+        return info.Exists ? info.Length : null;
+    }
+
+    public Stream? OpenRead(string key)
+    {
+        string path = PathFor(key);
+        return File.Exists(path) ? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true) : null;
+    }
+
+    /// <summary>The disk path of a key, refusing anything that is not a well-formed key or would leave the root.</summary>
+    private string PathFor(string key)
+    {
+        if (ParseKey(key) is null) throw new ApiProblemException(400, "badFileKey", "That is not a file of this plan.");
+        string full = Path.GetFullPath(Path.Combine(_root, key.Replace('/', Path.DirectorySeparatorChar)));
+        if (!full.StartsWith(_root + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            throw new ApiProblemException(400, "badFileKey", "That is not a file of this plan.");
+        return full;
+    }
+
+    /// <summary>Keeps letters, digits, dot, dash and underscore; never a name that is only dots.</summary>
+    internal static string SafeFileName(string? fileName)
+    {
+        string name = Path.GetFileName((fileName ?? "").Replace('\\', '/'));
+        name = Regex.Replace(name, "[^A-Za-z0-9._-]", "_");
+        name = name.TrimStart('.');
+        if (name.Length > 120) name = name[^120..].TrimStart('.');
+        return name.Length == 0 ? "file" : name;
+    }
+}

@@ -1,13 +1,21 @@
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
+using MilsimPlanning.Api.Announcements;
 using MilsimPlanning.Api.Auth;
 using MilsimPlanning.Api.Authorization;
+using MilsimPlanning.Api.Briefing;
+using MilsimPlanning.Api.ChangeRequests;
 using MilsimPlanning.Api.Data;
 using MilsimPlanning.Api.Email;
+using MilsimPlanning.Api.Files;
 using MilsimPlanning.Api.Infrastructure;
+using MilsimPlanning.Api.Maps;
 using MilsimPlanning.Api.Mcp;
+using MilsimPlanning.Api.Notifications;
 using MilsimPlanning.Api.Plans;
+using MilsimPlanning.Api.Roster;
+using MilsimPlanning.Api.Units;
 using Resend;
 
 // BLUFOR Planning API (BUILD-PLAN option A): its own process and database; BLUFOR Tracking is the
@@ -60,6 +68,18 @@ builder.Services.AddScoped<EmailConfirmationService>();
 // ── Plans ────────────────────────────────────────────────────────────────────
 builder.Services.AddScoped<IActivityLog, ActivityLog>();
 builder.Services.AddScoped<FactionPlanService>();
+builder.Services.AddScoped<RosterService>();
+builder.Services.AddScoped<HierarchyService>();
+builder.Services.AddScoped<ContentService>();
+builder.Services.AddScoped<MapResourceService>();
+builder.Services.AddScoped<AnnouncementService>();
+builder.Services.AddScoped<RosterChangeRequestService>();
+
+// ── Files (wolf-prime disk under Files:Root) and the email queue ────────────
+builder.Services.AddSingleton<LocalFileService>();
+builder.Services.AddScoped<FileUploadService>();
+builder.Services.AddSingleton<INotificationQueue, NotificationQueue>();
+builder.Services.AddHostedService<NotificationWorker>();
 
 // ── MCP, rate limits, MVC ────────────────────────────────────────────────────
 PlanningMcpTools.AddPlanningMcp(builder.Services);
@@ -75,7 +95,16 @@ StartupChecks.Validate(app.Configuration, app.Environment);
 
 // ── Migrations ───────────────────────────────────────────────────────────────
 // Applied at startup only where configured (dev, tests). Production applies them from the publish
-// script after a pg_dump (BUILD-PLAN 2.1).
+// script after a pg_dump (BUILD-PLAN 2.1), by running the new image once with --migrate-only.
+if (args.Contains("--migrate-only"))
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    var pending = (await db.Database.GetPendingMigrationsAsync()).ToList();
+    Console.WriteLine(pending.Count == 0 ? "No pending migrations." : "Applying: " + string.Join(", ", pending));
+    await db.Database.MigrateAsync();
+    return;
+}
 if (app.Configuration.GetValue("Database:MigrateOnStartup", app.Environment.IsDevelopment()))
 {
     using var scope = app.Services.CreateScope();

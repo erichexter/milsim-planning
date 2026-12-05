@@ -24,6 +24,9 @@ public sealed class PlanningApiFactory(string connectionString, IDictionary<stri
     public FakeEmail Email { get; } = new();
     public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 12, 5, 18, 0, 0, TimeSpan.Zero));
 
+    /// <summary>Uploaded files go to a throwaway folder, never into the source tree (the content root).</summary>
+    public string FilesRoot { get; } = Path.Combine(Path.GetTempPath(), "planning-test-files-" + Guid.NewGuid().ToString("N"));
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
@@ -37,6 +40,7 @@ public sealed class PlanningApiFactory(string connectionString, IDictionary<stri
                 ["Email:From"] = "BLUFOR <test@example.invalid>",
                 ["EmailCodes:HmacKey"] = Convert.ToBase64String(new byte[32]),
                 ["Database:MigrateOnStartup"] = "true",
+                ["Files:Root"] = FilesRoot,
             };
             if (extraConfig is not null) foreach (var kv in extraConfig) values[kv.Key] = kv.Value;
             config.AddInMemoryCollection(values);
@@ -76,6 +80,12 @@ public sealed class PlanningApiFactory(string connectionString, IDictionary<stri
         (await c.PostAsync("api/account/email-confirmation", null)).EnsureSuccessStatusCode();
         (await c.PostAsJsonAsync("api/account/email-confirmation/verify", new { code = Email.LastCodeFor(email) })).EnsureSuccessStatusCode();
         Clock.Advance(TimeSpan.FromMinutes(2));   // past the resend cooldown for any later send
+    }
+
+    public override async ValueTask DisposeAsync()
+    {
+        await base.DisposeAsync();
+        if (Directory.Exists(FilesRoot)) Directory.Delete(FilesRoot, recursive: true);
     }
 
     public async Task<T> DbAsync<T>(Func<AppDbContext, Task<T>> work)

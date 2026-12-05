@@ -1,0 +1,130 @@
+using Microsoft.EntityFrameworkCore;
+using MilsimPlanning.Api.Auth;
+using MilsimPlanning.Api.Briefing;
+using MilsimPlanning.Api.Data;
+using MilsimPlanning.Api.Data.Entities;
+using MilsimPlanning.Api.Files;
+using MilsimPlanning.Api.Infrastructure;
+using MilsimPlanning.Api.Plans;
+
+namespace MilsimPlanning.Api.Maps;
+
+/// <summary>
+/// Map links and map files for the side (old MapResourceService; MP1 adapts it in M1). Staff edit,
+/// anyone on the side reads. Resources are always looked up inside the plan named by the route.
+/// </summary>
+public sealed class MapResourceService(AppDbContext db, IPlanAccess access, IActivityLog activity, LocalFileService files)
+{
+    public async Task<List<MapResourceDto>> ListAsync(Guid planId, CancellationToken ct = default)
+    {
+        await access.RequireAsync(planId, PlanRole.Player, ct);
+        List<MapResource> list = await db.MapResources.AsNoTracking()
+            .Where(r => r.FactionPlanId == planId)
+            .OrderBy(r => r.Order)
+            .ToListAsync(ct);
+        return list.Select(ToDto).ToList();
+    }
+
+    /// <summary>
+    /// A link to a map hosted elsewhere. Only http(s): the old code stored any string, so a
+    /// <c>javascript:</c> link would run in the reader's session when clicked.
+    /// </summary>
+    public async Task<MapResourceDto> CreateExternalLinkAsync(Guid planId, CreateExternalMapLinkRequest request, CancellationToken ct = default)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        string url = Problems.Required(request.ExternalUrl, "externalUrl", "the map's web address", 2000);
+        if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+            throw Problems.Invalid("badUrl", "The map link must be a web address (https://…).");
+
+        var resource = new MapResource
+        {
+            FactionPlanId = planId,
+            ExternalUrl = url,
+            Instructions = Problems.Optional(request.Instructions, "instructions", 2000),
+            FriendlyName = Problems.Optional(request.FriendlyName, "friendlyName", 200),
+            Order = await NextOrderAsync(planId, ct),
+        };
+        db.MapResources.Add(resource);
+        activity.Record(planId, "map.linkAdded", resource.FriendlyName ?? uri.Host);
+        await db.SaveChangesAsync(ct);
+        return ToDto(resource);
+    }
+
+    /// <summary>
+    /// An upload slot for a map file. The client names the resource id (old flow); an id that belongs to
+    /// another plan is refused instead of failing on the primary key.
+    /// </summary>
+    public async Task<UploadUrlResponse> GetUploadUrlAsync(Guid planId, Guid mapResourceId, CreateMapFileRequest request, CancellationToken ct = default)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        UploadUrlResponse upload = files.NewUpload(planId, mapResourceId, request.FileName, request.ContentType, request.FileSizeBytes);
+        string? friendlyName = Problems.Optional(request.FriendlyName, "friendlyName", 200) ?? Path.GetFileName(upload.R2Key);
+        string? instructions = Problems.Optional(request.Instructions, "instructions", 2000);
+
+        MapResource? resource = await db.MapResources.FirstOrDefaultAsync(r => r.Id == mapResourceId, ct);
+        if (resource is not null && resource.FactionPlanId != planId) throw Problems.NotFound("map");
+        if (resource is null)
+        {
+            resource = new MapResource { Id = mapResourceId, FactionPlanId = planId, Order = await NextOrderAsync(planId, ct) };
+            db.MapResources.Add(resource);
+        }
+        resource.FriendlyName = friendlyName;
+        resource.Instructions = instructions;
+        resource.ContentType = request.ContentType!.ToLowerInvariant();
+        resource.R2Key = upload.R2Key;
+        resource.ExternalUrl = null;
+        activity.Record(planId, "map.fileStarted", friendlyName);
+        await db.SaveChangesAsync(ct);
+        return upload;
+    }
+
+    public async Task ConfirmFileUploadAsync(Guid planId, Guid mapResourceId, ConfirmMapFileRequest request, CancellationToken ct = default)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        MapResource resource = await ResourceAsync(planId, mapResourceId, ct);
+        if (resource.R2Key is null || !string.Equals(resource.R2Key, request.R2Key, StringComparison.Ordinal))
+            throw Problems.Invalid("badFileKey", "Confirmed key does not match the pending upload.");
+        LocalFileService.CheckType(request.ContentType);
+        if (files.SizeOf(resource.R2Key) is null) throw Problems.Invalid("notUploaded", "The file has not been uploaded yet.");
+
+        resource.ContentType = request.ContentType!.ToLowerInvariant();
+        activity.Record(planId, "map.fileAdded", resource.FriendlyName);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task<DownloadUrlResponse> GetDownloadUrlAsync(Guid planId, Guid mapResourceId, CancellationToken ct = default)
+    {
+        await access.RequireAsync(planId, PlanRole.Player, ct);
+        MapResource resource = await ResourceAsync(planId, mapResourceId, ct);
+        if (string.IsNullOrWhiteSpace(resource.R2Key)) throw Problems.NotFound("map file");
+        return new DownloadUrlResponse($"{LocalFileService.PathBase}/api/plans/{planId:D}/map-resources/{mapResourceId:D}/file");
+    }
+
+    public async Task<StoredFile> OpenFileAsync(Guid planId, Guid mapResourceId, CancellationToken ct = default)
+    {
+        await access.RequireAsync(planId, PlanRole.Player, ct);
+        MapResource resource = await ResourceAsync(planId, mapResourceId, ct);
+        if (string.IsNullOrWhiteSpace(resource.R2Key) || resource.ContentType is null) throw Problems.NotFound("map file");
+        Stream stream = files.OpenRead(resource.R2Key) ?? throw Problems.NotFound("map file");
+        return new StoredFile(stream, resource.ContentType, resource.FriendlyName ?? Path.GetFileName(resource.R2Key));
+    }
+
+    public async Task DeleteAsync(Guid planId, Guid mapResourceId, CancellationToken ct = default)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        MapResource resource = await ResourceAsync(planId, mapResourceId, ct);
+        db.MapResources.Remove(resource);
+        activity.Record(planId, "map.deleted", resource.FriendlyName ?? resource.ExternalUrl);
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task<MapResource> ResourceAsync(Guid planId, Guid id, CancellationToken ct) =>
+        await db.MapResources.FirstOrDefaultAsync(r => r.Id == id && r.FactionPlanId == planId, ct)
+        ?? throw Problems.NotFound("map");
+
+    private async Task<int> NextOrderAsync(Guid planId, CancellationToken ct) =>
+        (await db.MapResources.Where(r => r.FactionPlanId == planId).MaxAsync(r => (int?)r.Order, ct) ?? -1) + 1;
+
+    private static MapResourceDto ToDto(MapResource r) =>
+        new(r.Id, r.FactionPlanId, r.ExternalUrl, r.Instructions, r.FriendlyName, r.ContentType, r.Order, !string.IsNullOrWhiteSpace(r.R2Key));
+}
