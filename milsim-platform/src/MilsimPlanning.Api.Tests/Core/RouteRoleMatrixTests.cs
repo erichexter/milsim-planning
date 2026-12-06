@@ -173,6 +173,11 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
             new { eventPlayerId = s.PlayerRowId, decision = "approve", requestedChangeSummary = "move", commanderNote = "ok" },
         ["POST api/plans/{planId:guid}/roster/validate"] = _ => new { },
         ["POST api/plans/{planId:guid}/roster/commit"] = _ => new { },
+        // The import preview (#1000). The file route takes multipart, like the roster ones above:
+        // an empty body is enough here, because this matrix asks whether the WRONG role is refused,
+        // and a refusal must happen before the body is read.
+        ["POST api/plans/{planId:guid}/import/preview"] = _ => new { },
+        ["POST api/plans/{planId:guid}/import/preview-text"] = _ => new { text = "Dana Ruiz dana@example.com" },
         ["PUT api/plans/{planId:guid}/files/{resourceId:guid}/{uploadId:guid}/{fileName}"] = _ => new { },
     };
 
@@ -275,7 +280,7 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         stale.Should().BeEmpty("Bodies() lists routes that no longer exist: " + string.Join("; ", stale));
 
         foreach (string area in new[]
-                 { "roster", "units", "info-sections", "map-resources", "announcements", "files", "change-requests" })
+                 { "roster", "import", "units", "info-sections", "map-resources", "announcements", "files", "change-requests" })
             routes.Should().Contain(r => r.Template.Contains(area, StringComparison.OrdinalIgnoreCase),
                 $"plan routes under {area} must be in the matrix");
     }

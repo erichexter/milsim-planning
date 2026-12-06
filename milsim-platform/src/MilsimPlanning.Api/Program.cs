@@ -71,6 +71,7 @@ builder.Services.AddScoped<EmailConfirmationService>();
 builder.Services.AddScoped<IActivityLog, ActivityLog>();
 builder.Services.AddScoped<FactionPlanService>();
 builder.Services.AddScoped<RosterService>();
+builder.Services.AddScoped<MilsimPlanning.Api.Import.ImportService>();
 builder.Services.AddScoped<HierarchyService>();
 builder.Services.AddScoped<ContentService>();
 builder.Services.AddScoped<MapResourceService>();

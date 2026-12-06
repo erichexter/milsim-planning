@@ -24,6 +24,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The import library (#1000). It owns parsing and column matching; Planning's own rules
+         (unique email per plan, the one duplicate-callsign rule, Tracking's limits) stay here. -->
+    <ProjectReference Include="../MilsimPlanning.Import/MilsimPlanning.Import.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- The one fixture (#985): one description of Task Force Raven, shared with the fake Tracking
          server and the Playwright specs. See fixtures/raven.json. -->
     <EmbeddedResource Include="../../../fixtures/raven.json" Link="raven.json" />
