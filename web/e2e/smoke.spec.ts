@@ -314,3 +314,67 @@ test('print: the page goes light, and nothing is left dark on paper', async ({ p
   const invisible = text.filter((t) => lightness(t.fg) > 0.75).map((t) => `${t.what} -> ${t.fg}`)
   expect(invisible, 'this text is near-white on white paper, so it does not print at all').toEqual([])
 })
+
+/* M01/M02: every link on the landing page must reach a screen that M1 ships (#991).
+ *
+ * A landing page is the one screen a stranger sees first, and a link from it into a 404 is worse
+ * than a missing feature: it says the product is half-built before they have tried it. That is
+ * easy to get wrong here because the board DRAWS links that M1 has no screen for -- the
+ * small-fields line is one, and the board's footer carries Docs, Privacy and Terms.
+ *
+ * So this walks what the page actually renders rather than a list I would have to keep in step
+ * with it. A link added later is checked without anybody remembering to add it here.
+ */
+test('M01: every link on the landing page goes somewhere a stranger can use', async ({ page }) => {
+  /* The criterion is "every M1 board links only to M1 screens", and the failure it is really
+   * about is not a 404. Unknown paths and the signed-in pages both sit inside the app shell, so a
+   * signed-out visitor following a bad link from the landing page is BOUNCED TO SIGN-IN -- which
+   * looks like the link needed an account, not like the page is missing.
+   *
+   * That is how the footer's "Support → /plan/help" got through my own review: it resolves, it
+   * does not 404, and it is useless to the one person reading a landing page.
+   *
+   * So the check is: an internal link must leave a signed-out visitor somewhere they can use,
+   * unless it is deliberately a sign-in link.
+   */
+  const landedOnSignIn = () => /\/sign-in/.test(new URL(page.url()).pathname)
+
+  // Prove the detector works before trusting a clean result. An earlier version of this test
+  // matched the string "That page does not exist" while the app says "This", so it could never
+  // fail -- I found that only by pointing a link at a missing page and watching it pass.
+  await page.goto('/plan/definitely-not-a-real-page')
+  await expect
+    .poll(landedOnSignIn, { message: 'the detector cannot see a bounce, so this test proves nothing' })
+    .toBe(true)
+
+  await page.goto('/plan/')
+  await expect(page.getByTestId('landing')).toBeVisible()
+
+  const hrefs = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('a[href]'))
+      .map((a) => a.getAttribute('href') ?? '')
+      .filter((h) => h.length > 0),
+  )
+  expect(hrefs.length, 'the landing page must actually have links to check').toBeGreaterThan(6)
+
+  // mailto: goes nowhere in this app by design. Everything internal must be usable signed out.
+  const internal = [...new Set(hrefs.filter((h) => h.startsWith('/')))]
+  expect(internal.length, 'there must be internal links to follow').toBeGreaterThanOrEqual(3)
+  // Anchored on the one link the page exists for, rather than only on a count that would still
+  // pass if the page lost its call to action and kept its chrome.
+  expect(internal.some((h) => h.includes('/sign-in')), 'the landing page must offer sign-in').toBe(true)
+
+  const dead: string[] = []
+  for (const href of internal) {
+    await page.goto(href)
+    await page.waitForLoadState('networkidle')
+    const meantForSignIn = /sign-in/.test(href)
+    if (!meantForSignIn && landedOnSignIn()) dead.push(href)
+  }
+
+  expect(
+    dead,
+    'these bounce a signed-out visitor to sign-in, so a stranger reading the landing page hits a ' +
+      'wall rather than the thing the link promised',
+  ).toEqual([])
+})

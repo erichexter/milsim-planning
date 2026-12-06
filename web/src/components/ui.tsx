@@ -1,25 +1,19 @@
 import { forwardRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
 import { AlertTriangle, Eye, EyeOff, Info, XCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { buttonClass } from './buttonStyle'
 
 // The BLUFOR web controls, contrast-fixed (DS2 top row): buttons, inputs, notes, panels.
 
 type Variant = 'primary' | 'ghost' | 'danger'
+
 
 export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; block?: boolean }>(
   function Button({ variant = 'primary', block, className, ...rest }, ref) {
     return (
       <button
         ref={ref}
-        className={cn(
-          'inline-flex h-10 items-center justify-center gap-2 rounded-[8px] px-5 text-[15px] font-semibold transition-colors',
-          'disabled:cursor-not-allowed',
-          variant === 'primary' && 'bg-button text-white hover:bg-button-hover disabled:bg-button-off disabled:text-button-off-fg',
-          variant === 'ghost' && 'border border-line bg-panel text-fg hover:bg-raised disabled:text-muted',
-          variant === 'danger' && 'border border-danger-line bg-err-bg text-err hover:bg-danger-hover disabled:opacity-60',
-          block && 'w-full',
-          className,
-        )}
+        className={buttonClass(variant, cn(block && 'w-full', className))}
         {...rest}
       />
     )
