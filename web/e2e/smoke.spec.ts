@@ -201,3 +201,123 @@ test('A04: a short password is hinted at, but the server still decides', async (
     .poll(() => asked, { message: 'the client must still ask: it is not the one that decides' })
     .toBe(true)
 })
+
+/* The print theme (#976).
+ *
+ * The app is dark and has no light theme -- deliberate: it is used outdoors at night, and a light
+ * mode nobody asked for is a second set of AA contrast ratios to keep forever. Paper is the one
+ * place dark loses: a roster printed from the dark theme is a solid block of ink, unreadable on a
+ * field table and hard on a cartridge.
+ *
+ * I first wrote this as a vitest check that parsed index.css for tokens. It was worthless: Vite
+ * hands CSS back from a ?raw glob as an EMPTY STRING, so the parse found nothing and every
+ * assertion passed. Only a "did I read anything at all" guard caught it.
+ *
+ * So it is checked here, against computed style in a real browser with print media emulated -- a
+ * stronger claim than reading the stylesheet, because a token I forgot shows up as a dark computed
+ * background, which parsing the source could never tell me. It found two on the first run, and the
+ * sweep below then found thirteen literal hex values that had bypassed the tokens entirely.
+ *
+ * The page gives back colour STRINGS and the lightness is worked out here, rather than running the
+ * arithmetic inside the browser: one implementation, and no regexes smuggled through a template
+ * literal.
+ */
+
+/* Not everything is rgb(). Chrome returns oklab() for a colour built with an alpha modifier, and
+ * the first run called the near-white header "dark" because it read oklab's L, a and b as red,
+ * green and blue. oklab's first component IS perceptual lightness, 0 to 1 -- no conversion needed,
+ * it only has to stay out of the sRGB formula. */
+function lightness(css: string): number {
+  const nums = (css.match(/-?\d*\.?\d+/g) ?? []).map(Number)
+  if (css.startsWith('oklab(') || css.startsWith('oklch(')) return nums[0] ?? 1
+  const [r = 0, g = 0, b = 0] = nums
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
+}
+
+const bodyColors = (page: Page) =>
+  page.evaluate(() => {
+    const s = getComputedStyle(document.body)
+    return { bg: s.backgroundColor, fg: s.color }
+  })
+
+/* Visible text and the colour it is drawn in. Used to catch the other half of dropping fills:
+ * text that was light only because it sat on a dark one. */
+const textColors = (page: Page) =>
+  page.evaluate(() =>
+    Array.from(document.querySelectorAll('body *'))
+      .map((el) => {
+        const s = getComputedStyle(el)
+        if (s.display === 'none' || s.visibility === 'hidden') return null
+        const own = Array.from(el.childNodes).some((n) => n.nodeType === 3 && (n.textContent ?? '').trim().length > 0)
+        if (!own) return null
+        return { what: `${el.tagName.toLowerCase()} "${(el.textContent ?? '').trim().slice(0, 28)}"`, fg: s.color }
+      })
+      .filter((x): x is { what: string; fg: string } => x !== null),
+  )
+
+const surfaceColors = (page: Page) =>
+  page.evaluate(() =>
+    Array.from(document.querySelectorAll('body *'))
+      .map((el) => {
+        const s = getComputedStyle(el)
+        if (s.display === 'none' || s.visibility === 'hidden') return null
+        const bg = s.backgroundColor
+        if (!bg || bg === 'rgba(0, 0, 0, 0)' || bg === 'transparent') return null
+        return { what: `${el.tagName.toLowerCase()} [${String(el.className).slice(0, 44)}]`, bg }
+      })
+      .filter((x): x is { what: string; bg: string } => x !== null),
+  )
+
+test('print: the page goes light, and nothing is left dark on paper', async ({ page }) => {
+  /* The gallery, because it is every control the shell has. A page that happens to use four of
+   * them would pass while the rest print black. */
+  await page.goto('/plan/gallery')
+  await expect(page.getByTestId('gallery')).toBeVisible()
+
+  const screen = await bodyColors(page)
+  expect(lightness(screen.bg), 'the screen theme must be dark').toBeLessThan(0.3)
+  expect(lightness(screen.fg), 'screen text must be light').toBeGreaterThan(0.6)
+
+  /* Measure the page on SCREEN first. This is the guard: it proves the sweep is walking a real
+   * page full of dark filled surfaces, so that finding none of them on paper afterwards means the
+   * print rules did the work -- not that the sweep was looking at an empty document. */
+  const onScreen = await surfaceColors(page)
+  const darkOnScreen = onScreen.filter((x) => lightness(x.bg) < 0.6)
+  expect(darkOnScreen.length, 'the gallery must have dark filled surfaces to begin with').toBeGreaterThan(10)
+
+  await page.emulateMedia({ media: 'print' })
+
+  /* Let the transitions land before measuring.
+   *
+   * The controls carry `transition-colors`, so switching to print starts an animation and
+   * getComputedStyle hands back whatever frame it is on. That is not theoretical: this test read
+   * `rgba(47, 107, 235, 0.97)` -- the dark blue, 3% of the way to transparent -- and reported the
+   * print theme broken when it was working. A measurement taken while the thing is still moving is
+   * not a measurement. */
+  await page.waitForFunction(() => {
+    const btn = document.querySelector('button')
+    if (!btn) return true
+    const bg = getComputedStyle(btn).backgroundColor
+    return bg === 'rgba(0, 0, 0, 0)' || bg === 'transparent'
+  }, undefined, { timeout: 5_000 })
+
+  const paper = await bodyColors(page)
+  expect(lightness(paper.bg), 'printing must put ink on white, not white on ink').toBeGreaterThan(0.9)
+  expect(lightness(paper.fg), 'printed text must be dark').toBeLessThan(0.3)
+
+  /* And on paper none of them is left. Every fill is dropped rather than recoloured, because
+   * browsers do not print background colours unless the reader turns on "Background graphics" --
+   * so a print design that recolours filled surfaces looks right in preview and comes out as bare
+   * text with no structure. Borders survive that; fills do not. */
+  const onPaper = await surfaceColors(page)
+  const stillDark = onPaper.filter((x) => lightness(x.bg) < 0.6).map((x) => `${x.what} -> ${x.bg}`)
+  expect(stillDark, 'these print as dark blocks on white paper').toEqual([])
+
+  /* The other half, and the one the background sweep is blind to. Text that was light only because
+   * it sat on a dark fill is white on white once the fill is dropped: the primary button vanished
+   * from the printed page entirely, and every background assertion above still passed. */
+  const text = await textColors(page)
+  expect(text.length, 'there must be text to check').toBeGreaterThan(10)
+  const invisible = text.filter((t) => lightness(t.fg) > 0.75).map((t) => `${t.what} -> ${t.fg}`)
+  expect(invisible, 'this text is near-white on white paper, so it does not print at all').toEqual([])
+})

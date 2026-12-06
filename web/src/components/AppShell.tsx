@@ -114,7 +114,7 @@ function UserMenu() {
         aria-label="Account menu"
         className="flex items-center gap-2 rounded-full py-1 pl-1 pr-2 text-fg hover:bg-raised"
       >
-        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#22311C] text-[12px] font-bold text-lime">
+        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-avatar-bg text-[12px] font-bold text-lime">
           {a ? initials(a.displayName, a.email) : ''}
         </span>
         <span className="hidden max-w-36 truncate text-[15px] font-semibold uppercase sm:inline">{label}</span>

@@ -12,6 +12,7 @@ import { MyPlansPage } from '@/pages/MyPlansPage'
 import { AccountSettingsPage } from '@/pages/AccountSettingsPage'
 import { HelpPage } from '@/pages/HelpPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
+import { GalleryPage } from '@/pages/GalleryPage'
 
 export const makeQueryClient = () =>
   new QueryClient({
@@ -30,6 +31,10 @@ export const routes: RouteObject[] = [
     children: [
       { path: '/', element: <Navigate to="/plans" replace /> },
       { path: '/sign-in', element: <SignInPage /> },
+      /* The DS2 component gallery (#976), outside the session on purpose: the screenshot harness
+       * must be able to shoot it even when sign-in is broken, which is when a token regression is
+       * most likely to be the thing that broke it. Nothing here reads a plan or an account. */
+      { path: '/gallery', element: <GalleryPage /> },
       { path: '/reset-password', element: <ResetPasswordPage /> },
       { element: <SessionOnly />, children: [{ path: '/welcome', element: <WelcomePage /> }] },
       {

@@ -92,7 +92,7 @@ export function AccountSettingsPage() {
           <>
             <Card className="mt-6 p-6">
               <div className="flex items-center gap-4">
-                <span className="flex h-14 w-14 items-center justify-center rounded-full bg-[#22311C] text-[20px] font-bold text-lime" aria-hidden>
+                <span className="flex h-14 w-14 items-center justify-center rounded-full bg-avatar-bg text-[20px] font-bold text-lime" aria-hidden>
                   {initials(a.displayName, a.email)}
                 </span>
                 <div className="min-w-0">

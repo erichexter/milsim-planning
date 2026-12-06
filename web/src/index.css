@@ -39,6 +39,23 @@
   --color-warn-bg: #2A2215;
   --color-err-bg: #2C1A1C;
 
+  /* The surfaces that were literal hex in components until #976. Every one of them stayed dark when
+   * the page printed, because redefining tokens cannot reach a value that was never a token. They
+   * are here so the print block covers them -- and so the next person changing the danger colour
+   * changes it once. */
+  --color-button-off: #2A3450;
+  --color-button-off-fg: #7C86A0;
+  --color-danger-line: #8A3A34;
+  --color-danger-hover: #3A2022;
+  --color-info-line: #3C5FA8;
+  --color-warn-line: #8A6A2E;
+  --color-err-line: #A3453C;
+  --color-err-line-dim: #5A2A2A;
+  --color-ok-bg: #13291F;
+  --color-avatar-bg: #22311C;
+  --color-invite-bg: #1E2A3A;
+  --color-invite-fg: #8FB4E3;
+
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
 
@@ -77,6 +94,73 @@
   }
   input::placeholder {
     color: #6F7789;
+  }
+
+  /* PAPER (#976).
+   *
+   * The app is dark and has no light theme -- deliberate: it is used outdoors at night, and a light
+   * mode nobody asked for is a second set of AA contrast ratios to keep forever. Paper is the one
+   * place dark loses: a roster printed from the dark theme is a solid block of ink, unreadable on a
+   * field table and hard on a cartridge.
+   *
+   * BACKGROUNDS ARE DROPPED, NOT RECOLOURED. Browsers do not print background colours unless the
+   * reader turns on "Background graphics", which nobody does -- so a print design that recolours
+   * filled surfaces looks right in preview and comes out of the printer as bare text with no
+   * structure. Borders survive that; fills do not. So structure is carried by hairlines here, which
+   * is also what a printed roster should look like.
+   *
+   * (Redefining the colour tokens inside @media print, which is the obvious approach and the one I
+   * tried first, did not reach the utility backgrounds in this build: the custom properties took
+   * their print values and the elements kept their dark fills. Dropping the fills outright does not
+   * depend on that resolving the way I expect, which is the other reason it is done this way.)
+   */
+  @media print {
+    html {
+      color-scheme: light;
+    }
+    /* No filled surfaces. Borders and text carry everything. */
+    *,
+    *::before,
+    *::after {
+      background-color: transparent !important;
+      background-image: none !important;
+      box-shadow: none !important;
+    }
+    html,
+    body {
+      background: #FFFFFF !important;
+      color: #0F1116 !important;
+    }
+    /* Contrast measured against white, not carried over: the dark theme's muted #8B93A5 is 2.3:1 on
+     * paper, where #4A5162 is 7.7:1. */
+    :root {
+      --color-fg: #0F1116;
+      --color-muted: #4A5162;
+      --color-link: #0B3FA8;
+      --color-line: #9AA1AE;
+      --color-control: #6B7280;
+      --color-err: #A3160A;
+      --color-ok: #0B6B45;
+      --color-warn: #7A4A00;
+      --color-blufor: #0F7A70;
+      --color-opfor: #A8430A;
+    }
+    /* Text that was light BECAUSE it sat on a dark fill. Once the fill is gone it is white on
+     * white: the primary button disappeared from the page entirely the first time I printed this,
+     * and the background sweep could not see it because the fault was the text. */
+    [class*="text-white"],
+    [class*="text-ink"] {
+      color: #0F1116 !important;
+    }
+
+    /* A note keeps its meaning through its border and its icon, not a wash of colour. */
+    [class*="border-"] {
+      border-color: #9AA1AE;
+    }
+    /* Chrome that means nothing on paper. */
+    [data-print-hide] {
+      display: none !important;
+    }
   }
 }
 

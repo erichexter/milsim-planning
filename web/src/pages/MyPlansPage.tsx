@@ -96,7 +96,7 @@ function Loading() {
 export function LoadError({ error, onRetry, what = 'Your plans did not load' }: { error: unknown; onRetry: () => void; what?: string }) {
   const errorId = error instanceof ApiError ? error.errorId : null
   return (
-    <Card className="mt-6 border-[#5A2A2A] p-6 md:p-8">
+    <Card className="mt-6 border-err-line-dim p-6 md:p-8">
       <div className="flex gap-5">
         <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[10px] bg-err-bg text-err" aria-hidden>
           <AlertTriangle size={20} />
