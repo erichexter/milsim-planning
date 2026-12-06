@@ -18,7 +18,10 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
-const PATTERN = /\b([A-Z]{1,3}\d{2}[a-z]?)\b|\bpath\s*B\b|\bpromoter requirement\b/g
+/* The (?!:\d) is an ISO TIME, not a board. `new Date(`${on}T00:00:00`)` matched "T00" and
+ * reported it as an internal label. #1014 is about to put this check in CI, and a check that
+ * fails on a date string would block builds on nothing, which is how a gate gets switched off. */
+const PATTERN = /\b([A-Z]{1,3}\d{2}[a-z]?)\b(?!:\d)|\bpath\s*B\b|\bpromoter requirement\b/g
 
 /** Everything that reaches a reader: JSX text and string literals, with attributes removed. */
 function copyOnly(source) {
