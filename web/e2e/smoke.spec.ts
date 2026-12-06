@@ -377,4 +377,15 @@ test('M01: every link on the landing page goes somewhere a stranger can use', as
     'these bounce a signed-out visitor to sign-in, so a stranger reading the landing page hits a ' +
       'wall rather than the thing the link promised',
   ).toEqual([])
+
+  /* The policies are absolute URLs on the marketing site, so this cannot follow them from a CI box
+   * with no outbound network -- and a test that quietly skips them is how a dead policy link ships.
+   * What it CAN insist on is that they are there, and https. The 200s were checked by hand before
+   * they went in; anything more belongs in a link checker that is allowed to reach the internet. */
+  const external = hrefs.filter((h) => h.startsWith('http'))
+  expect(
+    external.filter((h) => /privacy|terms/i.test(h)).length,
+    'the footer must link the BLUFOR privacy policy and terms',
+  ).toBe(2)
+  expect(external.every((h) => h.startsWith('https://')), 'every external link must be https').toBe(true)
 })

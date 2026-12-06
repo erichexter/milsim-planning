@@ -260,12 +260,22 @@ export function LandingPage() {
             <BluforMark size={20} />
             <span className="font-semibold">BLUFOR · Planning · Tracking</span>
           </span>
-          <span className="text-muted md:ml-auto">
-            {/* NOT /plan/help: that page lives behind the session, so a stranger following it from the
-              * landing page is bounced to sign-in. A support link that demands an account first is
-              * a support link for people who do not need support. */}
+          <span className="flex flex-wrap items-center gap-x-2 text-muted md:ml-auto">
+            {/* Privacy and Terms are the BLUFOR account's existing policies, linked absolutely
+              * because they live on the marketing site rather than in this app. Verified 200, no
+              * redirect, before shipping them to strangers.
+              *
+              * Docs is on the board and is NOT here: M1 ships no docs site, and the board's own
+              * link check is about not sending somebody into a wall. */}
+            <a href="https://hexception.com/apps/blufor/privacy" className="no-underline">Privacy</a>
+            <span aria-hidden>·</span>
+            <a href="https://hexception.com/apps/blufor/terms" className="no-underline">Terms</a>
+            <span aria-hidden>·</span>
+            {/* NOT /plan/help: that page lives behind the session, so a stranger following it from
+              * the landing page is bounced to sign-in. A support link that demands an account first
+              * is a support link for people who do not need support. */}
             <a href="mailto:support@hexception.com?subject=BLUFOR%20Planning" className="no-underline">Support</a>
-            <span aria-hidden> · </span>
+            <span aria-hidden>·</span>
             <span>© 2026 Hexception</span>
           </span>
         </div>
