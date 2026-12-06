@@ -18,7 +18,11 @@ public sealed record PlanFacts(
     string? ShortName,
     string? SideColor,
     string? OpforName,
-    int? Cap);
+    int? Cap,
+    /// <summary>Optional times of day within the dates (#993, board C01).</summary>
+    TimeOnly? StartsAtTime = null,
+    TimeOnly? EndsAtTime = null,
+    TimeOnly? GateOpensAtTime = null);
 
 public sealed record DuplicatePlanRequest(Guid[]? CopyInfoSectionIds);
 
@@ -37,7 +41,10 @@ public sealed record PlanDto(
     string OpforName,
     int? Cap,
     string Status,
-    string MyRole);
+    string MyRole,
+    TimeOnly? StartsAtTime,
+    TimeOnly? EndsAtTime,
+    TimeOnly? GateOpensAtTime);
 
 public sealed record PlanSummary(
     Guid Id,
@@ -261,8 +268,16 @@ public sealed class FactionPlanService(AppDbContext db, ICurrentUser me, IPlanAc
     {
         string eventName = Required(f.EventName, "eventName", "Give the event a name.", 200);
         string sideName = Required(f.SideName, "sideName", "Name your side.", 120);
-        if (f.StartsOn is { } s && f.EndsOn is { } e && e < s)
-            throw new ApiProblemException(400, "endsBeforeStart", "The end date is before the start date.");
+        /* END AFTER START, comparing the TIME as well when both days are the same. A one-day game
+         * that ends before it starts is the case a date-only check waves through, and it is the
+         * common one: most games are a single day. */
+        if (f.StartsOn is { } s && f.EndsOn is { } e)
+        {
+            if (e < s)
+                throw new ApiProblemException(400, "endsBeforeStart", "The end date is before the start date.");
+            if (e == s && f.StartsAtTime is { } st && f.EndsAtTime is { } et && et <= st)
+                throw new ApiProblemException(400, "endsBeforeStart", "The end time is before the start time.");
+        }
         if (f.TimeZone is { Length: > 0 } tz && !TimeZoneInfo.TryFindSystemTimeZoneById(tz, out _))
             throw new ApiProblemException(400, "badTimeZone", "That time zone is not known.");
         if (f.EventSiteUrl is { Length: > 0 } url &&
@@ -277,13 +292,16 @@ public sealed class FactionPlanService(AppDbContext db, ICurrentUser me, IPlanAc
         plan.SideName = sideName;
         plan.StartsOn = f.StartsOn;
         plan.EndsOn = f.EndsOn;
-        plan.TimeZone = Optional(f.TimeZone, 64);
-        plan.FieldName = Optional(f.FieldName, 200);
-        plan.EventSiteUrl = Optional(f.EventSiteUrl, 500);
-        plan.Description = Optional(f.Description, 20_000);
-        plan.ShortName = Optional(f.ShortName, 32);
+        plan.TimeZone = Optional(f.TimeZone, 64, "timeZone");
+        plan.StartsAtTime = f.StartsAtTime;
+        plan.EndsAtTime = f.EndsAtTime;
+        plan.GateOpensAtTime = f.GateOpensAtTime;
+        plan.FieldName = Optional(f.FieldName, 200, "fieldName");
+        plan.EventSiteUrl = Optional(f.EventSiteUrl, 500, "eventSiteUrl");
+        plan.Description = Optional(f.Description, 20_000, "description");
+        plan.ShortName = Optional(f.ShortName, 32, "shortName");
         if (!string.IsNullOrWhiteSpace(f.SideColor)) plan.SideColor = f.SideColor.ToUpperInvariant();
-        plan.OpforName = Optional(f.OpforName, 120) ?? (creating ? "OPFOR" : plan.OpforName);
+        plan.OpforName = Optional(f.OpforName, 120, "opforName") ?? (creating ? "OPFOR" : plan.OpforName);
         plan.Cap = f.Cap;
     }
 
@@ -295,11 +313,19 @@ public sealed class FactionPlanService(AppDbContext db, ICurrentUser me, IPlanAc
         return v;
     }
 
-    private static string? Optional(string? value, int max)
+    /// <summary>
+    /// An optional text fact, trimmed, with a ceiling.
+    ///
+    /// <para>The refusal names the FIELD: <c>fieldNameTooLong</c>, not a bare <c>tooLong</c>. C01
+    /// has five text inputs on one screen, and a form cannot mark the offending one from a reason
+    /// that does not say which it was. <see cref="Required"/> already worked this way.</para>
+    /// </summary>
+    private static string? Optional(string? value, int max, string field)
     {
         string v = (value ?? "").Trim();
         if (v.Length == 0) return null;
-        if (v.Length > max) throw new ApiProblemException(400, "tooLong", $"At most {max} characters.");
+        if (v.Length > max)
+            throw new ApiProblemException(400, field + "TooLong", $"At most {max} characters.");
         return v;
     }
 
@@ -321,7 +347,8 @@ public sealed class FactionPlanService(AppDbContext db, ICurrentUser me, IPlanAc
 
     private static PlanDto ToDto(FactionPlan p, PlanRole role) =>
         new(p.Id, p.EventName, p.StartsOn, p.EndsOn, p.TimeZone, p.FieldName, p.EventSiteUrl, p.Description,
-            p.SideName, p.ShortName, p.SideColor, p.OpforName, p.Cap, p.Status.ToString(), RoleName(role));
+            p.SideName, p.ShortName, p.SideColor, p.OpforName, p.Cap, p.Status.ToString(), RoleName(role),
+            p.StartsAtTime, p.EndsAtTime, p.GateOpensAtTime);
 }
 
 public sealed record StaffDto(Guid AccountId, string? DisplayName, string Email, string Role, DateTimeOffset AddedAt);

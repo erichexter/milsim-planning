@@ -230,6 +230,9 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Property<string>("Description")
                         .HasColumnType("text");
 
+                    b.Property<TimeOnly?>("EndsAtTime")
+                        .HasColumnType("time without time zone");
+
                     b.Property<DateOnly?>("EndsOn")
                         .HasColumnType("date");
 
@@ -245,6 +248,9 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Property<string>("FieldName")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<TimeOnly?>("GateOpensAtTime")
+                        .HasColumnType("time without time zone");
 
                     b.Property<DateTimeOffset?>("JoinLinkClosedAt")
                         .HasColumnType("timestamp with time zone");
@@ -277,6 +283,9 @@ namespace MilsimPlanning.Api.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)");
+
+                    b.Property<TimeOnly?>("StartsAtTime")
+                        .HasColumnType("time without time zone");
 
                     b.Property<DateOnly?>("StartsOn")
                         .HasColumnType("date");
