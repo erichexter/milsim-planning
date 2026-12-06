@@ -180,7 +180,14 @@ public sealed class ResendEmailService(
     internal static bool IsWorthRetrying(Exception ex) => ex switch
     {
         ResendException { IsTransient: true } => true,
-        ResendException r => (int)r.StatusCode is 408 or 429 or >= 500,
+        /* StatusCode is NULLABLE on a ResendException: the client leaves it unset when the failure
+         * happened before a response (a DNS failure, a dropped connection). Casting it blind throws
+         * inside the retry decision, which turns a retryable network blip into an unhandled error.
+         *
+         * No status means no response arrived, so it is worth retrying -- the same reading as
+         * HttpRequestException below. Pre-existing; found by building --no-incremental (#1000). */
+        ResendException { StatusCode: null } => true,
+        ResendException r => (int)r.StatusCode! is 408 or 429 or >= 500,
         HttpRequestException => true,   // the connection itself failed
         TimeoutException => true,
         /* HttpClient's own timeout. By the time it fires, the request may already have been

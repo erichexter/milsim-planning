@@ -49,9 +49,14 @@ public sealed class AnnouncementService(
         string body = Problems.Required(request.Body, "body", "a message", 20_000);
 
         string side = await db.FactionPlans.Where(p => p.Id == planId).Select(p => p.SideName).FirstAsync(ct);
+        /* A PLACE TO CLAIM HAS NO ADDRESS, so it cannot receive an announcement (#1000).
+         *
+         * `AccountId != null` already excludes it, because nobody has claimed it. The email filter
+         * is here as well so the invariant is in the query rather than implied by another column:
+         * if the AccountId rule ever changes, this does not silently start sending to nowhere. */
         List<string> recipients = await db.EventPlayers
-            .Where(p => p.FactionPlanId == planId && p.AccountId != null)
-            .Select(p => p.Email)
+            .Where(p => p.FactionPlanId == planId && p.AccountId != null && p.Email != null)
+            .Select(p => p.Email!)
             .Distinct()
             .ToListAsync(ct);
 

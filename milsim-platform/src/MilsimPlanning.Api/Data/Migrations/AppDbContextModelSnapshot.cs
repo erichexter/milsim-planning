@@ -139,8 +139,19 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Property<string>("Callsign")
                         .HasColumnType("text");
 
+                    b.Property<DateTimeOffset?>("ClaimRevokedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("ClaimTokenExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ClaimTokenHash")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("ClaimedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Email")
-                        .IsRequired()
                         .HasColumnType("text");
 
                     b.Property<Guid>("FactionPlanId")
@@ -171,6 +182,10 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AccountId");
+
+                    b.HasIndex("ClaimTokenHash")
+                        .IsUnique()
+                        .HasFilter("\"ClaimTokenHash\" IS NOT NULL");
 
                     b.HasIndex("PlatoonId");
 

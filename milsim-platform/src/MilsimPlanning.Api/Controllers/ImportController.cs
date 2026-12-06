@@ -20,7 +20,7 @@ public sealed record PasteRequest(string? Text);
 [ApiController]
 [Route("api/plans/{planId:guid}/import")]
 [Authorize]
-public sealed class ImportController(ImportService import) : ControllerBase
+public sealed class ImportController(ImportService import, ImportCommitService commit) : ControllerBase
 {
     /// <summary>
     /// Preview an uploaded roster. Writes nothing.
@@ -45,4 +45,20 @@ public sealed class ImportController(ImportService import) : ControllerBase
     [RequestSizeLimit(ImportService.MaxBytes + 64 * 1024)]
     public Task<ImportPreview> PreviewText(Guid planId, [FromBody] PasteRequest body, CancellationToken ct) =>
         import.PreviewTextAsync(planId, body.Text ?? string.Empty, ct);
+
+    /// <summary>
+    /// Write a previewed import to the roster.
+    ///
+    /// <para>The CLIENT sends the preview back. That is deliberate: the leader corrected the column
+    /// mapping and dropped rows in the preview, and those corrections are the preview. Re-parsing
+    /// the file here would throw them away.</para>
+    ///
+    /// <para>It is still validated. The service checks the caller's role on the plan, re-reads the
+    /// roster to stay idempotent on an address, and drops every field the roster is not allowed to
+    /// hold, whatever the body claims.</para>
+    /// </summary>
+    [HttpPost("commit")]
+    [RequestSizeLimit(ImportService.MaxBytes + 64 * 1024)]
+    public async Task<ImportResult> Commit(Guid planId, [FromBody] ImportPreview preview, CancellationToken ct) =>
+        await commit.CommitAsync(planId, preview, ct);
 }

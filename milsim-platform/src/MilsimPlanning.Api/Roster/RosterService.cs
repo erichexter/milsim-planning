@@ -47,9 +47,15 @@ public sealed class RosterService(AppDbContext db, IPlanAccess access, IActivity
 
         var byEmail = rows.ToDictionary(r => Normalize(r.Email));
         List<string> emails = byEmail.Keys.ToList();
+        /* This path matches rows BY EMAIL, so a place to claim cannot take part: it has none, and
+         * there is nothing to match it on. Unclaimed places are left exactly as they are (#1000).
+         *
+         * Not an oversight that they are skipped. The old CSV import has no way to say "this row is
+         * the place I made for Dana", and inventing one here would be the import library's job
+         * (#1000's commit half), not this path's. */
         Dictionary<string, EventPlayer> existing = await db.EventPlayers
-            .Where(p => p.FactionPlanId == planId && emails.Contains(p.Email))
-            .ToDictionaryAsync(p => p.Email, ct);
+            .Where(p => p.FactionPlanId == planId && p.Email != null && emails.Contains(p.Email))
+            .ToDictionaryAsync(p => p.Email!, ct);
 
         int added = 0, updated = 0;
         foreach ((string email, RosterImportRow row) in byEmail)

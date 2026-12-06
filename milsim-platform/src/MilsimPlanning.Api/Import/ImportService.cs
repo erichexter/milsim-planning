@@ -41,9 +41,12 @@ public sealed class ImportService(AppDbContext db, IPlanAccess access)
             .FirstOrDefaultAsync(ct)
             ?? throw new ApiProblemException(404, "noSuchPlan", "That plan does not exist.");
 
+        /* Addresses already on this side, for the library's duplicate check. Places to claim have
+         * none, so they cannot collide with an imported row by address (#1000). They can still
+         * collide by CALLSIGN, which is the list below. */
         List<string> emails = await db.EventPlayers.AsNoTracking()
-            .Where(p => p.FactionPlanId == planId)
-            .Select(p => p.Email)
+            .Where(p => p.FactionPlanId == planId && p.Email != null)
+            .Select(p => p.Email!)
             .ToListAsync(ct);
 
         List<string> callsigns = await db.EventPlayers.AsNoTracking()
@@ -54,8 +57,12 @@ public sealed class ImportService(AppDbContext db, IPlanAccess access)
         return new ImportOptions
         {
             SideFilter = plan.ShortName,
+            /* OfType<string>() rather than a cast: it drops the nulls instead of promising there
+              * are none. A plan with no short name is ordinary, and the library must not be handed
+              * a null synonym to match sides against. */
             SideSynonyms = new[] { plan.SideName, plan.ShortName }
                 .Where(s => !string.IsNullOrWhiteSpace(s))
+                .OfType<string>()
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList(),
             ExistingEmails = emails,
