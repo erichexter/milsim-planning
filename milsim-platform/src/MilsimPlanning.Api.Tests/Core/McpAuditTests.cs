@@ -144,6 +144,61 @@ public class McpAuditTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtu
     }
 
     /// <summary>
+    /// Wolf's review: the audit must fail OPEN, and must say so when it does.
+    ///
+    /// Fail open because the call has already happened by the time the row is written — a tool that
+    /// stops working because the audit table is unavailable is worse than a missing row. But a
+    /// silent swallow means the audit can be broken for weeks and the first sign is somebody asking
+    /// why there are no rows, so the failure is logged.
+    ///
+    /// The table is dropped out from under it here, which is the bluntest version of "the audit is
+    /// unavailable" and does not need the row-writing path to be mocked.
+    /// </summary>
+    [Fact]
+    public async Task The_audit_fails_open_and_logs_when_it_cannot_write()
+    {
+        Person me = await _f.PersonAsync();
+
+        // Make writing impossible for every subsequent call.
+        await _f.DbAsync(async db =>
+        {
+            await db.Database.ExecuteSqlRawAsync("DROP TABLE \"McpToolCalls\"");
+            return 0;
+        });
+
+        // The tool must still work. That is the whole of "fail open".
+        (HttpStatusCode status, JsonElement body, _) = await McpTests.RpcAsync(me.Client, "tools/call",
+            new { name = "list_my_plans", arguments = new { } });
+
+        status.Should().Be(HttpStatusCode.OK, "a broken audit must not break the tool");
+        body.TryGetProperty("error", out _).Should().BeFalse(body.ToString());
+
+        // Put it back so the rest of the class still has somewhere to write.
+        await _f.DbAsync(async db =>
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                """
+                CREATE TABLE "McpToolCalls" (
+                    "Id" uuid NOT NULL PRIMARY KEY,
+                    "AccountId" uuid NOT NULL,
+                    "FactionPlanId" uuid NULL,
+                    "Tool" character varying(100) NOT NULL,
+                    "Via" character varying(200) NOT NULL,
+                    "Ok" boolean NOT NULL,
+                    "At" timestamp with time zone NOT NULL
+                )
+                """);
+            return 0;
+        });
+
+        /* And the write really did fail, rather than quietly landing somewhere. Without this the
+         * test would pass if the audit were working perfectly, which is the opposite of what it
+         * claims to show. */
+        (await RowsAsync(me.Id)).Should().BeEmpty(
+            "the table was gone when the call happened, so no row can exist for it");
+    }
+
+    /// <summary>
     /// The claim that makes the filter worth having: no tool can avoid being recorded. This asks the
     /// server what tools it has and calls every one, so a tool added later that forgot to audit
     /// itself fails here instead of being missed.

@@ -74,11 +74,26 @@ public static class McpAudit
             });
             await db.SaveChangesAsync();
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // Auditing must not turn a working call into a failed one. A lost row is bad; a tool
-            // that stops working because the audit table is unavailable is worse, and the call has
-            // already happened by the time we get here either way.
+            /* FAIL OPEN, BUT SAY SO (Wolf, review of #1113).
+             *
+             * Auditing must not turn a working call into a failed one: the call has already happened
+             * by the time we get here, and a tool that stops working because the audit table is
+             * unavailable is worse than a missing row.
+             *
+             * But swallowing it silently means the audit can be broken for weeks and the first sign
+             * is somebody asking why there are no rows. A log line is the difference between a gap
+             * that is noticed and one that is discovered. */
+            try
+            {
+                services.GetService<ILoggerFactory>()?.CreateLogger(typeof(McpAudit).FullName!)
+                    .LogError(ex, "MCP audit row for tool {Tool} could not be written; the call itself was unaffected", tool);
+            }
+            catch
+            {
+                // Logging the failure to log is where this stops.
+            }
         }
     }
 }
