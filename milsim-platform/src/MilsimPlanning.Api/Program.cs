@@ -84,6 +84,10 @@ builder.Services.AddHostedService<NotificationWorker>();
 // Upload slots, their byte quotas, and the sweeper that keeps an abandoned slot from holding a plan's
 // quota hostage (M0 review B2).
 builder.Services.Configure<UploadQuotaOptions>(builder.Configuration.GetSection(UploadQuotaOptions.Section));
+
+// How much mail one plan may send in a day (M0 review M2).
+builder.Services.Configure<MilsimPlanning.Api.Announcements.AnnouncementLimits>(
+    builder.Configuration.GetSection(MilsimPlanning.Api.Announcements.AnnouncementLimits.Section));
 builder.Services.AddScoped<UploadSlotService>();
 builder.Services.AddHostedService<OrphanUploadSweeper>();
 

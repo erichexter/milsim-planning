@@ -21,8 +21,11 @@ public sealed class RosterChangeRequestService(
     ICurrentUser me,
     IActivityLog activity,
     INotificationQueue notifications,
-    TimeProvider clock)
+    TimeProvider clock,
+    Microsoft.Extensions.Options.IOptions<MilsimPlanning.Api.Announcements.AnnouncementLimits> limits)
 {
+    private MilsimPlanning.Api.Announcements.AnnouncementLimits Limits => limits.Value;
+
     // ── The player's side ────────────────────────────────────────────────────
 
     /// <summary>One pending request per player per plan.</summary>
@@ -169,9 +172,28 @@ public sealed class RosterChangeRequestService(
         request.ResolvedAt = clock.GetUtcNow().UtcDateTime;
     }
 
+    /// <summary>
+    /// The one place a decision email is queued, which is why the daily limit is enforced here rather
+    /// than at each of the three callers: a limit applied at some of them is not a limit
+    /// (M0 review M2).
+    /// </summary>
     private async Task NotifyAsync(Guid planId, EventPlayer player, string decision, string summary, string? note, CancellationToken ct)
     {
         if (player.AccountId is null) return;
+
+        DateTimeOffset since = clock.GetUtcNow() - TimeSpan.FromHours(Math.Max(1, Limits.WindowHours));
+        int sentToday = await db.PlanActivities
+            .CountAsync(a => a.FactionPlanId == planId
+                             && a.Action == "changeDecision.emailed"
+                             && a.At > since, ct);
+
+        if (sentToday >= Limits.MaxDecisionsPerPlanPerDay)
+        {
+            throw new ApiProblemException(429, "tooManyDecisionEmails",
+                $"This plan has sent its {Limits.MaxDecisionsPerPlanPerDay} roster decision emails for "
+                + "today. The decision is recorded; the player can be told tomorrow.");
+        }
+
         string eventName = await db.FactionPlans.Where(p => p.Id == planId).Select(p => p.EventName).FirstAsync(ct);
         await notifications.EnqueueAsync(new RosterChangeDecisionJob(player.Email, player.Name, eventName, decision, summary, note), ct);
     }
