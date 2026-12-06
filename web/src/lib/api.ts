@@ -92,6 +92,9 @@ export const get = <T>(path: string) => api<T>(path)
 export const put = <T>(path: string, body: unknown) => api<T>(path, { method: 'PUT', body: JSON.stringify(body) })
 export const post = <T>(path: string, body?: unknown) =>
   api<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
+export const patch = <T>(path: string, body: unknown) =>
+  api<T>(path, { method: 'PATCH', body: JSON.stringify(body) })
+export const del = <T>(path: string) => api<T>(path, { method: 'DELETE' })
 
 // ── Planning API shapes ──────────────────────────────────────────────────────
 
@@ -125,6 +128,43 @@ export interface PlanSummary {
   fieldName: string | null
   status: 'Draft' | 'Recruiting' | 'InTracking' | 'Ended'
   myRole: PlanRole
+}
+
+/** The staff table on Faction settings, S03 (#1010). */
+export interface StaffMember {
+  accountId: string
+  displayName: string | null
+  email: string
+  role: 'owner' | 'coLeader'
+  emailConfirmed: boolean
+  addedAt: string
+}
+
+export interface PendingInvite {
+  id: string
+  email: string
+  createdAt: string
+  expiresAt: string
+}
+
+export interface StaffView {
+  /** The short name, for the headings: "Raven's leaders". */
+  shortName: string
+  staff: StaffMember[]
+  invites: PendingInvite[]
+}
+
+/** The co-leader invitation page, A05 (#1010). */
+export interface InvitePageView {
+  invitedBy: string
+  sideName: string
+  shortName: string
+  eventName: string
+  startsOn: string | null
+  endsOn: string | null
+  fieldName: string | null
+  email: string
+  expiresAt: string
 }
 
 export interface MyPlans {

@@ -42,7 +42,15 @@ public sealed class StaffService(
 
         /* The owner first, then co-leaders by when they joined. S03 draws the owner at the top and
          * a leader scanning the table expects to find themselves where they were last time. */
+        /* The SHORT name, for the headings. S03 writes "Raven's leaders" and "Head count (Raven
+         * total)", not the full "Task Force Raven": inside one side the long form is noise. */
+        string shortName = await db.FactionPlans
+            .Where(p => p.Id == planId)
+            .Select(p => p.ShortName ?? p.SideName)
+            .FirstAsync(ct);
+
         return new StaffView(
+            shortName,
             staff.OrderByDescending(s => s.Role == "owner").ThenBy(s => s.AddedAt).ToList(),
             invites.OrderBy(i => i.CreatedAt).ToList());
     }
@@ -295,7 +303,7 @@ public sealed record StaffMember(
 
 public sealed record PendingInvite(Guid Id, string Email, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt);
 
-public sealed record StaffView(IReadOnlyList<StaffMember> Staff, IReadOnlyList<PendingInvite> Invites);
+public sealed record StaffView(string ShortName, IReadOnlyList<StaffMember> Staff, IReadOnlyList<PendingInvite> Invites);
 
 /// <summary>The token appears here and nowhere else.</summary>
 public sealed record InviteMade(Guid Id, string Email, string Token, DateTimeOffset ExpiresAt, bool Resent);

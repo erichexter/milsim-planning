@@ -47,6 +47,8 @@ const BOARDS: Record<string, string> = {
   O05: 'o05-my-plans-could-not-load',
   S01: 's01-account-settings',
   X01: 'x01-offline-banner-unsaved',
+  A05: 'a05-co-leader-invite-confirm-email-accept',
+  S03: 's03-raven-co-leaders-and-permissions',
 }
 
 for (const id of ONLY) {
@@ -104,6 +106,71 @@ for (const { w, h } of WIDTHS) {
       await expect(page.getByTestId('first-run')).toBeVisible()
       await expect(page.getByRole('heading', { name: 'Run your side like a unit' })).toBeVisible()
       await shot(page, 'O02', w)
+    })
+
+    /* S03 (#1010). BARON leads Raven, so this signs in as him and opens the side's settings. The
+     * plan sidebar is #1009's, so this shoots the panel. */
+    /* A05 (#1010). BARON invites somebody who has no account yet, then that person opens the link.
+     * A brand new account has an unconfirmed address, which is exactly the state the board draws:
+     * step 1 "Confirm your email first", step 2 accept or decline. */
+    test('A05 co-leader invite', async ({ page }) => {
+      test.skip(!wanted('A05'), 'not in SHOTS_BOARDS')
+      const invitee = `co.lead${w}.${Date.now() % 100000}@example.com`
+
+      await signIn(page)
+      await page.goto('/plan/plans')
+      /* Wait for the list to RENDER before asking the API. Going straight to evaluate raced the
+       * sign-in: the token was not in storage yet, the call came back 401 with an empty body, and
+       * res.json() threw "Unexpected end of JSON input". It failed at 1440 and passed at 390. */
+      await expect(page.getByRole('heading', { name: 'My plans' })).toBeVisible()
+
+      const token = await page.evaluate(async (email) => {
+        const auth = { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}` }
+        const plansRes = await fetch('/plan/api/plans', { headers: auth })
+        if (!plansRes.ok) return null
+        const plans = await plansRes.json()
+        const planId = plans.lead?.[0]?.id
+        if (!planId) return null
+        const res = await fetch(`/plan/api/plans/${planId}/staff/invites`, {
+          method: 'POST',
+          headers: { ...auth, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email }),
+        })
+        if (!res.ok) return null
+        return (await res.json()).token as string
+      }, invitee)
+      if (!token) throw new Error('the invitation was not made, so there is no A05 to shoot')
+
+      // Now as the invited person, who has no account until they sign in.
+      await page.context().clearCookies()
+      await page.evaluate(() => window.localStorage.clear())
+      await signIn(page, invitee, 'invited-password')
+      await page.goto(`/plan/staff-invite/${token}`)
+
+      await expect(page.getByTestId('invite-heading')).toContainText('asks you to co-lead')
+      await shot(page, 'A05', w)
+    })
+
+    test('S03 co-leaders and permissions', async ({ page }) => {
+      test.skip(!wanted('S03'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await page.goto('/plan/plans')
+
+      const planId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
+      })
+      if (!planId) throw new Error('this account leads no side, so there are no faction settings to shoot')
+
+      await page.goto(`/plan/plans/${planId}/settings`)
+      await expect(page.getByTestId('faction-settings')).toBeVisible()
+
+      /* REAL rows, not an empty table. A loaded page whose staff never arrived looks like a side
+       * with no leaders rather than a broken fetch. */
+      await expect(page.getByTestId('staff-rows').locator('tr')).not.toHaveCount(0)
+      await shot(page, 'S03', w)
     })
 
     test('DS1 tokens', async ({ page }) => {
