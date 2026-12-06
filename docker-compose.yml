@@ -39,6 +39,11 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
+      # First init can take 160+ s on the shared wolf-prime box under load (2026-12-06 go-live: 164 s;
+      # #1107). Failures inside start_period do not count, and start_interval polls fast meanwhile,
+      # so a fast start is still reported healthy in seconds.
+      start_period: 300s
+      start_interval: 2s
     mem_limit: 256m
 
   fake-tracking:

@@ -118,7 +118,7 @@ jobs:
       - name: Start the stack
         run: |
           set -euo pipefail
-          docker compose up -d --build --wait --wait-timeout 180 planning-pg fake-tracking
+          docker compose up -d --build --wait --wait-timeout 360 planning-pg fake-tracking
           docker compose up -d --build edge planning
           port=$(docker compose port edge 80 | sed 's/.*://')
           echo "PLANNING_URL=http://127.0.0.1:$port" >> "$GITHUB_ENV"
