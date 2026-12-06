@@ -19,6 +19,27 @@ public class FactionPlan
     public DateOnly? EndsOn { get; set; }
     /// <summary>IANA time zone id, from the field (C01).</summary>
     public string? TimeZone { get; set; }
+
+    // ── Times of day (#993, board C01) ────────────────────────────────────────────────────────
+    //
+    // The DATE is the required fact and stays a DateOnly. These three are optional times within
+    // those dates, which is what C01 draws: "Sat, Dec 12, 2026 · 09:00".
+    //
+    // They are separate columns rather than a change to StartsOn and EndsOn. Review 2 M11 asks only
+    // for an optional gate time, and widening the two dates into instants would touch every path
+    // that sorts, formats or compares a plan date, for no gain this issue needs.
+
+    /// <summary>When the game starts on <see cref="StartsOn"/>. Local to <see cref="TimeZone"/>.</summary>
+    public TimeOnly? StartsAtTime { get; set; }
+
+    /// <summary>When it ends on <see cref="EndsOn"/>.</summary>
+    public TimeOnly? EndsAtTime { get; set; }
+
+    /// <summary>
+    /// When the gate opens, on the start date. Optional, per review 2 M11: a scheduled send and the
+    /// player-facing screens show a gate time, and C01 never asked for one.
+    /// </summary>
+    public TimeOnly? GateOpensAtTime { get; set; }
     public string? FieldName { get; set; }
     public string? EventSiteUrl { get; set; }
     public string? Description { get; set; }
