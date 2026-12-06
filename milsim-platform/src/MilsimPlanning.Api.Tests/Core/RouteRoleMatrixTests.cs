@@ -186,6 +186,10 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         ["POST api/plans/{planId:guid}/recruiting/approvals/{rowId:guid}"] = _ => null,
         ["DELETE api/plans/{planId:guid}/recruiting/approvals/{rowId:guid}"] = _ => null,
 
+        /* Not a staff route: the caller is somebody who was offered a place. A stranger gets 404,
+         * the same as every other plan route, so the matrix can check it the same way. */
+        ["POST api/join/offers/{planId:guid}/accept"] = _ => null,
+
         /* A commit takes a preview back. The shape matters more than the content here: the matrix
          * asks whether the route REFUSES the wrong caller, and a body the model binder rejects
          * would answer 400 for everyone and look like a refusal. */
@@ -220,6 +224,12 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         "GET api/plans/{planId:guid}/units",
         "GET api/plans/{planId:guid}/change-requests/mine",
         "POST api/plans/{planId:guid}/change-requests",
+
+        /* Taking a place that was offered after a waitlist (#1003). This one is FOR a player: the
+         * caller is on the roster and a place is being held for them, so staff access would be the
+         * wrong rule. Somebody with no offer gets 409, and somebody not on the plan at all gets
+         * 404, identical to a plan that does not exist. */
+        "POST api/join/offers/{planId:guid}/accept",
 
         /* Found by the matrix rather than assumed, and each one is a real player permission backed
          * by RequireAsync(planId, PlanRole.Player) in the service:

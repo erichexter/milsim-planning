@@ -62,6 +62,12 @@ public sealed class JoinController(RecruitingService recruiting) : ControllerBas
     [Authorize]
     public Task<JoinOutcome> Join(string slug, [FromBody] JoinRequest? body, CancellationToken ct) =>
         recruiting.JoinAsync(slug, body?.Name, body?.Callsign, ct);
+
+    /// <summary>Take a place that is being held for you after a waitlist offer.</summary>
+    [HttpPost("offers/{planId:guid}/accept")]
+    [Authorize]
+    public Task<JoinOutcome> AcceptOffer(Guid planId, CancellationToken ct) =>
+        recruiting.AcceptOfferAsync(planId, ct);
 }
 
 public sealed record JoinRequest(string? Name, string? Callsign);

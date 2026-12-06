@@ -244,6 +244,169 @@ public class RecruitingTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
     }
 
     [Fact]
+    public async Task A_place_that_frees_up_is_offered_to_whoever_waited_longest()
+    {
+        await SettingsAsync(new { cap = 1, approveOffListJoins = false });
+        string slug = await OpenLinkAsync();
+
+        Person first = await ConfirmedPersonAsync();
+        await first.Client.PostAsJsonAsync($"api/join/{slug}", new { name = "First" });
+
+        Person earlier = await ConfirmedPersonAsync();
+        await earlier.Client.PostAsJsonAsync($"api/join/{slug}", new { name = "Earlier" });
+        Person later = await ConfirmedPersonAsync();
+        await later.Client.PostAsJsonAsync($"api/join/{slug}", new { name = "Later" });
+
+        (await RowAsync(earlier.Email)).Status.Should().Be(RosterStatus.Waitlisted);
+        (await RowAsync(later.Email)).Status.Should().Be(RosterStatus.Waitlisted);
+
+        // The one place frees up.
+        await _f.DbAsync(async db =>
+        {
+            EventPlayer row = await db.EventPlayers.FirstAsync(p => p.FactionPlanId == _planId && p.Email == first.Email);
+            row.Status = RosterStatus.Lapsed;
+            return await db.SaveChangesAsync();
+        });
+
+        // Reading the page settles offers, which is where the waitlist moves.
+        await _owner.Client.GetFromJsonAsync<JsonElement>($"api/plans/{_planId}/recruiting");
+
+        (await RowAsync(earlier.Email)).Status.Should().Be(RosterStatus.Offered,
+            "longest wait first: any other order makes the waitlist a lottery");
+        (await RowAsync(later.Email)).Status.Should().Be(RosterStatus.Waitlisted,
+            "one place freed, so exactly one offer");
+    }
+
+    [Fact]
+    public async Task An_offer_holds_a_place_so_nobody_else_can_take_it()
+    {
+        await SettingsAsync(new { cap = 1, approveOffListJoins = false });
+        string slug = await OpenLinkAsync();
+
+        Person holder = await ConfirmedPersonAsync();
+        await holder.Client.PostAsJsonAsync($"api/join/{slug}", new { name = "Holder" });
+        await _f.DbAsync(async db =>
+        {
+            EventPlayer row = await db.EventPlayers.FirstAsync(p => p.FactionPlanId == _planId && p.Email == holder.Email);
+            row.Status = RosterStatus.Offered;
+            row.OfferExpiresAt = DateTimeOffset.UtcNow.AddHours(48);
+            return await db.SaveChangesAsync();
+        });
+
+        Person next = await ConfirmedPersonAsync();
+        HttpResponseMessage res = await next.Client.PostAsJsonAsync($"api/join/{slug}", new { name = "Next" });
+
+        (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetInt32()
+            .Should().Be((int)RosterStatus.Waitlisted, "a held place is a taken place");
+    }
+
+    [Fact]
+    public async Task An_offer_that_runs_out_lapses_and_the_place_moves_on()
+    {
+        await SettingsAsync(new { cap = 1, approveOffListJoins = false });
+        string slug = await OpenLinkAsync();
+
+        Person lapsing = await ConfirmedPersonAsync();
+        await lapsing.Client.PostAsJsonAsync($"api/join/{slug}", new { name = "Lapsing" });
+
+        Person waiting = await ConfirmedPersonAsync();
+        await waiting.Client.PostAsJsonAsync($"api/join/{slug}", new { name = "Waiting" });
+
+        // The first person's offer ran out yesterday.
+        await _f.DbAsync(async db =>
+        {
+            EventPlayer row = await db.EventPlayers.FirstAsync(p => p.FactionPlanId == _planId && p.Email == lapsing.Email);
+            row.Status = RosterStatus.Offered;
+            row.OfferExpiresAt = DateTimeOffset.UtcNow.AddDays(-1);
+            return await db.SaveChangesAsync();
+        });
+
+        await _owner.Client.GetFromJsonAsync<JsonElement>($"api/plans/{_planId}/recruiting");
+
+        (await RowAsync(lapsing.Email)).Status.Should().Be(RosterStatus.Lapsed);
+        (await RowAsync(waiting.Email)).Status.Should().Be(RosterStatus.Offered,
+            "the place moves to the next person rather than sitting empty");
+    }
+
+    [Fact]
+    public async Task Accepting_an_offer_puts_you_on_the_side()
+    {
+        await SettingsAsync(new { cap = 2, approveOffListJoins = false });
+        string slug = await OpenLinkAsync();
+
+        Person person = await ConfirmedPersonAsync();
+        await person.Client.PostAsJsonAsync($"api/join/{slug}", new { name = "Person" });
+        await _f.DbAsync(async db =>
+        {
+            EventPlayer row = await db.EventPlayers.FirstAsync(p => p.FactionPlanId == _planId && p.Email == person.Email);
+            row.Status = RosterStatus.Offered;
+            row.OfferExpiresAt = DateTimeOffset.UtcNow.AddHours(48);
+            return await db.SaveChangesAsync();
+        });
+
+        HttpResponseMessage res = await person.Client.PostAsync($"api/join/offers/{_planId}/accept", null);
+        res.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        EventPlayer after = await RowAsync(person.Email);
+        after.Status.Should().Be(RosterStatus.OnTheSide);
+        after.OfferExpiresAt.Should().BeNull("the place is theirs, not held any more");
+    }
+
+    [Fact]
+    public async Task You_cannot_accept_a_place_that_was_never_offered()
+    {
+        await SettingsAsync(new { cap = 2 });
+        string slug = await OpenLinkAsync();
+
+        Person person = await ConfirmedPersonAsync();
+        await person.Client.PostAsJsonAsync($"api/join/{slug}", new { name = "Person" });
+
+        HttpResponseMessage res = await person.Client.PostAsync($"api/join/offers/{_planId}/accept", null);
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await res.Content.ReadAsStringAsync()).Should().Contain("noOffer");
+    }
+
+    [Fact]
+    public async Task A_closed_link_ends_every_offer()
+    {
+        // The board: 48 hours, or until the link closes, whichever is sooner.
+        await SettingsAsync(new { cap = 1, approveOffListJoins = false });
+        string slug = await OpenLinkAsync();
+
+        Person person = await ConfirmedPersonAsync();
+        await person.Client.PostAsJsonAsync($"api/join/{slug}", new { name = "Person" });
+        await _f.DbAsync(async db =>
+        {
+            EventPlayer row = await db.EventPlayers.FirstAsync(p => p.FactionPlanId == _planId && p.Email == person.Email);
+            row.Status = RosterStatus.Offered;
+            row.OfferExpiresAt = DateTimeOffset.UtcNow.AddHours(48);
+            return await db.SaveChangesAsync();
+        });
+
+        await _owner.Client.DeleteAsync($"api/plans/{_planId}/recruiting/link");
+        await _owner.Client.GetFromJsonAsync<JsonElement>($"api/plans/{_planId}/recruiting");
+
+        (await RowAsync(person.Email)).Status.Should().Be(RosterStatus.Lapsed,
+            "recruiting is over, so a held place is one nobody can take");
+    }
+
+    [Fact]
+    public async Task A_stranger_cannot_tell_a_real_plan_from_a_made_up_one()
+    {
+        /* Found by the route matrix. Settling offers before looking the caller up read the plan,
+         * which answered 404 for a made-up id and 409 for a real one. */
+        Person stranger = await ConfirmedPersonAsync();
+
+        HttpResponseMessage real = await stranger.Client.PostAsync($"api/join/offers/{_planId}/accept", null);
+        HttpResponseMessage fake = await stranger.Client.PostAsync($"api/join/offers/{Guid.NewGuid()}/accept", null);
+
+        real.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        fake.StatusCode.Should().Be(real.StatusCode);
+        (await fake.Content.ReadAsStringAsync()).Should().Be(await real.Content.ReadAsStringAsync(),
+            "the two answers must be identical, byte for byte");
+    }
+
+    [Fact]
     public async Task A_closed_link_does_not_take_joins()
     {
         string slug = await OpenLinkAsync();

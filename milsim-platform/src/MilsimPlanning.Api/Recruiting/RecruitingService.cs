@@ -28,6 +28,7 @@ public sealed class RecruitingService(
     public async Task<RecruitingView> ViewAsync(Guid planId, CancellationToken ct)
     {
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        await SettleOffersAsync(planId, ct);
         FactionPlan plan = await PlanAsync(planId, ct);
 
         var counts = await db.EventPlayers
@@ -184,6 +185,7 @@ public sealed class RecruitingService(
         /* NOT on the imported list. The two switches decide what happens now, in this order: a full
          * side waitlists before approval is considered, because a place they cannot have is not
          * something to approve. */
+        await SettleOffersAsync(plan.Id, ct);
         int taken = await PlacesTakenAsync(plan.Id, ct);
         bool full = plan.Cap is { } cap && taken >= cap;
 
@@ -257,6 +259,105 @@ public sealed class RecruitingService(
 
         row.Status = RosterStatus.Lapsed;
         await db.SaveChangesAsync(ct);
+    }
+
+    // ── Offers ────────────────────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Expire offers that ran out, then hand every free place to the people who have waited
+    /// longest.
+    ///
+    /// <para>Called at the top of the leader's view and of a join, rather than from a background
+    /// job. The two places that read or change how full a side is are the two places where a stale
+    /// offer would give a wrong answer, so the state is settled there and nothing can drift while
+    /// nobody is looking.</para>
+    /// </summary>
+    public async Task SettleOffersAsync(Guid planId, CancellationToken ct)
+    {
+        FactionPlan plan = await PlanAsync(planId, ct);
+        DateTimeOffset now = clock.GetUtcNow();
+
+        /* An offer also dies when the link closes or the side goes to Tracking, which is what the
+         * board means by "whichever is sooner". Recruiting is over, so a held place is just a
+         * place nobody can take. */
+        bool recruitingOver = !IsLinkOpen(plan, now);
+
+        List<EventPlayer> offered = await db.EventPlayers
+            .Where(p => p.FactionPlanId == planId && p.Status == RosterStatus.Offered)
+            .ToListAsync(ct);
+
+        foreach (EventPlayer o in offered)
+            if (recruitingOver || o.OfferExpiresAt is null || o.OfferExpiresAt <= now)
+            {
+                o.Status = RosterStatus.Lapsed;
+                o.OfferExpiresAt = null;
+            }
+
+        if (plan.WaitlistWhenFull && plan.Cap is { } cap && !recruitingOver)
+        {
+            int held = await db.EventPlayers.CountAsync(
+                p => p.FactionPlanId == planId
+                     && (p.Status == RosterStatus.OnTheSide || p.Status == RosterStatus.Offered), ct)
+                - offered.Count(o => o.Status == RosterStatus.Lapsed);
+
+            int free = cap - held;
+            if (free > 0)
+            {
+                /* LONGEST WAIT FIRST. Any other order makes the waitlist a lottery, and the one
+                 * thing a person on it can be told is that waiting is how you get in. */
+                List<EventPlayer> next = await db.EventPlayers
+                    .Where(p => p.FactionPlanId == planId && p.Status == RosterStatus.Waitlisted)
+                    .OrderBy(p => p.JoinedByLinkAt ?? DateTimeOffset.MaxValue)
+                    .ThenBy(p => p.Id)
+                    .Take(free)
+                    .ToListAsync(ct);
+
+                foreach (EventPlayer person in next)
+                {
+                    person.Status = RosterStatus.Offered;
+
+                    /* The soonest of the three the board names: 48 hours, the link closing, or the
+                     * side going to Tracking. The third has no date, so it is handled above by
+                     * settling every offer once recruiting is over. */
+                    DateTimeOffset until = now + OfferLifetime;
+                    if (plan.JoinLinkClosesAt is { } closes && closes < until) until = closes;
+                    person.OfferExpiresAt = until;
+                }
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Take an offered place.</summary>
+    public async Task<JoinOutcome> AcceptOfferAsync(Guid planId, CancellationToken ct)
+    {
+        Account account = await gate.RequireAsync(ct);
+
+        /* THE CALLER'S OWN ROW FIRST, before the plan is touched at all.
+         *
+         * Settling offers reads the plan, which answers 404 when it does not exist. Doing that
+         * first let anybody with an account tell a real plan id from a made-up one, because a real
+         * one came back 409 and a made-up one 404. Ids are random, so this was not a way in, but
+         * it is the kind of difference the route matrix exists to catch, and it found this. */
+        bool onThisPlan = await db.EventPlayers
+            .AnyAsync(p => p.FactionPlanId == planId && p.Email == account.Email, ct);
+
+        if (!onThisPlan)
+            throw new ApiProblemException(404, "noOffer", "There is no place being held for you.");
+
+        await SettleOffersAsync(planId, ct);
+
+        EventPlayer? row = await db.EventPlayers
+            .FirstOrDefaultAsync(p => p.FactionPlanId == planId && p.Email == account.Email, ct);
+
+        if (row is null || row.Status != RosterStatus.Offered)
+            throw new ApiProblemException(409, "noOffer", "There is no place being held for you.");
+
+        row.Status = RosterStatus.OnTheSide;
+        row.OfferExpiresAt = null;
+        await db.SaveChangesAsync(ct);
+        return new JoinOutcome(planId, RosterStatus.OnTheSide, AlreadyOnTheList: true);
     }
 
     // ── Shared rules ──────────────────────────────────────────────────────────────────────────
