@@ -19,5 +19,34 @@ export default defineConfig([
       ecmaVersion: 2020,
       globals: globals.browser,
     },
+    rules: {
+      /* M0 #983. The CSP is `script-src 'self'` and the briefing is Markdown, so the way that gets
+       * undone is not a new <script> tag -- it is a plugin that turns Markdown back into raw HTML.
+       * `rehype-raw` is the usual one, and it is usually added by somebody making a legitimate
+       * formatting request work.
+       *
+       * A rule rather than a review note, because M1 brings Markdown rendering and the person adding
+       * it will not have read this issue. The build has to be the thing that says no.
+       *
+       * This catches the IMPORT; csp-guard.test.ts catches it arriving in package.json or a script
+       * tag reaching index.html, which an import rule cannot see. */
+      'no-restricted-imports': ['error', {
+        paths: [
+          { name: 'rehype-raw',
+            message: 'rehype-raw renders raw HTML from Markdown and defeats script-src self (#983).' },
+          { name: 'react-markdown/lib/ast-to-react',
+            message: 'Reaching into react-markdown internals bypasses the sanitising path (#983).' },
+        ],
+        patterns: [
+          { group: ['rehype-raw/*'],
+            message: 'rehype-raw renders raw HTML from Markdown and defeats script-src self (#983).' },
+        ],
+      }],
+      /* dangerouslySetInnerHTML is the same hole without a dependency. */
+      'no-restricted-syntax': ['error', {
+        selector: 'JSXAttribute[name.name="dangerouslySetInnerHTML"]',
+        message: 'dangerouslySetInnerHTML injects unsanitised HTML and defeats the CSP (#983).',
+      }],
+    },
   },
 ])
