@@ -5,6 +5,9 @@ import { defineConfig, devices } from '@playwright/test'
 export default defineConfig({
   testDir: './e2e',
   timeout: 30_000,
+  // CI shares wolf-prime with live services; under load a single API round trip has taken >5 s (2026-12-06:
+  // "Email confirmed" was on the page in the failure snapshot, just after the 5 s default ran out).
+  expect: { timeout: process.env.CI ? 15_000 : 5_000 },
   retries: 0,
   workers: 1,
   reporter: [['list']],
