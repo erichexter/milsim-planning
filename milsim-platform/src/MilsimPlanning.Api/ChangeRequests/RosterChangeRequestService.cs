@@ -196,6 +196,13 @@ public sealed class RosterChangeRequestService(
         // Nothing is sent to a player who has not proved their address, so nothing is counted either.
         if (player.AccountId is null) return;
 
+        // Under the same per-plan mail lock as announcements, and in one transaction with the row that
+        // records the send: counting and then inserting lets two callers both read "there is room"
+        // (pre-release review, minor).
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(4, {MilsimPlanning.Api.Announcements.AnnouncementService.PlanKey(planId)})", ct);
+
         DateTimeOffset since = clock.GetUtcNow() - TimeSpan.FromHours(Math.Max(1, Limits.WindowHours));
         int sentToday = await db.PlanActivities
             .CountAsync(a => a.FactionPlanId == planId && a.Action == DecisionEmailAction && a.At > since, ct);
@@ -213,6 +220,7 @@ public sealed class RosterChangeRequestService(
         // through here records it, which is the whole point.
         activity.Record(planId, DecisionEmailAction, $"{player.Name}: {decision}");
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
         await notifications.EnqueueAsync(new RosterChangeDecisionJob(player.Email, player.Name, eventName, decision, summary, note), ct);
     }

@@ -40,6 +40,18 @@ public class QuotaHardeningTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
     private static Task<HttpResponseMessage> AskAsync(Person owner, Guid planId, Guid sectionId, object body) =>
         owner.Client.PostAsJsonAsync($"api/plans/{planId}/info-sections/{sectionId}/attachments/upload-url", body);
 
+    /// <summary>
+    /// A PUT with no Content-Length, so the server cannot refuse it on the client's own word about the
+    /// size and the write itself has to be what bounds it.
+    /// </summary>
+    private static Task<HttpResponseMessage> ChunkedPutAsync(Person owner, string url, int bytes)
+    {
+        var content = new StreamContent(new MemoryStream(new byte[bytes]));
+        var request = new HttpRequestMessage(HttpMethod.Put, url) { Content = content };
+        request.Headers.TransferEncodingChunked = true;
+        return owner.Client.SendAsync(request);
+    }
+
     // ── a confirmed address before any disk ───────────────────────────────────
 
     [Fact]
@@ -144,6 +156,73 @@ public class QuotaHardeningTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
             .Where(u => u.FactionPlanId == planId)
             .SumAsync(u => u.DeclaredBytes));
         reserved.Should().Be(3000, "only the winner reserved anything");
+    }
+
+    // ── the write itself is bounded ───────────────────────────────────────────
+
+    [Fact]
+    public async Task Fifty_tiny_slots_filled_at_once_cannot_exceed_the_quota()
+    {
+        // The hole the pre-release review found. The old code reserved the DECLARED size at issue and
+        // then checked the excess after the bytes were down -- and that check cannot run under the
+        // reservation's lock. Fifty slots declaring one byte each, filled in parallel with far more,
+        // all read a stale total and every one of them passed.
+        await using var f = new PlanningApiFactory(pg.ConnectionString, new Dictionary<string, string?>
+        {
+            ["Uploads:MaxBytesPerPlan"] = "2000",
+            ["Uploads:MaxBytesPerAccount"] = "2000",
+            ["Uploads:MaxPendingSlotsPerAccount"] = "100",
+        });
+        (Person owner, Guid planId, Guid sectionId) = await PlanWithSectionAsync(f);
+
+        // Fifty slots, each declaring one byte: 50 bytes reserved against a 2,000-byte budget.
+        List<string> urls = [];
+        for (int i = 0; i < 50; i++)
+        {
+            JsonElement slot = await (await AskAsync(owner, planId, sectionId,
+                new { fileName = $"f{i}.png", contentType = "image/png", fileSizeBytes = 1 })).JsonAsync();
+            urls.Add(slot.GetProperty("presignedPutUrl").GetString()!);
+        }
+
+        // All filled at once with 500 bytes each, sent CHUNKED so there is no Content-Length to check.
+        //
+        // That detail is the whole test. With a Content-Length the request is refused before a byte is
+        // written, and an earlier version of this test passed with the write-ceiling removed entirely --
+        // it was watching the wrong refusal. A client is free not to send a length, or to send a wrong
+        // one, so the bound that matters is the one on the write itself.
+        HttpResponseMessage[] results = await Task.WhenAll(urls.Select(u => ChunkedPutAsync(owner, u, 500)));
+
+        results.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.RequestEntityTooLarge,
+            "a write is bounded by the size its slot reserved, so none of them can overrun");
+
+        long stored = await f.DbAsync(db => db.UploadSlots
+            .Where(u => u.FactionPlanId == planId && u.UsedAt != null)
+            .SumAsync(u => u.Bytes ?? 0L));
+        stored.Should().Be(0, "nothing was accepted");
+
+        // And nothing was left on the disk by the refusals.
+        string planDir = Path.Combine(f.FilesRoot, "plans", planId.ToString("D"));
+        long onDisk = Directory.Exists(planDir)
+            ? Directory.EnumerateFiles(planDir, "*", SearchOption.AllDirectories).Sum(p => new FileInfo(p).Length)
+            : 0;
+        onDisk.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_file_the_size_it_said_it_was_is_accepted()
+    {
+        // The counter-check: bounding the write must not refuse an honest upload.
+        (Person owner, Guid planId, Guid sectionId) = await PlanWithSectionAsync(_f);
+        byte[] png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4];
+
+        JsonElement slot = await (await AskAsync(owner, planId, sectionId,
+            new { fileName = "ao.png", contentType = "image/png", fileSizeBytes = png.Length })).JsonAsync();
+
+        HttpResponseMessage res = await owner.Client.PutAsync(
+            slot.GetProperty("presignedPutUrl").GetString()!, new ByteArrayContent(png));
+
+        res.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await res.JsonAsync()).GetProperty("size").GetInt64().Should().Be(png.Length);
     }
 
     // ── deleting a file gives the space back ──────────────────────────────────

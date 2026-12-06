@@ -28,6 +28,20 @@ public sealed class AnnouncementService(
 {
     private AnnouncementLimits Limits => limits.Value;
 
+    /// <summary>
+    /// Advisory lock namespace for a plan's outgoing mail. Distinct from the upload namespaces, so a
+    /// send and an upload on the same plan do not wait on each other.
+    /// </summary>
+    private const int LockClassPlanMail = 4;
+
+    /// <summary>A stable 32-bit key for a plan id.</summary>
+    internal static int PlanKey(Guid id)
+    {
+        Span<byte> bytes = stackalloc byte[16];
+        id.TryWriteBytes(bytes);
+        return BitConverter.ToInt32(bytes[..4]);
+    }
+
     public async Task<AnnouncementQueued> SendAsync(Guid planId, SendAnnouncementRequest request, CancellationToken ct = default)
     {
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
@@ -44,6 +58,14 @@ public sealed class AnnouncementService(
         // Volume limits, per plan per day (M0 review M2). Checked after the recipient list is known, so
         // the recipient count can be checked too: ten announcements to a 200-player side is 2,000 emails,
         // and the count is what actually matters to the sending domain's reputation.
+        //
+        // Under the plan's advisory lock, and in one transaction with the row that records the send, for
+        // the same reason the upload quota needs one: counting and then inserting lets two callers both
+        // read "there is room" (pre-release review, minor).
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock({LockClassPlanMail}, {PlanKey(planId)})", ct);
+
         DateTimeOffset now = clock.GetUtcNow();
         DateTime since = (now - TimeSpan.FromHours(Math.Max(1, Limits.WindowHours))).UtcDateTime;
 
@@ -101,6 +123,8 @@ public sealed class AnnouncementService(
         db.NotificationBlasts.Add(blast);
         activity.Record(planId, "announcement.sent", $"{subject} ({recipients.Count} recipients)");
         await db.SaveChangesAsync(ct);
+
+        await tx.CommitAsync(ct);
 
         await queue.EnqueueAsync(new BlastNotificationJob(planId, blast.Id, side, subject, body, recipients), ct);
         return new AnnouncementQueued(blast.Id, recipients.Count);

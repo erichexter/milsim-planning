@@ -288,10 +288,34 @@ public sealed class EmailConfirmationService(
 
         int total = await mine.CountAsync(ct);
 
-        List<PendingInvitation> all = await mine
+        // The per-sender limit is applied in the DATABASE, before any cut, by ranking each person's rows
+        // within their sender. Reading a fixed number of rows first and thinning afterwards does not
+        // work: one sender with a hundred plans fills the window, and a real invitation underneath it
+        // never reaches the thinning at all (pre-release review, minor).
+        var ranked = mine
+            .Select(p => new
+            {
+                Row = p,
+                SenderId = db.FactionStaff
+                    .Where(st => st.FactionPlanId == p.FactionPlanId && st.Role == StaffRole.Owner)
+                    .Select(st => (Guid?)st.AccountId)
+                    .FirstOrDefault(),
+            });
+
+        List<PendingInvitation> all = await ranked
+            .Select(x => new
+            {
+                x.Row,
+                x.SenderId,
+                Rank = ranked.Count(o => o.SenderId == x.SenderId
+                                         && (o.Row.FactionPlan.StartsOn ?? DateOnly.MaxValue)
+                                            < (x.Row.FactionPlan.StartsOn ?? DateOnly.MaxValue)),
+            })
+            .Where(x => x.Rank < MaxInvitationsPerSender)
+            .Select(x => x.Row)
             .OrderBy(p => p.FactionPlan.StartsOn ?? DateOnly.MaxValue)
             .ThenBy(p => p.FactionPlan.EventName)
-            .Take(MaxInvitationsShown * 4)      // enough to thin by sender without reading everything
+            .Take(MaxInvitationsShown)
             .Select(p => new PendingInvitation(
                 p.Id,
                 p.FactionPlanId,
@@ -310,20 +334,7 @@ public sealed class EmailConfirmationService(
                 p.FactionPlan.StartsOn))
             .ToListAsync(ct);
 
-        // Thin by sender, keeping the order above, then cap the whole list.
-        Dictionary<Guid, int> perSender = [];
-        List<PendingInvitation> shown = [];
-        foreach (PendingInvitation invite in all)
-        {
-            Guid sender = invite.InvitedByAccountId ?? Guid.Empty;
-            perSender.TryGetValue(sender, out int already);
-            if (already >= MaxInvitationsPerSender) continue;
-            perSender[sender] = already + 1;
-            shown.Add(invite);
-            if (shown.Count >= MaxInvitationsShown) break;
-        }
-
-        return new PendingInvitations(shown, total, shown.Count);
+        return new PendingInvitations(all, total, all.Count);
     }
 
     /// <summary>

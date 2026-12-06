@@ -39,28 +39,20 @@ public sealed class FileUploadService(
         // upload ids and filling the disk with them.
         UploadSlot slot = await slots.ClaimAsync(planId, resourceId, uploadId, fileName, ct);
 
-        // The slot already reserved its declared size when it was issued, so nothing is re-reserved here.
-        // What this catches is a request claiming MORE than the slot was issued for: refuse that before a
-        // byte is written rather than after.
+        // A request announcing more than the slot was issued for is refused before a byte is written.
+        // The write is bounded anyway, so this only makes the failure immediate and legible.
         long claimed = Math.Max(declaredLength ?? 0, 0);
         if (claimed > slot.DeclaredBytes)
-            await slots.CheckRoomAsync(planId, claimed - slot.DeclaredBytes, ct);
-
-        long size = await files.SaveAsync(LocalFileService.Key(planId, resourceId, uploadId, fileName), body, ct);
-
-        try
         {
-            // The binding check: what actually ARRIVED, against what the slot reserved. A client that
-            // understated its size does not get past the quota, and the bytes are removed again rather
-            // than kept. Only the excess is checked, because the declared size is already reserved.
-            if (size > slot.DeclaredBytes)
-                await slots.CheckRoomAsync(planId, size - slot.DeclaredBytes, ct);
+            throw new ApiProblemException(413, "largerThanDeclared",
+                "That file is larger than the size the upload link was issued for. "
+                + "Ask for a new upload link for the real size.");
         }
-        catch
-        {
-            files.Delete(LocalFileService.Key(planId, resourceId, uploadId, fileName));
-            throw;
-        }
+
+        // Bounded by what the slot RESERVED, so the write itself cannot exceed the quota and there is no
+        // after-the-fact check to race. A body larger than the declared size is refused and removed.
+        long size = await files.SaveAsync(
+            LocalFileService.Key(planId, resourceId, uploadId, fileName), body, ct, slot.DeclaredBytes);
 
         await slots.MarkUsedAsync(slot, size, ct);
         return size;

@@ -112,8 +112,16 @@ public sealed class LocalFileService
     /// Writes an uploaded file. Never overwrites (a confirmed file cannot be swapped under its key) and
     /// stops at <see cref="MaxFileBytes"/> whatever the request claims. Returns the size written.
     /// </summary>
-    public async Task<long> SaveAsync(string key, Stream body, CancellationToken ct)
+    public async Task<long> SaveAsync(string key, Stream body, CancellationToken ct, long? maxBytes = null)
     {
+        // The slot's declared size is a HARD limit on the write, not just something checked afterwards.
+        //
+        // Checking the size after the bytes are down cannot be done under the reservation's lock, so
+        // fifty slots each declaring one byte could all be filled with ten megabytes in parallel and
+        // every one of those checks would read a stale total -- about 1.5 GB for an account that had
+        // reserved fifty bytes. Bounding the write by what was reserved closes that without a lock,
+        // because the quota can no longer be exceeded by writing (pre-release review, major).
+        long ceiling = Math.Min(maxBytes ?? MaxFileBytes, MaxFileBytes);
         string path = PathFor(key);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         FileStream fs;
@@ -137,8 +145,14 @@ public sealed class LocalFileService
                 while ((read = await body.ReadAsync(buffer, ct)) > 0)
                 {
                     total += read;
-                    if (total > MaxFileBytes)
-                        throw new ApiProblemException(413, "fileTooLarge", "A file can be at most 10 MB.");
+                    if (total > ceiling)
+                    {
+                        throw new ApiProblemException(413, "largerThanDeclared",
+                            ceiling >= MaxFileBytes
+                                ? "A file can be at most 10 MB."
+                                : "That file is larger than the size the upload link was issued for. "
+                                  + "Ask for a new upload link for the real size.");
+                    }
                     await fs.WriteAsync(buffer.AsMemory(0, read), ct);
                 }
             }

@@ -77,6 +77,11 @@ public sealed class MapResourceService(AppDbContext db, IPlanAccess access, IAct
             resource = new MapResource { Id = mapResourceId, FactionPlanId = planId, Order = await NextOrderAsync(planId, ct) };
             db.MapResources.Add(resource);
         }
+        // Replacing a file leaves the old one behind unless it is released: the row stops pointing at it,
+        // so nothing can ever reach those bytes again and the quota would still be charged for them
+        // (pre-release review, minor).
+        string? replaced = resource.R2Key;
+
         resource.FriendlyName = friendlyName;
         resource.Instructions = instructions;
         resource.ContentType = request.ContentType!.ToLowerInvariant();
@@ -84,6 +89,11 @@ public sealed class MapResourceService(AppDbContext db, IPlanAccess access, IAct
         resource.ExternalUrl = null;
         activity.Record(planId, "map.fileStarted", friendlyName);
         await db.SaveChangesAsync(ct);
+
+        // After the save, so the row no longer points at the old key and ReleaseAsync can tell whether
+        // anything else still does.
+        if (replaced is not null && replaced != upload.R2Key) await slots.ReleaseAsync([replaced], ct);
+
         return upload;
     }
 
