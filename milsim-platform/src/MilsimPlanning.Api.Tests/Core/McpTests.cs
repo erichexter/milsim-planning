@@ -98,6 +98,7 @@ public class McpTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture>, 
             ["whoami"] = true,
             ["list_my_plans"] = true,
             ["create_faction_plan"] = false,
+            ["import_roster"] = false,
         });
     }
 

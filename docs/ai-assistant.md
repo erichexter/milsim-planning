@@ -38,13 +38,22 @@ recognize (for example "Claude on my laptop") and choose **read** (look only) or
 
 ## What it can do
 
-Today (M0): `whoami` (which account the assistant acts for) and `list_my_plans` (the sides you lead, help
-plan, or play in).
+Today:
 
-Next (M1, the setup tools): create a faction plan, import your roster from a pasted sheet, CSV or a
-Discord list (a preview first), set units and move players, write briefing sections, set the map and check
-the map pack, set radio nets from the legal channel lists, draft an announcement, check send readiness, and
-send your side to Tracking.
+- `whoami`: which account the assistant acts for.
+- `list_my_plans`: the sides you lead, help plan, or play in.
+- `create_faction_plan`: a new plan from the event facts and your side's settings. With co-leader addresses
+  it shows a preview first and invites nobody until you confirm.
+- `import_roster`: your roster from a pasted sheet, a form export, a names-only list, or a CSV or Excel
+  file. It is a dry run by default and stores nothing. Importing needs `apply=true` and your confirm. It
+  emails nobody, and the assistant never sees phone numbers, order numbers or payment details.
+
+Next (M1): set units and move players, write briefing sections, set the map and check the map pack, set
+radio nets from the legal channel lists, draft an announcement, check send readiness, and send your side
+to Tracking.
+
+Staff can see every change and every assistant call on a plan in its activity, marked "via AI assistant
+(token name)".
 
 ## Safety
 
