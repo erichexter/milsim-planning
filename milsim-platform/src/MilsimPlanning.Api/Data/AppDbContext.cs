@@ -35,6 +35,8 @@ public class AppDbContext : DbContext
     public DbSet<McpConfirmation> McpConfirmations => Set<McpConfirmation>();
     /// <summary>One row per blast recipient (#975): who it was for, and what happened.</summary>
     public DbSet<EmailDelivery> EmailDeliveries => Set<EmailDelivery>();
+    /// <summary>AI assistant tokens made in Settings (#1015). Hashes only.</summary>
+    public DbSet<PersonalAccessToken> PersonalAccessTokens => Set<PersonalAccessToken>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -150,6 +152,18 @@ public class AppDbContext : DbContext
             e.Property(c => c.ArgumentsHash).HasMaxLength(64);
             e.Property(c => c.PlanStamp).HasMaxLength(64);
             e.HasIndex(c => c.TokenHash).IsUnique();
+        });
+
+        builder.Entity<PersonalAccessToken>(e =>
+        {
+            e.Property(t => t.Name).HasMaxLength(60);
+            e.Property(t => t.Scope).HasMaxLength(5);
+            e.Property(t => t.TokenHash).HasMaxLength(64);
+            e.Property(t => t.Hint).HasMaxLength(8);
+            // Every MCP request looks a token up by its hash, so this is the index that matters.
+            e.HasIndex(t => t.TokenHash).IsUnique();
+            e.HasIndex(t => t.AccountId);
+            e.HasOne(t => t.Account).WithMany().HasForeignKey(t => t.AccountId).OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<EmailDelivery>(e =>
