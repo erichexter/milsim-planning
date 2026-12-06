@@ -133,7 +133,17 @@ public class AppDbContext : DbContext
 
         builder.Entity<EventPlayer>(e =>
         {
+            /* Still unique per plan, and still correct with a nullable email: Postgres allows
+             * repeated NULLs in a unique index, so many unclaimed places sit on one plan while two
+             * identical addresses still collide (#1000). */
             e.HasIndex(ep => new { ep.FactionPlanId, ep.Email }).IsUnique();
+
+            /* THE CLAIM TOKEN HASH IS UNIQUE, and that is a correctness rule, not tidiness: a claim
+             * looks a place up BY HASH, so two rows sharing one would make which place you claim a
+             * matter of row order. Filtered, because every real player has no token. */
+            e.HasIndex(ep => ep.ClaimTokenHash)
+                .IsUnique()
+                .HasFilter("\"ClaimTokenHash\" IS NOT NULL");
             e.HasIndex(ep => ep.AccountId);
             e.HasOne(ep => ep.FactionPlan).WithMany(f => f.Players).HasForeignKey(ep => ep.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(ep => ep.Platoon).WithMany(p => p.Players).HasForeignKey(ep => ep.PlatoonId).OnDelete(DeleteBehavior.SetNull);

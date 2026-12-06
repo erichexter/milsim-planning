@@ -191,7 +191,10 @@ public sealed class HierarchyService(AppDbContext db, IPlanAccess access, ICurre
         player.SquadId = squad?.Id;
         player.PlatoonId = squad?.PlatoonId;
 
-        if (player.AccountId is null) return null;
+        /* A leader moves unclaimed places between squads all the time: that is how a side is built
+         * before anybody signs in. What cannot happen is TELLING them about it, so the move is
+         * allowed and only the email is skipped (#1000). */
+        if (player.AccountId is null || player.Email is null) return null;
         string side = await db.FactionPlans.Where(p => p.Id == planId).Select(p => p.SideName).FirstAsync(ct);
         return new SquadChangeJob(
             player.Email, player.Name, side,
