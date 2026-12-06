@@ -222,6 +222,12 @@ public sealed class RosterChangeRequestService(
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 
-        await notifications.EnqueueAsync(new RosterChangeDecisionJob(player.Email, player.Name, eventName, decision, summary, note), ct);
+        /* A PLACE TO CLAIM CANNOT HAVE A CHANGE REQUEST (#1000). Making one needs a signed-in
+         * account, and an unclaimed place has none, so this is unreachable for one. It is guarded
+         * rather than asserted with `!`, because the cost of being wrong is an email job with a
+         * null recipient, and the cost of being right is one comparison. */
+        if (player.Email is not null)
+            await notifications.EnqueueAsync(
+                new RosterChangeDecisionJob(player.Email, player.Name, eventName, decision, summary, note), ct);
     }
 }

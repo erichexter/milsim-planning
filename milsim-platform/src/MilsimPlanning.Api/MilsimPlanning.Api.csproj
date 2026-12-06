@@ -3,6 +3,13 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
+    <!-- NULLABLE WARNINGS ARE ERRORS (#1000).
+         Making EventPlayer.Email nullable produced warnings at eight call sites, each one a place
+         that assumed every roster row has an address. The INCREMENTAL build reported none of them,
+         because it did not recompile those files. They appeared only on a full rebuild. Two
+         more had been sitting on master for the same reason.
+         As errors they cannot hide in a stale object directory. -->
+    <WarningsAsErrors>$(WarningsAsErrors);CS8600;CS8602;CS8603;CS8604;CS8618;CS8619;CS8620;CS8621;CS8629;CS8714</WarningsAsErrors>
     <ImplicitUsings>enable</ImplicitUsings>
     <Version>0.1.0</Version>
   </PropertyGroup>
