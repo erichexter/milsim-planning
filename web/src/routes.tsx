@@ -13,6 +13,7 @@ import { AccountSettingsPage } from '@/pages/AccountSettingsPage'
 import { HelpPage } from '@/pages/HelpPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { GalleryPage } from '@/pages/GalleryPage'
+import { TokensPage } from '@/pages/TokensPage'
 
 export const makeQueryClient = () =>
   new QueryClient({
@@ -35,6 +36,7 @@ export const routes: RouteObject[] = [
        * must be able to shoot it even when sign-in is broken, which is when a token regression is
        * most likely to be the thing that broke it. Nothing here reads a plan or an account. */
       { path: '/gallery', element: <GalleryPage /> },
+      { path: '/gallery/tokens', element: <TokensPage /> },
       { path: '/reset-password', element: <ResetPasswordPage /> },
       { element: <SessionOnly />, children: [{ path: '/welcome', element: <WelcomePage /> }] },
       {

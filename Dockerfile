@@ -14,6 +14,10 @@ WORKDIR /src
 COPY global.json ./
 COPY milsim-platform/src/MilsimPlanning.Api/MilsimPlanning.Api.csproj milsim-platform/src/MilsimPlanning.Api/
 RUN dotnet restore milsim-platform/src/MilsimPlanning.Api/MilsimPlanning.Api.csproj
+# The one fixture (#985), embedded into the API so the dev seed, the fake Tracking and the
+# Playwright specs all describe the same two people. Embedded rather than read from disk at
+# runtime: a missing file would then be a startup failure in an environment nobody is watching.
+COPY fixtures/ fixtures/
 COPY milsim-platform/src/MilsimPlanning.Api/ milsim-platform/src/MilsimPlanning.Api/
 RUN dotnet publish milsim-platform/src/MilsimPlanning.Api/MilsimPlanning.Api.csproj -c Release -o /app --no-restore
 
