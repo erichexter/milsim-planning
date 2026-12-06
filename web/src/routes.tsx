@@ -10,6 +10,7 @@ import { WelcomePage } from '@/pages/WelcomePage'
 import { ConfirmEmailPage } from '@/pages/ConfirmEmailPage'
 import { MyPlansPage } from '@/pages/MyPlansPage'
 import { AccountSettingsPage } from '@/pages/AccountSettingsPage'
+import { ApiTokensPage } from '@/pages/ApiTokensPage'
 import { HelpPage } from '@/pages/HelpPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { GalleryPage } from '@/pages/GalleryPage'
@@ -85,6 +86,8 @@ export const routes: RouteObject[] = [
           { path: '/confirm-email', element: <ConfirmEmailPage /> },
           { path: '/settings', element: <Navigate to="/settings/account" replace /> },
           { path: '/settings/account', element: <AccountSettingsPage /> },
+          /* AI assistant access (#1015). No board: it follows the DS2 controls. */
+          { path: '/settings/tokens', element: <ApiTokensPage /> },
           { path: '/help', element: <HelpPage /> },
           { path: '*', element: <NotFoundPage /> },
         ],

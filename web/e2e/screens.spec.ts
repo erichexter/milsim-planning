@@ -47,6 +47,9 @@ const BOARDS: Record<string, string> = {
   O04: 'o04-my-plans-loading',
   O05: 'o05-my-plans-could-not-load',
   S01: 's01-account-settings',
+  /* No exported board yet: BUILD-PLAN 3.3 names it S05, "AI assistants and API tokens". The
+   * screen follows the DS2 controls until one is drawn (#1015). */
+  S05: 's05-api-tokens-no-board-yet',
   X01: 'x01-offline-banner-unsaved',
   C01: 'c01-plan-my-side-1-of-3-the-event',
   C05: 'c05-plan-my-side-1-of-3-the-event',
@@ -566,6 +569,21 @@ for (const { w, h } of WIDTHS) {
         await shot(page, 'X01', w)
         await context.setOffline(false)
       }
+    })
+
+    test('S05 API tokens', async ({ page }) => {
+      test.skip(!wanted('S05'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await expect(page.getByText('Sides I lead')).toBeVisible()
+      await page.goto('/plan/settings/tokens')
+      await expect(page.getByRole('heading', { name: 'API tokens', exact: true })).toBeVisible()
+      /* With a token made, so the shot shows the show-once panel and a row in the list rather
+       * than an empty page. Each width makes its own, named for the width. */
+      await page.getByLabel(/Name/).fill(`Claude on my laptop (${w})`)
+      await page.getByRole('button', { name: 'Create token' }).click()
+      await expect(page.getByTestId('token-made')).toBeVisible()
+      await expect(page.getByTestId('token-rows')).toBeVisible()
+      await shot(page, 'S05', w)
     })
 
     test('R01 R02 R06 roster', async ({ page }) => {

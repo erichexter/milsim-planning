@@ -81,7 +81,8 @@ public static class Middleware
     /// <summary>
     /// What an API token (a script or an AI assistant) may not do, once for every route: write with a
     /// "read" token (MCP is the exception: every MCP call is a POST, so write tools check the scope
-    /// themselves), or touch the interactive-only account routes (email confirmation).
+    /// themselves), or touch the interactive-only account routes (email confirmation, tokens, account
+    /// deletion). A Planning token (<c>bpt_…</c>) reaches only <c>/mcp</c>.
     /// </summary>
     public static IApplicationBuilder UseApiTokenScopeGate(this IApplicationBuilder app) =>
         app.Use(async (ctx, next) =>
@@ -90,6 +91,18 @@ public static class Middleware
 
             if (ctx.Request.Path.StartsWithSegments("/api/account/email-confirmation"))
                 throw new InteractiveSessionRequiredException();
+
+            /* Making and revoking tokens (#1015), and deleting the account (#1012), are a person's
+             * decisions. A token that could make tokens could outlive its own revocation. */
+            if (ctx.Request.Path.StartsWithSegments("/api/account/tokens")
+                || (HttpMethods.IsDelete(ctx.Request.Method) && ctx.Request.Path.Equals("/api/account")))
+                throw new InteractiveSessionRequiredException();
+
+            /* LEAST PRIVILEGE (#1015). A Planning token is made for one job, an AI assistant at
+             * /plan/mcp, so it reaches only that. The REST API stays the browser's. */
+            if (ctx.User.FindFirst(PlanningClaims.TokenKind)?.Value == PlanningClaims.KindPlanning
+                && !ctx.Request.Path.StartsWithSegments("/mcp"))
+                throw new ApiProblemException(403, "mcpOnly", "This token works only for an AI assistant at /plan/mcp.");
 
             bool safe = HttpMethods.IsGet(ctx.Request.Method) || HttpMethods.IsHead(ctx.Request.Method) || HttpMethods.IsOptions(ctx.Request.Method);
             bool write = ctx.User.FindFirst(PlanningClaims.TokenScope)?.Value == "write";
