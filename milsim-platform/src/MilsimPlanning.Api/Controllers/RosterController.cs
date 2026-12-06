@@ -12,9 +12,33 @@ namespace MilsimPlanning.Api.Controllers;
 [ApiController]
 [Route("api/plans/{planId:guid}/roster")]
 [Authorize]
-public sealed class RosterController(RosterService roster) : ControllerBase
+public sealed class RosterController(RosterService roster, RosterListService list) : ControllerBase
 {
     private const long MaxCsvBytes = 2 * 1024 * 1024;   // 5,000 rows fit in well under 1 MB
+
+    /// <summary>R01: the roster, with the tab counts. Players see it without addresses.</summary>
+    [HttpGet]
+    public Task<RosterPage> List(
+        Guid planId,
+        [FromQuery] string? tab,
+        [FromQuery] string? search,
+        [FromQuery] int page = 1,
+        [FromQuery] int perPage = 50,
+        CancellationToken ct = default) =>
+        list.ListAsync(planId, tab, search, page, perPage, ct);
+
+    /// <summary>
+    /// The roster as a CSV. Staff only: it carries every address in one file.
+    ///
+    /// <para>Part of the beta rollback. A leader has to be able to take their list and run the
+    /// event from a spreadsheet if Planning is not there on the day.</para>
+    /// </summary>
+    [HttpGet("export.csv")]
+    public async Task<IActionResult> Export(Guid planId, CancellationToken ct)
+    {
+        string csv = await list.ExportCsvAsync(planId, ct);
+        return File(System.Text.Encoding.UTF8.GetBytes(csv), "text/csv", "roster.csv");
+    }
 
     [HttpPost("validate")]
     [RequestSizeLimit(MaxCsvBytes + 64 * 1024)]
