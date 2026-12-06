@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ACCOUNT, json, renderAt, routeFetch } from '@/test/render'
 import { saveTokens } from '@/lib/session'
@@ -89,6 +89,19 @@ describe('Roster R01 R02 (#1007)', () => {
     expect(screen.getByTestId('roster-search')).toHaveAttribute(
       'placeholder', 'Search name, callsign, team',
     )
+  })
+
+  it('shows a staff role where the board shows one', async () => {
+    /* R01 and R06 carry one Role column, and for staff it reads their plan role. The first
+     * version rendered the unit role, so the faction leader read as "Player". */
+    mock({ ...PAGE, players: [{ ...ROW, name: 'Chris Tan', unitRole: 'FactionLeader' }] })
+    renderAt(ROUTE)
+
+    /* Scope to the rows. The first COLUMN HEADER is the word "Player", so a check against the
+       whole document fails on the header and says nothing about the role cell. */
+    const rows = await screen.findByTestId('roster-rows')
+    expect(within(rows).getAllByText('Faction leader').length).toBeGreaterThan(0)
+    expect(within(rows).queryByText('Player')).not.toBeInTheDocument()
   })
 
   it('shows the tab counts from the board', async () => {

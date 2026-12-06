@@ -67,6 +67,15 @@ public sealed class RosterListService(AppDbContext db, IPlanAccess access)
                                   || (p.TeamAffiliation != null && p.TeamAffiliation.ToLower().Contains(q)));
         }
 
+        /* R01 and R06 both show ONE role column, and for staff it shows their plan role, not
+         * their unit role. Without this the faction leader reads as "Player", which is how the
+         * first version shot the board. Staff is a short list, so it is one lookup and not a
+         * join per row. */
+        var staff = await db.FactionStaff.AsNoTracking()
+            .Where(f => f.FactionPlanId == planId)
+            .Select(f => new { f.AccountId, f.Role })
+            .ToDictionaryAsync(f => f.AccountId, f => f.Role, ct);
+
         int matching = await rows.CountAsync(ct);
         perPage = Math.Clamp(perPage, 1, 200);
         page = Math.Max(1, page);
@@ -86,10 +95,27 @@ public sealed class RosterListService(AppDbContext db, IPlanAccess access)
                 p.UnitRole.ToString(),
                 p.AccountId != null,
                 p.JoinedByLinkAt != null,
-                p.Status.ToString()))
+                p.Status.ToString(),
+                p.AccountId))
             .ToListAsync(ct);
 
-        return new RosterPage(items, counts, matching, page, perPage, emails);
+        var withRole = items
+            .Select(r => r with { UnitRole = StaffOrUnitRole(r, staff) })
+            .ToList();
+
+        return new RosterPage(withRole, counts, matching, page, perPage, emails);
+    }
+
+    /// <summary>
+    /// One role for the board's one column. A co-leader is a co-leader whatever squad they are in.
+    /// </summary>
+    private static string StaffOrUnitRole(RosterRow row, IReadOnlyDictionary<Guid, StaffRole> staff)
+    {
+        if (row.AccountIdForRole is Guid id && staff.TryGetValue(id, out StaffRole s))
+        {
+            return s == StaffRole.Owner ? "FactionLeader" : "CoLeader";
+        }
+        return row.UnitRole;
     }
 
     /// <summary>
@@ -149,7 +175,7 @@ public sealed class RosterListService(AppDbContext db, IPlanAccess access)
 public sealed record RosterRow(
     Guid Id, string Name, string? Email, string? Callsign, string? Team,
     string? Platoon, string? Squad, string UnitRole,
-    bool EmailConfirmed, bool JoinedByLink, string Status);
+    bool EmailConfirmed, bool JoinedByLink, string Status, Guid? AccountIdForRole = null);
 
 public sealed record RosterCounts(
     int All, int NotAssigned, int EmailNotConfirmed, int JoinedByLink, int WaitingApproval, int Waitlisted);

@@ -162,6 +162,39 @@ public class RosterListTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
     }
 
     [Fact]
+    public async Task A_co_leader_reads_as_a_co_leader_and_not_as_a_player()
+    {
+        /* R01 and R06 show ONE role column, and for staff it shows their plan role. The first
+         * version of this screen rendered the unit role, so the faction leader read as "Player"
+         * in the screenshot filed against the board. */
+
+        // A plan owner is not a roster row until somebody puts them on it, so put them on it.
+        Guid rowId = await _f.AddRosterRowAsync(_planId, _owner.Email, "Chris Tan");
+        await _f.DbAsync(async db =>
+        {
+            EventPlayer row = await db.EventPlayers.FirstAsync(p => p.Id == rowId);
+            row.AccountId = _owner.Id;
+            return await db.SaveChangesAsync();
+        });
+
+        JsonElement owner = (await ListAsync(_owner)).GetProperty("players")[0];
+        owner.GetProperty("name").GetString().Should().Be("Chris Tan", "the row under test is theirs");
+        owner.GetProperty("unitRole").GetString().Should().Be("FactionLeader",
+            "the person who made the plan leads it, whatever squad they sit in");
+    }
+
+    [Fact]
+    public async Task A_player_who_is_not_staff_keeps_their_unit_role()
+    {
+        // The control. Without it, "everyone is a faction leader" passes the test above.
+        await AddAsync("dana@example.com", "Dana Ruiz");
+
+        JsonElement page = await ListAsync(_owner, "?search=Dana");
+        page.GetProperty("players")[0].GetProperty("unitRole").GetString()
+            .Should().NotBe("FactionLeader").And.NotBe("CoLeader");
+    }
+
+    [Fact]
     public async Task The_export_is_staff_only_and_carries_the_addresses()
     {
         await AddAsync("dana@example.com", "Dana Ruiz");

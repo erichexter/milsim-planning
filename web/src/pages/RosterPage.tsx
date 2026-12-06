@@ -188,6 +188,7 @@ export function RosterPage() {
                   <th className="px-4 py-3 font-medium">Callsign</th>
                   <th className="px-4 py-3 font-medium">Team</th>
                   <th className="px-4 py-3 font-medium">Unit</th>
+                  <th className="px-4 py-3 font-medium">Role</th>
                   <th className="px-4 py-3 font-medium">Email</th>
                   <th className="px-4 py-3 font-medium"> </th>
                 </tr>
@@ -206,6 +207,7 @@ export function RosterPage() {
                     <td className="px-4 py-3">
                       {unitOf(row) ?? <span className="text-warn">Not assigned</span>}
                     </td>
+                    <td className="px-4 py-3 text-muted">{roleLabel(row.unitRole)}</td>
                     <td className="px-4 py-3">
                       {row.emailConfirmed ? (
                         <span className="text-xs font-medium uppercase text-ok">Confirmed</span>
