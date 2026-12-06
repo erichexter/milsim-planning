@@ -98,7 +98,7 @@ export function LandingPage() {
         {/* M01's lead, desktop only. */}
         <p className="m-0 hidden max-w-[62ch] text-[17px] text-muted md:block">
           You lead a faction at an event. Recruit, build squads, brief, draw your map, and run it in
-          BLUFOR Tracking on game day, even without signal. The promoter and OPFOR don&rsquo;t need it.
+          BLUFOR Tracking on game day, even without signal. The event and OPFOR don&rsquo;t need it.
           Your players: one account, one app.
         </p>
         {/* M02's lead, which is its own sentence rather than a truncation of the above. */}
