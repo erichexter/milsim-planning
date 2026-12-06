@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using MilsimPlanning.Api.Data;
+using MilsimPlanning.Api.Data.Entities;
 using MilsimPlanning.Api.Email;
 
 namespace MilsimPlanning.Api.Notifications;
@@ -35,13 +36,38 @@ public sealed class NotificationWorker(INotificationQueue queue, IServiceProvide
         switch (job)
         {
             case BlastNotificationJob blast:
-                OutgoingEmail[] mails = blast.RecipientEmails.Select(to => BuildBlast(to, blast)).ToArray();
-                int sent = mails.Length == 0 ? 0 : await email.SendBatchAsync(mails, ct);
+            {
                 AppDbContext db = sp.GetRequiredService<AppDbContext>();
+                TimeProvider clock = sp.GetRequiredService<TimeProvider>();
+                ILogger<NotificationWorker> jobLog = sp.GetRequiredService<ILogger<NotificationWorker>>();
+
+                OutgoingEmail[] mails = blast.RecipientEmails.Select(to => BuildBlast(to, blast)).ToArray();
+                EmailBatchResult result = mails.Length == 0
+                    ? new EmailBatchResult([])
+                    : await email.SendBatchAsync(mails, ct);
+
+                /* One row per recipient (#975). A count of 94 out of 97 names nobody, and the first
+                 * question after a blast is always about a particular person. */
+                DateTimeOffset at = clock.GetUtcNow();
+                db.EmailDeliveries.AddRange(result.Outcomes.Select(o => new EmailDelivery
+                {
+                    NotificationBlastId = blast.NotificationBlastId,
+                    ToAddress = o.To.Length > 320 ? o.To[..320] : o.To,
+                    Status = o.Ok ? EmailDeliveryStatus.Sent : EmailDeliveryStatus.Failed,
+                    Error = o.Error is { Length: > 500 } e ? e[..500] : o.Error,
+                    At = at,
+                }));
+                await db.SaveChangesAsync(ct);
+
+                if (result.Failed > 0)
+                    jobLog.LogWarning("Blast {Blast}: {Failed} of {Total} recipients failed",
+                        blast.NotificationBlastId, result.Failed, result.Outcomes.Count);
+
                 await db.NotificationBlasts
                     .Where(b => b.Id == blast.NotificationBlastId)
-                    .ExecuteUpdateAsync(s => s.SetProperty(b => b.RecipientCount, sent), ct);
+                    .ExecuteUpdateAsync(s => s.SetProperty(b => b.RecipientCount, result.Sent), ct);
                 break;
+            }
             case SquadChangeJob move:
                 await email.SendAsync(BuildSquadChange(move), ct);
                 break;

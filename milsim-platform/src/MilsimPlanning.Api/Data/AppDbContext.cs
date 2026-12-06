@@ -29,6 +29,8 @@ public class AppDbContext : DbContext
 
     /// <summary>One row per MCP tool call (#984). Separate from the plan activity log: see McpToolCall.</summary>
     public DbSet<McpToolCall> McpToolCalls => Set<McpToolCall>();
+    /// <summary>One row per blast recipient (#975): who it was for, and what happened.</summary>
+    public DbSet<EmailDelivery> EmailDeliveries => Set<EmailDelivery>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -90,21 +92,24 @@ public class AppDbContext : DbContext
         });
 
         builder.Entity<McpToolCall>(e =>
-
         {
-
             // The two questions this table gets asked: what has this account's assistant been doing,
-
             // and what has happened on this plan. Both are "most recent first".
-
             e.HasIndex(c => new { c.AccountId, c.At });
-
             e.HasIndex(c => new { c.FactionPlanId, c.At });
-
             e.Property(c => c.Tool).HasMaxLength(100);
-
             e.Property(c => c.Via).HasMaxLength(200);
+        });
 
+        builder.Entity<EmailDelivery>(e =>
+        {
+            // "what happened to this blast" and "did this address ever get anything".
+            e.HasIndex(d => new { d.NotificationBlastId, d.Status });
+            e.HasIndex(d => d.ToAddress);
+            e.Property(d => d.ToAddress).HasMaxLength(320);
+            e.Property(d => d.Error).HasMaxLength(500);
+            e.HasOne(d => d.NotificationBlast).WithMany()
+                .HasForeignKey(d => d.NotificationBlastId).OnDelete(DeleteBehavior.Cascade);
         });
 
 
