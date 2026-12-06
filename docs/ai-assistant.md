@@ -32,9 +32,13 @@ URL and sign in with your BLUFOR account when ChatGPT asks.
 
 ### Other MCP clients, or a client without OAuth
 
-Make a personal API token in BLUFOR Tracking: Settings › API tokens › New token. Give it a name you will
-recognize (for example "Claude on my laptop") and choose **read** (look only) or **write**. Send it as
-`Authorization: Bearer bft_…`. The token is shown once; keep it like a password.
+Make a token in BLUFOR Planning: Settings › API tokens › New token. Give it a name you will recognize
+(for example "Claude on my laptop") and choose **Read** (look only) or **Write**. Send it as
+`Authorization: Bearer bpt_…`. The token is shown once; keep it like a password. It works only for the
+MCP server, it stops working after 90 days, and Revoke stops it on the next call.
+
+A BLUFOR Tracking API token (Tracking Settings › API tokens, `bft_…`) works too, but it also reaches
+every Tracking route. Prefer the Planning token when the assistant only sets up plans.
 
 ## What it can do
 
@@ -66,7 +70,7 @@ Staff can see every change and every assistant call on a plan in its activity, m
   (token name)".
 - **Calls are rate limited** per account, so a looping assistant stops quickly.
 - **Revoke at any time.** Remove the token (or the connected app) in Settings and the assistant loses
-  access at once (within a minute in Planning).
+  access at once. A Planning token stops on the next call; a Tracking token within a minute.
 
 ## Example prompt
 

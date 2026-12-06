@@ -50,6 +50,7 @@ builder.Services.AddAuthorization();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, CurrentUser>();
 builder.Services.AddScoped<IPlanAccess, PlanAccess>();
+builder.Services.AddScoped<AccessTokenService>();
 
 // ── Email: Resend, or the dev outbox in Development ─────────────────────────
 if (builder.Environment.IsDevelopment() && string.IsNullOrWhiteSpace(builder.Configuration["Resend:ApiKey"]))

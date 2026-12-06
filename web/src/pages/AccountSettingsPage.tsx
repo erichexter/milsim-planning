@@ -1,34 +1,16 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link, NavLink } from 'react-router'
+import { Link } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, User } from 'lucide-react'
+import { CheckCircle2 } from 'lucide-react'
 import { LeaveDialog } from '@/components/UnsavedChanges'
 import { useDraft, useUnsavedChanges } from '@/hooks/useUnsavedChanges'
 import { Button, Card, Field, Input, Note } from '@/components/ui'
 import { useAccount } from '@/hooks/useAccount'
 import { useOnline } from '@/hooks/useOnline'
 import { ApiError, NetworkError, put, type Account } from '@/lib/api'
-import { cn, initials, monthYear } from '@/lib/utils'
+import { initials, monthYear } from '@/lib/utils'
+import { SettingsNav } from '@/components/SettingsNav'
 import { LoadError } from './MyPlansPage'
-
-function SettingsNav() {
-  return (
-    <aside className="border-line px-4 pt-4 md:min-h-[calc(100vh-56px)] md:w-[260px] md:shrink-0 md:border-r md:px-3 md:py-8">
-      <h2 className="mx-3 mb-4 mt-0 hidden text-[22px] font-bold md:block">Settings</h2>
-      <nav aria-label="Settings" className="flex gap-2 md:flex-col">
-        <NavLink
-          to="/settings/account"
-          className={({ isActive }) =>
-            cn('flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-[15px] no-underline', isActive ? 'border border-line bg-raised font-semibold text-fg' : 'text-muted hover:text-fg')
-          }
-        >
-          <User size={18} aria-hidden /> Account
-        </NavLink>
-      </nav>
-      <p className="mx-3 mt-6 hidden text-[13px] text-muted md:block">Shared with BLUFOR Tracking</p>
-    </aside>
-  )
-}
 
 /**
  * S01 (M0 part: name and email). One BLUFOR account for both products: the email and password belong to
