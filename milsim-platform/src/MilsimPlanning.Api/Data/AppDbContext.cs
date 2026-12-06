@@ -65,6 +65,8 @@ public class AppDbContext : DbContext
             e.Property(p => p.ShortName).HasMaxLength(32);
             e.Property(p => p.SideColor).HasMaxLength(7);
             e.Property(p => p.OpforName).HasMaxLength(120);
+            e.Property(p => p.OpforColor).HasMaxLength(7);
+            e.Property(p => p.OpforLeaderEmail).HasMaxLength(320);
             e.Property(p => p.JoinSlug).HasMaxLength(80);
 
             /* THE SLUG IS GLOBALLY UNIQUE, because it is the whole address: /plan/join/<slug>
