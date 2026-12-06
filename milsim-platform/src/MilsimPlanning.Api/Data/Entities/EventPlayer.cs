@@ -4,6 +4,34 @@ namespace MilsimPlanning.Api.Data.Entities;
 public enum UnitRole { Player = 0, SquadLeader = 1, PlatoonLeader = 2 }
 
 /// <summary>
+/// How a person stands on the roster (#1003, board E04).
+///
+/// <para>Imports and link joins are ONE list: the same address is one player. That sentence is on
+/// the board, and it is why this is a state on the roster row and not a separate requests table.
+/// A person who was imported and then uses the link is the same row, not a second one.</para>
+/// </summary>
+public enum RosterStatus
+{
+    /// <summary>On the side. Imported rows and approved joins are both this.</summary>
+    OnTheSide = 0,
+
+    /// <summary>
+    /// Joined by link, not on the imported list, and waiting for a co-leader. They see nothing of
+    /// the plan until somebody approves them.
+    /// </summary>
+    WaitingForApproval = 1,
+
+    /// <summary>The side was full when they joined. No place yet, and no offer yet.</summary>
+    Waitlisted = 2,
+
+    /// <summary>A place opened and it is being held for them until the offer runs out.</summary>
+    Offered = 3,
+
+    /// <summary>They turned the place down, or the offer ran out.</summary>
+    Lapsed = 4,
+}
+
+/// <summary>
 /// A row on a faction plan's roster. Keyed by plan and email. <see cref="AccountId"/> binds the row to a
 /// BLUFOR account; a bound row counts for access only once that account has confirmed this email (Q18),
 /// so registering someone else's pasted address claims nothing.
@@ -37,6 +65,39 @@ public class EventPlayer
     /// moment they confirmed with Planning for some unrelated reason.
     /// </summary>
     public DateTimeOffset? InvitationDeclinedAt { get; set; }
+
+    // ── Recruiting (#1003) ────────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Where this person stands. Imported rows are <see cref="RosterStatus.OnTheSide"/>, which is
+    /// the default, so every row that existed before this field keeps its meaning.
+    /// </summary>
+    public RosterStatus Status { get; set; } = RosterStatus.OnTheSide;
+
+    /// <summary>
+    /// Set when they arrived through the join link rather than an import. It decides whether
+    /// approval applies: the board says imported addresses get in at once and others wait.
+    /// </summary>
+    public DateTimeOffset? JoinedByLinkAt { get; set; }
+
+    /// <summary>
+    /// When a held place stops being held. The board: an offer lasts 48 hours, or until the link
+    /// closes, or until the side is sent to Tracking, whichever is sooner.
+    /// </summary>
+    public DateTimeOffset? OfferExpiresAt { get; set; }
+
+    /// <summary>When a co-leader approved an off-list join.</summary>
+    public DateTimeOffset? ApprovedAt { get; set; }
+
+    /// <summary>Who approved it, for the activity trail.</summary>
+    public Guid? ApprovedByAccountId { get; set; }
+
+    /// <summary>
+    /// Counts against the cap? A waitlisted person does not hold a place, and somebody waiting for
+    /// approval does not either: approving them is the moment the place is taken, so the cap is
+    /// checked then rather than at join time.
+    /// </summary>
+    public bool HoldsAPlace => Status is RosterStatus.OnTheSide or RosterStatus.Offered;
     public Guid? PlatoonId { get; set; }
     public Guid? SquadId { get; set; }
 

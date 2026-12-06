@@ -64,6 +64,13 @@ public class AppDbContext : DbContext
             e.Property(p => p.ShortName).HasMaxLength(32);
             e.Property(p => p.SideColor).HasMaxLength(7);
             e.Property(p => p.OpforName).HasMaxLength(120);
+            e.Property(p => p.JoinSlug).HasMaxLength(80);
+
+            /* THE SLUG IS GLOBALLY UNIQUE, because it is the whole address: /plan/join/<slug>
+             * names one side and nothing else. Filtered, because most plans have no link yet. */
+            e.HasIndex(p => p.JoinSlug)
+                .IsUnique()
+                .HasFilter("\"JoinSlug\" IS NOT NULL");
         });
 
         builder.Entity<FactionStaff>(e =>
