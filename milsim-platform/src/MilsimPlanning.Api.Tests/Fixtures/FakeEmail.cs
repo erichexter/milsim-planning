@@ -16,10 +16,15 @@ public sealed class FakeEmail : IEmailService
         return Task.CompletedTask;
     }
 
-    public async Task<int> SendBatchAsync(IReadOnlyList<OutgoingEmail> emails, CancellationToken ct = default)
+    /// <summary>
+    /// Everything succeeds here. The retry, the chunking and the per-recipient result belong to the
+    /// real sender and are tested against a fake Resend ENDPOINT (ResendRetryTests) -- faking the
+    /// service, as this does, would skip the thing under test.
+    /// </summary>
+    public async Task<EmailBatchResult> SendBatchAsync(IReadOnlyList<OutgoingEmail> emails, CancellationToken ct = default)
     {
         foreach (var e in emails) await SendAsync(e, ct);
-        return emails.Count;
+        return new EmailBatchResult(emails.Select(e => new EmailOutcome(e.To, true, null)).ToList());
     }
 
     /// <summary>

@@ -94,6 +94,39 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.ToTable("EmailConfirmationCodes");
                 });
 
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.EmailDelivery", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid>("NotificationBlastId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ToAddress")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ToAddress");
+
+                    b.HasIndex("NotificationBlastId", "Status");
+
+                    b.ToTable("EmailDeliveries");
+                });
+
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.EventPlayer", b =>
                 {
                     b.Property<Guid>("Id")
@@ -589,6 +622,17 @@ namespace MilsimPlanning.Api.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Account");
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.EmailDelivery", b =>
+                {
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.NotificationBlast", "NotificationBlast")
+                        .WithMany()
+                        .HasForeignKey("NotificationBlastId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("NotificationBlast");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.EventPlayer", b =>
