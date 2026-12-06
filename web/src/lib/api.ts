@@ -108,6 +108,24 @@ export interface Account {
   via: string
 }
 
+/** A personal access token for an AI assistant (#1015). The list never carries the token itself. */
+export interface AccessToken {
+  id: string
+  name: string
+  scope: 'read' | 'write'
+  /** "bpt_k3Xa": enough to tell two tokens apart, not enough to use one. */
+  hint: string
+  createdAt: string
+  expiresAt: string
+  lastUsedAt: string | null
+}
+
+/** The create reply: the only time `token` is ever sent. */
+export interface AccessTokenMade {
+  details: AccessToken
+  token: string
+}
+
 export interface ConfirmationState {
   confirmed: boolean
   email: string
