@@ -132,7 +132,7 @@ public class ClaimTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture>
         await _f.DbAsync(async db =>
         {
             EventPlayer place = await db.EventPlayers.FirstAsync(p => p.FactionPlanId == _planId);
-            place.ClaimTokenExpiresAt = DateTimeOffset.UtcNow.AddDays(-1);
+            place.ClaimTokenExpiresAt = _f.Clock.GetUtcNow().AddDays(-1);
             return await db.SaveChangesAsync();
         });
 
@@ -151,7 +151,7 @@ public class ClaimTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture>
         await _f.DbAsync(async db =>
         {
             EventPlayer place = await db.EventPlayers.FirstAsync(p => p.FactionPlanId == _planId);
-            place.ClaimRevokedAt = DateTimeOffset.UtcNow;
+            place.ClaimRevokedAt = _f.Clock.GetUtcNow();
             return await db.SaveChangesAsync();
         });
 
@@ -171,7 +171,7 @@ public class ClaimTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture>
         await _f.DbAsync(async db =>
         {
             EventPlayer place = await db.EventPlayers.FirstAsync(p => p.FactionPlanId == _planId && p.Name == "Expired Place");
-            place.ClaimTokenExpiresAt = DateTimeOffset.UtcNow.AddDays(-1);
+            place.ClaimTokenExpiresAt = _f.Clock.GetUtcNow().AddDays(-1);
             return await db.SaveChangesAsync();
         });
 

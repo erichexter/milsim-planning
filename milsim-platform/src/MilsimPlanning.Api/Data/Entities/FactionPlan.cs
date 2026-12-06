@@ -50,7 +50,33 @@ public class FactionPlan
     /// <summary>Side color as #RRGGBB. BLUFOR teal by default (DS1).</summary>
     public string SideColor { get; set; } = "#2EC4B6";
     /// <summary>The opponent is only a name in path A.</summary>
+    /// <summary>
+    /// What the side you play against is called. "OPFOR" everywhere by default (#994, board C02).
+    ///
+    /// <para>C02 is explicit about what this is and is not: "The side you play against. Just a name
+    /// for your briefing and map; OPFOR never sees your plan." There is no account behind it and
+    /// nothing is ever sent to it.</para>
+    /// </summary>
     public string OpforName { get; set; } = "OPFOR";
+
+    /// <summary>Their color on your map and briefing. Yours is <see cref="SideColor"/>.</summary>
+    public string? OpforColor { get; set; }
+
+    /// <summary>
+    /// Roughly how many they field. C02 labels it "For your briefing only", because it is the
+    /// leader's own estimate and nothing in the product counts or checks it.
+    /// </summary>
+    public int? OpforSize { get; set; }
+
+    /// <summary>
+    /// The OPFOR leader's address, when the leader ticked "Invite the OPFOR leader to plan with
+    /// BLUFOR too". Optional, and NOTHING BLOCKS ON IT.
+    ///
+    /// <para>This is a referral, not access: the board says "plans stay private", so that person
+    /// would get their own plan and never this one. Nothing is sent yet. The address is kept so the
+    /// invitation can go out when there is one to send.</para>
+    /// </summary>
+    public string? OpforLeaderEmail { get; set; }
     /// <summary>
     /// The side's own ceiling. The board is explicit that this is not the event's ticket count:
     /// "Your own cap. Tickets are bought from the event, not here."

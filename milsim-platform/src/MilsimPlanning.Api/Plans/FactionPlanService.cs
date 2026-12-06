@@ -22,7 +22,16 @@ public sealed record PlanFacts(
     /// <summary>Optional times of day within the dates (#993, board C01).</summary>
     TimeOnly? StartsAtTime = null,
     TimeOnly? EndsAtTime = null,
-    TimeOnly? GateOpensAtTime = null);
+    TimeOnly? GateOpensAtTime = null,
+    /// <summary>The side you play against (#994, board C02). A name on your map, nothing more.</summary>
+    string? OpforColor = null,
+    int? OpforSize = null,
+    string? OpforLeaderEmail = null,
+    /// <summary>
+    /// Addresses to ask to co-lead, from C02 (#994). Create only: an update does not re-invite.
+    /// The invitations are the #1010 ones, and they never block making the plan.
+    /// </summary>
+    IReadOnlyList<string>? CoLeaderEmails = null);
 
 public sealed record DuplicatePlanRequest(Guid[]? CopyInfoSectionIds);
 
@@ -44,7 +53,10 @@ public sealed record PlanDto(
     string MyRole,
     TimeOnly? StartsAtTime,
     TimeOnly? EndsAtTime,
-    TimeOnly? GateOpensAtTime);
+    TimeOnly? GateOpensAtTime,
+    string? OpforColor,
+    int? OpforSize,
+    string? OpforLeaderEmail);
 
 public sealed record PlanSummary(
     Guid Id,
@@ -287,12 +299,28 @@ public sealed class FactionPlanService(AppDbContext db, ICurrentUser me, IPlanAc
             throw new ApiProblemException(400, "badColor", "The side color must look like #2EC4B6.");
         if (f.Cap is < 1 or > 5000)
             throw new ApiProblemException(400, "badCap", "The cap must be between 1 and 5,000 players.");
+        if (f.OpforColor is { Length: > 0 } opforColor && !HexColor.IsMatch(opforColor))
+            throw new ApiProblemException(400, "badOpforColor", "The OPFOR color must look like #E0A040.");
+
+        /* THE OPFOR SIZE NEVER BLOCKS. C02 calls it "For your briefing only", so a leader guessing
+         * badly must not be stopped. The ceiling is only there to keep a typo out of a briefing. */
+        if (f.OpforSize is < 0 or > 100_000)
+            throw new ApiProblemException(400, "badOpforSize", "That is not a real number of players.");
+
+        /* NOTHING BLOCKS ON THE OPFOR LEADER'S ADDRESS either, beyond it looking like one. The
+         * board says the tick never stops the leader finishing their own plan. */
+        if (f.OpforLeaderEmail is { Length: > 0 } opforEmail &&
+            (!opforEmail.Contains('@') || opforEmail.Length > 320))
+            throw new ApiProblemException(400, "badOpforLeaderEmail", "That does not look like an email address.");
 
         plan.EventName = eventName;
         plan.SideName = sideName;
         plan.StartsOn = f.StartsOn;
         plan.EndsOn = f.EndsOn;
         plan.TimeZone = Optional(f.TimeZone, 64, "timeZone");
+        plan.OpforColor = Optional(f.OpforColor, 7, "opforColor");
+        plan.OpforSize = f.OpforSize;
+        plan.OpforLeaderEmail = Optional(f.OpforLeaderEmail, 320, "opforLeaderEmail")?.ToLowerInvariant();
         plan.StartsAtTime = f.StartsAtTime;
         plan.EndsAtTime = f.EndsAtTime;
         plan.GateOpensAtTime = f.GateOpensAtTime;
@@ -348,7 +376,14 @@ public sealed class FactionPlanService(AppDbContext db, ICurrentUser me, IPlanAc
     private static PlanDto ToDto(FactionPlan p, PlanRole role) =>
         new(p.Id, p.EventName, p.StartsOn, p.EndsOn, p.TimeZone, p.FieldName, p.EventSiteUrl, p.Description,
             p.SideName, p.ShortName, p.SideColor, p.OpforName, p.Cap, p.Status.ToString(), RoleName(role),
-            p.StartsAtTime, p.EndsAtTime, p.GateOpensAtTime);
+            p.StartsAtTime, p.EndsAtTime, p.GateOpensAtTime,
+            p.OpforColor, p.OpforSize,
+            /* STAFF ONLY. This is a THIRD PARTY's address: that person does not use the product,
+             * agreed to nothing, and is not on the roster. A side can have hundreds of players and
+             * every one of them may read the plan, so returning it to all of them hands somebody
+             * else's personal data to a crowd. The leaders who typed it still see it, because they
+             * may need to correct it. */
+            PlanAccess.IsStaff(role) ? p.OpforLeaderEmail : null);
 }
 
 public sealed record StaffDto(Guid AccountId, string? DisplayName, string Email, string Role, DateTimeOffset AddedAt);

@@ -168,6 +168,15 @@ export interface PendingInvite {
   expiresAt: string
 }
 
+/** A co-leader asking to take the side over (#1011, S03). */
+export interface TakeoverView {
+  isOpen: boolean
+  requestedBy: string | null
+  autoApproveAt: string | null
+  /** True when the open request is the reader's own. */
+  isMine: boolean
+}
+
 export interface StaffView {
   /** The short name, for the headings: "Raven's leaders". */
   shortName: string

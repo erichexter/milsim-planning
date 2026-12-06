@@ -3,7 +3,8 @@ import { useParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { UserPlus } from 'lucide-react'
 import { Button, Card, Chip, Input, Note } from '@/components/ui'
-import { del, get, post, type StaffView } from '@/lib/api'
+import { del, get, post, type StaffView, type TakeoverView } from '@/lib/api'
+import { useAccount } from '@/hooks/useAccount'
 
 /**
  * Faction settings, Staff tab — board S03 (#1010).
@@ -23,6 +24,28 @@ export function FactionSettingsPage() {
     queryKey: key,
     queryFn: () => get<StaffView>(`/plans/${planId}/staff`),
     enabled: !!planId,
+  })
+
+  const takeoverKey = ['takeover', planId]
+  const { data: takeover } = useQuery({
+    queryKey: takeoverKey,
+    queryFn: () => get<TakeoverView>(`/plans/${planId}/staff/takeover`),
+    enabled: !!planId,
+  })
+  const { data: account } = useAccount()
+
+  const refreshTakeover = (next: TakeoverView) => qc.setQueryData(takeoverKey, next)
+  const askTakeover = useMutation({
+    mutationFn: () => post<TakeoverView>(`/plans/${planId}/staff/takeover`),
+    onSuccess: refreshTakeover,
+  })
+  const declineTakeover = useMutation({
+    mutationFn: () => post<TakeoverView>(`/plans/${planId}/staff/takeover/decline`),
+    onSuccess: refreshTakeover,
+  })
+  const withdrawTakeover = useMutation({
+    mutationFn: () => del<TakeoverView>(`/plans/${planId}/staff/takeover`),
+    onSuccess: refreshTakeover,
   })
 
   const invite = useMutation({
@@ -145,11 +168,13 @@ export function FactionSettingsPage() {
 
       <PermissionsMatrix shortName={data.shortName} />
 
-      <Note tone="info">
-        A co-leader can ask to take over this side. The faction leader is emailed; with no answer in
-        72 hours, the co-leader becomes owner and scheduled sends move to their account. In Tracking,
-        co-leaders can already end the game.
-      </Note>
+      <Takeover
+        view={takeover}
+        iAmOwner={data.staff.some((m) => m.role === 'owner' && m.email === account?.email)}
+        onAsk={() => askTakeover.mutate()}
+        onDecline={() => declineTakeover.mutate()}
+        onWithdraw={() => withdrawTakeover.mutate()}
+      />
     </main>
   )
 }
@@ -202,4 +227,60 @@ function PermissionsMatrix({ shortName }: { shortName: string }) {
       </Card>
     </section>
   )
+}
+
+/**
+ * "If the faction leader goes quiet", S03 (#1011).
+ *
+ * The copy stays on the page whether or not anybody has asked, because it is the rule, and a
+ * leader should be able to read it before it matters rather than only once it does.
+ */
+function Takeover({
+  view, iAmOwner, onAsk, onDecline, onWithdraw,
+}: {
+  view: TakeoverView | undefined
+  iAmOwner: boolean
+  onAsk: () => void
+  onDecline: () => void
+  onWithdraw: () => void
+}) {
+  const open = view?.isOpen ?? false
+
+  return (
+    <section data-testid="takeover" className="flex flex-col gap-3">
+      <h2 className="text-[17px] font-semibold">If the faction leader goes quiet</h2>
+
+      <Note tone={open ? 'warn' : 'info'}>
+        A co-leader can ask to take over this side. The faction leader is emailed; with no answer in
+        72 hours, the co-leader becomes owner and scheduled sends move to their account. In Tracking,
+        co-leaders can already end the game.
+      </Note>
+
+      {open && view?.autoApproveAt && (
+        <p data-testid="takeover-open" className="m-0 text-[14px]">
+          <strong>{view.isMine ? 'You' : view.requestedBy}</strong>
+          {view.isMine ? ' asked to take this side over.' : ' asked to take this side over.'}{' '}
+          Without an answer it happens on {formatWhen(view.autoApproveAt)}.
+        </p>
+      )}
+
+      <div className="flex flex-wrap gap-2">
+        {!open && !iAmOwner && (
+          <Button variant="ghost" onClick={onAsk}>Ask to take over</Button>
+        )}
+        {open && iAmOwner && (
+          <Button onClick={onDecline}>No, I am still here</Button>
+        )}
+        {open && view?.isMine && (
+          <Button variant="ghost" onClick={onWithdraw}>Withdraw my request</Button>
+        )}
+      </div>
+    </section>
+  )
+}
+
+/** "Tuesday 9 December, 18:00" — a leader has three days, so the day matters more than the minute. */
+function formatWhen(iso: string) {
+  const d = new Date(iso)
+  return `${d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}, ${d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false })}`
 }

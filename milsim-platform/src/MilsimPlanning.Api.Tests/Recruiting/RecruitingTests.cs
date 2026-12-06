@@ -289,7 +289,7 @@ public class RecruitingTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
         {
             EventPlayer row = await db.EventPlayers.FirstAsync(p => p.FactionPlanId == _planId && p.Email == holder.Email);
             row.Status = RosterStatus.Offered;
-            row.OfferExpiresAt = DateTimeOffset.UtcNow.AddHours(48);
+            row.OfferExpiresAt = _f.Clock.GetUtcNow().AddHours(48);
             return await db.SaveChangesAsync();
         });
 
@@ -317,7 +317,7 @@ public class RecruitingTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
         {
             EventPlayer row = await db.EventPlayers.FirstAsync(p => p.FactionPlanId == _planId && p.Email == lapsing.Email);
             row.Status = RosterStatus.Offered;
-            row.OfferExpiresAt = DateTimeOffset.UtcNow.AddDays(-1);
+            row.OfferExpiresAt = _f.Clock.GetUtcNow().AddDays(-1);
             return await db.SaveChangesAsync();
         });
 
@@ -340,7 +340,7 @@ public class RecruitingTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
         {
             EventPlayer row = await db.EventPlayers.FirstAsync(p => p.FactionPlanId == _planId && p.Email == person.Email);
             row.Status = RosterStatus.Offered;
-            row.OfferExpiresAt = DateTimeOffset.UtcNow.AddHours(48);
+            row.OfferExpiresAt = _f.Clock.GetUtcNow().AddHours(48);
             return await db.SaveChangesAsync();
         });
 
@@ -379,7 +379,7 @@ public class RecruitingTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
         {
             EventPlayer row = await db.EventPlayers.FirstAsync(p => p.FactionPlanId == _planId && p.Email == person.Email);
             row.Status = RosterStatus.Offered;
-            row.OfferExpiresAt = DateTimeOffset.UtcNow.AddHours(48);
+            row.OfferExpiresAt = _f.Clock.GetUtcNow().AddHours(48);
             return await db.SaveChangesAsync();
         });
 

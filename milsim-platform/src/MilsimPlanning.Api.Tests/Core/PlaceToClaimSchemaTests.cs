@@ -99,7 +99,7 @@ public class PlaceToClaimSchemaTests(PostgreSqlFixture pg) : IClassFixture<Postg
             db.EventPlayers.Add(new EventPlayer
             {
                 FactionPlanId = planId, Email = null, Name = "Dana Ruiz",
-                ClaimTokenHash = hash, ClaimTokenExpiresAt = DateTimeOffset.UtcNow.AddDays(30),
+                ClaimTokenHash = hash, ClaimTokenExpiresAt = _f.Clock.GetUtcNow().AddDays(30),
             });
             return await db.SaveChangesAsync();
         });
@@ -109,7 +109,7 @@ public class PlaceToClaimSchemaTests(PostgreSqlFixture pg) : IClassFixture<Postg
             db.EventPlayers.Add(new EventPlayer
             {
                 FactionPlanId = planId, Email = null, Name = "Sam Reed",
-                ClaimTokenHash = hash, ClaimTokenExpiresAt = DateTimeOffset.UtcNow.AddDays(30),
+                ClaimTokenHash = hash, ClaimTokenExpiresAt = _f.Clock.GetUtcNow().AddDays(30),
             });
             return await db.SaveChangesAsync();
         });

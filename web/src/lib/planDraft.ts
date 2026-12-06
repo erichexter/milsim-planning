@@ -31,7 +31,87 @@ export const EMPTY_DRAFT: PlanDraft = {
   eventSiteUrl: '',
 }
 
+/** C02's answers (#994). Kept beside the event ones until step 2 sends both. */
+export interface SideDraft {
+  sideName: string
+  shortName: string
+  sideColor: string
+  cap: string
+  coLeaderEmails: string
+  opforName: string
+  opforColor: string
+  opforSize: string
+  inviteOpforLeader: boolean
+  opforLeaderEmail: string
+}
+
+export const EMPTY_SIDE: SideDraft = {
+  sideName: '',
+  shortName: '',
+  sideColor: '#2EC4B6',
+  cap: '',
+  coLeaderEmails: '',
+  opforName: 'OPFOR',
+  opforColor: '#E0A040',
+  opforSize: '',
+  inviteOpforLeader: false,
+  opforLeaderEmail: '',
+}
+
+export const SIDE_NAME_MAX = 120
+export const SHORT_NAME_MAX = 32
+
+export type SideErrors = Partial<Record<keyof SideDraft, string>>
+
+/**
+ * What C02 refuses.
+ *
+ * NOTHING ABOUT OPFOR BLOCKS. The board marks that whole card optional, and the leader must be
+ * able to finish their own plan without knowing anything about the other side.
+ */
+export function validateSide(d: SideDraft): SideErrors {
+  const e: SideErrors = {}
+
+  if (!d.sideName.trim()) e.sideName = 'Name your side.'
+  else if (d.sideName.trim().length > SIDE_NAME_MAX) e.sideName = `At most ${SIDE_NAME_MAX} characters.`
+
+  if (d.shortName.trim().length > SHORT_NAME_MAX) e.shortName = `At most ${SHORT_NAME_MAX} characters.`
+
+  if (d.cap.trim()) {
+    const n = Number(d.cap)
+    if (!Number.isInteger(n) || n < 1 || n > 5000) e.cap = 'A cap is between 1 and 5,000 players.'
+  }
+
+  /* The OPFOR size is checked only for being a number. C02 calls it "For your briefing only", so a
+   * leader guessing badly must not be stopped. */
+  if (d.opforSize.trim()) {
+    const n = Number(d.opforSize)
+    if (!Number.isInteger(n) || n < 0 || n > 100000) e.opforSize = 'That is not a real number of players.'
+  }
+
+  for (const address of splitEmails(d.coLeaderEmails)) {
+    if (!looksLikeEmail(address)) {
+      e.coLeaderEmails = `${address} does not look like an email address.`
+      break
+    }
+  }
+
+  /* An address typed here NEVER blocks Next. The board says ticking only shows the field, and the
+   * leader finishes their plan either way, so a bad one is simply not sent. */
+  return e
+}
+
+/** Addresses typed as a list: commas, semicolons, spaces or new lines all separate. */
+export function splitEmails(raw: string): string[] {
+  return raw.split(/[,;\s]+/).map((s) => s.trim()).filter(Boolean)
+}
+
+export function looksLikeEmail(value: string): boolean {
+  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value.trim())
+}
+
 export const PLAN_DRAFT_KEY = 'plan-new'
+export const SIDE_DRAFT_KEY = 'plan-new-side'
 
 /** Tracking caps a location at 200 characters, so a longer one would be cut on the send. */
 export const FIELD_MAX = 200
