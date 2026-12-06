@@ -7,13 +7,19 @@
 #   deploy/wolf-prime/publish.sh --hex-approved --rollback    go back to the previous release
 #   deploy/wolf-prime/publish.sh --dry-run [<git-ref>]        build and check only; change nothing live
 #
+# Exit codes: 2 bad option, 3 not approved, 4 env file, 5 no previous release, 6 previous release
+# unhealthy, 7 health check failed (previous put back), 8 REFUSED before anything changed, 9 the
+# release IS LIVE but could not be recorded -- 8 and 9 are opposites and worth keeping apart.
+#
 # Production deploys need Hex's explicit OK; --hex-approved is that acknowledgement, not a formality.
 # Never on an event weekend. This script never touches the Cloudflare tunnel or any Tracking service.
 set -euo pipefail
 
-STATE=/home/eric/deploy/planning/state
-BACKUPS=/home/eric/deploy/planning/backups
-ENV_FILE=/home/eric/deploy/planning/planning.env
+# Overridable so this script can be exercised against a scratch directory (#1106). The defaults are
+# what wolf-prime uses; nothing on the host needs to set these.
+STATE="${PLANNING_STATE_DIR:-/home/eric/deploy/planning/state}"
+BACKUPS="${PLANNING_BACKUPS_DIR:-/home/eric/deploy/planning/backups}"
+ENV_FILE="${PLANNING_ENV_FILE_PATH:-/home/eric/deploy/planning/planning.env}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 COMPOSE=(docker compose -f "$HERE/compose.yml" --env-file /dev/null)
@@ -36,7 +42,13 @@ if [ "$dry" = 0 ] && [ "$approved" = 0 ]; then
 fi
 [ -f "$ENV_FILE" ] || { echo "Missing $ENV_FILE (see planning.env.example)" >&2; exit 4; }
 [ "$(stat -c %a "$ENV_FILE")" = 600 ] || { echo "$ENV_FILE must be chmod 600" >&2; exit 4; }
-mkdir -p "$BACKUPS"
+# BOTH of them (#1106).
+#
+# Only $BACKUPS was created here. On the first release the API came up healthy and the script then
+# died writing "$STATE/current", because nothing had ever made that directory -- so the release was
+# LIVE and --rollback had nothing to go back to. The failure lands at the very end, after the
+# dangerous part has already succeeded, which is the worst place to put it.
+mkdir -p "$STATE" "$BACKUPS"
 
 # ── Where uploads live, and who owns them (B2 narrowed, M4) ───────────────────────────────────────
 #
@@ -135,6 +147,21 @@ up "$sha"
 if healthy; then
   [ -n "$cur" ] && [ "$cur" != "$sha" ] && echo "$cur" > "$STATE/previous"
   echo "$sha" > "$STATE/current"
+
+  # Read it back. The release is already serving by this point, so a state file that did not get
+  # written leaves the deployment live with no way back -- and the only sign would be --rollback
+  # failing later, at the moment somebody actually needs it. Say so now, and say what to do.
+  recorded="$(cat "$STATE/current" 2>/dev/null || true)"
+  if [ "$recorded" != "$sha" ]; then
+    echo "RELEASED $sha, but could not record it in $STATE/current (read back: '${recorded:-nothing}')." >&2
+    echo "The new version IS live. --rollback will not work until that file says $sha." >&2
+    echo "Fix by hand:  echo $sha > $STATE/current" >&2
+    # 9, not 8. Every other 8 in this script means "refused, nothing happened" -- uploads on the
+    # wrong filesystem, a directory the container cannot write. This one means the opposite: the
+    # release IS serving. Anything keying on 8 would read this as "no change" and be exactly wrong.
+    exit 9
+  fi
+
   echo "Released $sha. Health: $(curl -fsS "$HEALTH")"
 else
   echo "Health check failed for $sha." >&2

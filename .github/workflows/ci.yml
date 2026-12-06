@@ -75,6 +75,28 @@ jobs:
           name: api-test-results
           path: test-results
 
+  deploy-script:
+    name: Deploy script (publish.sh)
+    if: >
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Linux, X64, wolf-prime]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      # #1106 was one missing word in a mkdir, and it only showed itself on the FIRST release --
+      # the one run where state/ does not exist yet, and the one run nobody can repeat afterwards.
+      # This re-creates "clean box" so that run happens on every change instead of once.
+      #
+      # It never deploys: it runs --dry-run against a scratch directory, which refuses long before
+      # anything live, and reads the script for the release-path claims it cannot run.
+      - name: Syntax
+        run: bash -n deploy/wolf-prime/publish.sh
+
+      - name: A first release on a clean box
+        run: bash deploy/wolf-prime/tests/publish-state.sh
+
   web:
     name: Web (lint, vitest, build, audit)
     if: >
