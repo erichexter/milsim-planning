@@ -132,3 +132,21 @@ export interface MyPlans {
   helpPlan: PlanSummary[]
   playIn: PlanSummary[]
 }
+
+/**
+ * A roster row naming this person's confirmed address that nobody holds yet. An invitation, not a
+ * membership: they are not on the plan and are not emailed until they accept.
+ *
+ * Confirming an address used to claim every matching row on every plan, so anybody who pasted a list of
+ * scraped addresses into a roster collected those people the moment they confirmed for an unrelated
+ * reason. Now only the plan they arrived through claims a row, and the rest come here.
+ */
+export interface PendingInvitation {
+  eventPlayerId: string
+  planId: string
+  eventName: string
+  sideName: string
+  playerName: string
+  invitedBy: string | null
+  startsOn: string | null
+}

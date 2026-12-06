@@ -49,7 +49,8 @@ public static class PlanScenario
     {
         Person p = await f.PersonAsync();
         Guid rowId = await f.AddRosterRowAsync(planId, p.Email, name, callsign, unit);
-        await f.ConfirmEmailAsync(p.Client, p.Email);
+        // Arrives through THIS plan's recruiting link, which is what binds the row (P02b).
+        await f.ConfirmEmailAsync(p.Client, p.Email, planId);
         return (p, rowId);
     }
 

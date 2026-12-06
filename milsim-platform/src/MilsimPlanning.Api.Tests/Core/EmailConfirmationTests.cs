@@ -151,8 +151,10 @@ public class EmailConfirmationTests(PostgreSqlFixture pg) : IClassFixture<Postgr
     }
 
     [Fact]
-    public async Task Confirming_claims_unclaimed_roster_rows_with_that_email_only()
+    public async Task Confirming_through_a_plans_link_claims_that_plans_row()
     {
+        // P02b, "On BARON's list: you are in". The row is claimed because the person arrived through
+        // THIS plan's recruiting link, not merely because the address matched (M0 review M2).
         (Guid owner, _, HttpClient ownerClient, _) = await _f.NewUserAsync();
         HttpResponseMessage created = await ownerClient.PostAsJsonAsync("api/plans", new { eventName = "OP: KESTREL RIDGE", sideName = "Task Force Raven" });
         Guid planId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
@@ -166,7 +168,7 @@ public class EmailConfirmationTests(PostgreSqlFixture pg) : IClassFixture<Postgr
             return 0;
         });
 
-        await _f.ConfirmEmailAsync(c, email);
+        await _f.ConfirmEmailAsync(c, email, planId);
         Guid? bound = await _f.DbAsync(db => db.EventPlayers.Where(p => p.FactionPlanId == planId && p.Email == email).Select(p => p.AccountId).SingleAsync());
         bound.Should().Be(player);
         owner.Should().NotBe(someoneElse);

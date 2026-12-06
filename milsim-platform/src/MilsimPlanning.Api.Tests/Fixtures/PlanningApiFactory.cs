@@ -75,10 +75,16 @@ public sealed class PlanningApiFactory(string connectionString, IDictionary<stri
         return (id, email, c, token);
     }
 
-    public async Task ConfirmEmailAsync(HttpClient c, string email)
+    /// <summary>
+    /// Confirms the address. <paramref name="joiningPlanId"/> is the plan the person arrived through, as
+    /// the real P02b flow passes it; only that plan's rows are claimed. Without it, confirming claims
+    /// nothing, which is what happens from Settings (M0 review M2).
+    /// </summary>
+    public async Task ConfirmEmailAsync(HttpClient c, string email, Guid? joiningPlanId = null)
     {
         (await c.PostAsync("api/account/email-confirmation", null)).EnsureSuccessStatusCode();
-        (await c.PostAsJsonAsync("api/account/email-confirmation/verify", new { code = Email.LastCodeFor(email) })).EnsureSuccessStatusCode();
+        (await c.PostAsJsonAsync("api/account/email-confirmation/verify",
+            new { code = Email.LastCodeFor(email), planId = joiningPlanId })).EnsureSuccessStatusCode();
         Clock.Advance(TimeSpan.FromMinutes(2));   // past the resend cooldown for any later send
     }
 

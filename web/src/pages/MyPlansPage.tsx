@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, Plus, RotateCw } from 'lucide-react'
+import { Invitations } from '@/components/Invitations'
 import { Button, Card, Chip, Note } from '@/components/ui'
 import { useAccount } from '@/hooks/useAccount'
 import { ApiError, get, type MyPlans, type PlanRole, type PlanSummary } from '@/lib/api'
@@ -162,6 +163,13 @@ export function MyPlansPage() {
           </button>
         ))}
       </div>
+
+      {/*
+        Invitations sit above the lists and draw nothing when there are none, so the page is unchanged
+        for almost everybody. Above, because an unanswered invitation is the one thing on this page that
+        is waiting on the person rather than the other way round (M0 review M2).
+      */}
+      <Invitations />
 
       {plans.isPending && <Loading />}
       {plans.isError && <LoadError error={plans.error} onRetry={() => plans.refetch()} />}

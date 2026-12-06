@@ -124,7 +124,7 @@ public class PlanAccessTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
         Guid planId = await CreateAsync(owner);
         (_, string email, HttpClient knox, _) = await _f.NewUserAsync();
         await AddRosterAsync(planId, email, UnitRole.PlatoonLeader);
-        await _f.ConfirmEmailAsync(knox, email);   // binds the row
+        await _f.ConfirmEmailAsync(knox, email, planId);   // arrives via this plan's link, so the row binds
 
         (await knox.GetFromJsonAsync<JsonElement>($"api/plans/{planId}")).GetProperty("myRole").GetString().Should().Be("platoonLeader");
         (await knox.PutAsJsonAsync($"api/plans/{planId}", Raven)).StatusCode.Should().Be(HttpStatusCode.Forbidden);

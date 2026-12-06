@@ -153,7 +153,21 @@ public sealed class EmailConfirmationService(
             $"Your BLUFOR Planning code is {spaced}. It works for 15 minutes. If you did not ask for it, ignore this email."),
             ct);
 
-    public async Task<ConfirmationState> VerifyAsync(string? code, CancellationToken ct)
+    /// <summary>
+    /// Checks a code and confirms the address.
+    ///
+    /// <paramref name="planId"/> is the plan the person is joining through, when they arrived by that
+    /// plan's recruiting link; the web app knows it from the URL. Only that plan's matching rows are
+    /// claimed, which keeps P02b's "On BARON's list: you are in" working. Rows on any OTHER plan are
+    /// left for the person to accept or decline themselves (<see cref="PendingInvitationsAsync"/>).
+    ///
+    /// Confirming from Settings, with no plan context, claims nothing at all.
+    ///
+    /// This used to claim every matching row on every plan, which is how pasting a list of scraped
+    /// addresses into a roster turned each person who later confirmed -- for some unrelated reason --
+    /// into a recipient the pasting leader could then email (M0 review M2).
+    /// </summary>
+    public async Task<ConfirmationState> VerifyAsync(string? code, Guid? planId, CancellationToken ct)
     {
         if (me.IsApiToken) throw new InteractiveSessionRequiredException();
         Account account = await AccountAsync(ct);
@@ -198,11 +212,17 @@ public sealed class EmailConfirmationService(
         account.EmailConfirmedAt = now;
         account.EmailConfirmedFor = account.Email;
 
-        // Claim this address's places: roster rows with this email that no account holds yet (P02b
-        // "On BARON's list: you are in"). A row already bound to another account is left alone.
-        await db.EventPlayers
-            .Where(p => p.Email == account.Email && p.AccountId == null)
-            .ExecuteUpdateAsync(s => s.SetProperty(p => p.AccountId, account.Id), ct);
+        // Claim places on THIS plan only, and only when the person actually came in through it.
+        // A row already bound to another account, or one this person previously declined, is left alone.
+        if (planId is { } joining)
+        {
+            await db.EventPlayers
+                .Where(p => p.FactionPlanId == joining
+                            && p.Email == account.Email
+                            && p.AccountId == null
+                            && p.InvitationDeclinedAt == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.AccountId, account.Id), ct);
+        }
 
         await db.SaveChangesAsync(ct);
         return new ConfirmationState(true, account.Email, now, null, null);
@@ -238,6 +258,77 @@ public sealed class EmailConfirmationService(
 
         throw new ApiProblemException(429, "confirmationLocked",
             "Too many wrong codes. Confirming this address is paused for a day.", wait);
+    }
+
+    /// <summary>
+    /// Roster rows naming this person's confirmed address that nobody holds yet and they have not turned
+    /// down. These are invitations, not memberships: the person is not on the plan and is not emailed
+    /// until they accept.
+    /// </summary>
+    public async Task<List<PendingInvitation>> PendingInvitationsAsync(CancellationToken ct)
+    {
+        Account account = await AccountAsync(ct);
+        if (!account.IsEmailConfirmed) return [];
+
+        return await db.EventPlayers
+            .Where(p => p.Email == account.Email && p.AccountId == null && p.InvitationDeclinedAt == null)
+            .OrderBy(p => p.FactionPlan.StartsOn ?? DateOnly.MaxValue)
+            .Select(p => new PendingInvitation(
+                p.Id,
+                p.FactionPlanId,
+                p.FactionPlan.EventName,
+                p.FactionPlan.SideName,
+                p.Name,
+                db.FactionStaff
+                    .Where(st => st.FactionPlanId == p.FactionPlanId && st.Role == StaffRole.Owner)
+                    .Select(st => st.Account.DisplayName ?? st.Account.Email)
+                    .FirstOrDefault(),
+                p.FactionPlan.StartsOn))
+            .ToListAsync(ct);
+    }
+
+    /// <summary>Takes the place. Only a row naming this confirmed address, and only if nobody holds it.</summary>
+    public async Task AcceptInvitationAsync(Guid eventPlayerId, CancellationToken ct)
+    {
+        Account account = await RequireConfirmedAsync(ct);
+
+        int claimed = await db.EventPlayers
+            .Where(p => p.Id == eventPlayerId
+                        && p.Email == account.Email
+                        && p.AccountId == null
+                        && p.InvitationDeclinedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.AccountId, account.Id), ct);
+
+        // One message for "no such row", "not yours" and "already taken": a caller must not be able to
+        // probe for which roster rows exist.
+        if (claimed == 0)
+            throw new ApiProblemException(404, "noSuchInvitation", "That invitation is not open to you.");
+    }
+
+    /// <summary>
+    /// Turns the place down, and keeps it turned down. Sticky on purpose: without that, the next
+    /// confirmation would offer it again, and somebody who keeps pasting the address would keep asking.
+    /// </summary>
+    public async Task DeclineInvitationAsync(Guid eventPlayerId, CancellationToken ct)
+    {
+        Account account = await RequireConfirmedAsync(ct);
+        DateTimeOffset now = clock.GetUtcNow();
+
+        int declined = await db.EventPlayers
+            .Where(p => p.Id == eventPlayerId && p.Email == account.Email && p.AccountId == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.InvitationDeclinedAt, now), ct);
+
+        if (declined == 0)
+            throw new ApiProblemException(404, "noSuchInvitation", "That invitation is not open to you.");
+    }
+
+    private async Task<Account> RequireConfirmedAsync(CancellationToken ct)
+    {
+        if (me.IsApiToken) throw new InteractiveSessionRequiredException();
+        Account account = await AccountAsync(ct);
+        if (!account.IsEmailConfirmed)
+            throw new ApiProblemException(403, "emailNotConfirmed", "Confirm your email address first.");
+        return account;
     }
 
     private async Task<Account> AccountAsync(CancellationToken ct) =>
