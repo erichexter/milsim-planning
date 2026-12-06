@@ -14,9 +14,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLBut
         className={cn(
           'inline-flex h-10 items-center justify-center gap-2 rounded-[8px] px-5 text-[15px] font-semibold transition-colors',
           'disabled:cursor-not-allowed',
-          variant === 'primary' && 'bg-button text-white hover:bg-button-hover disabled:bg-[#2A3450] disabled:text-[#7C86A0]',
+          variant === 'primary' && 'bg-button text-white hover:bg-button-hover disabled:bg-button-off disabled:text-button-off-fg',
           variant === 'ghost' && 'border border-line bg-panel text-fg hover:bg-raised disabled:text-muted',
-          variant === 'danger' && 'border border-[#8A3A34] bg-err-bg text-err hover:bg-[#3A2022] disabled:opacity-60',
+          variant === 'danger' && 'border border-danger-line bg-err-bg text-err hover:bg-danger-hover disabled:opacity-60',
           block && 'w-full',
           className,
         )}
@@ -91,9 +91,9 @@ export function Note({ tone, children, className }: { tone: Tone; children: Reac
       role={tone === 'error' ? 'alert' : 'status'}
       className={cn(
         'flex items-start gap-2.5 rounded-[10px] border px-3.5 py-2.5 text-[13.5px] leading-snug text-fg',
-        tone === 'info' && 'border-[#3C5FA8] bg-info-bg',
-        tone === 'warn' && 'border-[#8A6A2E] bg-warn-bg',
-        tone === 'error' && 'border-[#A3453C] bg-err-bg',
+        tone === 'info' && 'border-info-line bg-info-bg',
+        tone === 'warn' && 'border-warn-line bg-warn-bg',
+        tone === 'error' && 'border-err-line bg-err-bg',
         className,
       )}
     >
@@ -146,7 +146,7 @@ export function Chip({ children, tone = 'neutral' }: { children: ReactNode; tone
         tone === 'neutral' && 'bg-raised text-muted',
         tone === 'blue' && 'bg-info-bg text-link',
         tone === 'teal' && 'bg-teal-chip text-blufor',
-        tone === 'green' && 'bg-[#13291F] text-ok',
+        tone === 'green' && 'bg-ok-bg text-ok',
         tone === 'amber' && 'bg-warn-bg text-warn',
         tone === 'red' && 'bg-err-bg text-err',
       )}

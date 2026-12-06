@@ -72,7 +72,7 @@ export function WelcomePage() {
   return (
     <main className="flex justify-center px-4 pb-16 pt-8 md:pt-20">
       <Card className="w-full max-w-[400px] p-6 md:p-8">
-        <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#13291F] text-ok" aria-hidden>
+        <span className="flex h-11 w-11 items-center justify-center rounded-full bg-ok-bg text-ok" aria-hidden>
           <Check size={22} strokeWidth={3} />
         </span>
         <h1 className="mb-1 mt-5 text-[26px] font-bold">Account made</h1>

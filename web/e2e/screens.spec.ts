@@ -27,6 +27,19 @@ for (const { w, h, tag } of WIDTHS) {
   test.describe(`${tag}`, () => {
     test.use({ viewport: { width: w, height: h } })
 
+    /* The DS2 gallery, which is what #976 asks the harness to shoot: every control the shell has,
+     * in every variant, at both widths, next to the board PNGs in the PR.
+     *
+     * It is first in the file on purpose. It needs no account, so when sign-in is broken this is
+     * still the one screenshot that comes out -- and a token or contrast regression is exactly the
+     * kind of fault that breaks sign-in and the gallery together. */
+    test('DS2 component gallery', async ({ page }) => {
+      await page.goto('/plan/gallery')
+      await expect(page.getByTestId('gallery')).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'DS2 components' })).toBeVisible()
+      await shot(page, 'ds2-gallery', tag)
+    })
+
     test('A01/A03 sign in', async ({ page }) => {
       await page.goto('/plan/sign-in')
       await expect(page.getByRole('heading', { name: 'Sign in to BLUFOR' })).toBeVisible()
