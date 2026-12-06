@@ -12,12 +12,20 @@ RUN npx -y pnpm@10.11.0 build
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS api
 WORKDIR /src
 COPY global.json ./
+# BOTH csproj files, or the restore layer cannot see the project reference (#1000).
+#
+# The API references MilsimPlanning.Import. A restore that copies only the API csproj fails with
+# MSB9008 "referenced project does not exist", and the publish then fails with CS0234 on the
+# namespace. My local build and the API tests both build from the full tree, so only the image
+# build sees it -- which is the whole reason to build the image before pushing.
 COPY milsim-platform/src/MilsimPlanning.Api/MilsimPlanning.Api.csproj milsim-platform/src/MilsimPlanning.Api/
+COPY milsim-platform/src/MilsimPlanning.Import/MilsimPlanning.Import.csproj milsim-platform/src/MilsimPlanning.Import/
 RUN dotnet restore milsim-platform/src/MilsimPlanning.Api/MilsimPlanning.Api.csproj
 # The one fixture (#985), embedded into the API so the dev seed, the fake Tracking and the
 # Playwright specs all describe the same two people. Embedded rather than read from disk at
 # runtime: a missing file would then be a startup failure in an environment nobody is watching.
 COPY fixtures/ fixtures/
+COPY milsim-platform/src/MilsimPlanning.Import/ milsim-platform/src/MilsimPlanning.Import/
 COPY milsim-platform/src/MilsimPlanning.Api/ milsim-platform/src/MilsimPlanning.Api/
 RUN dotnet publish milsim-platform/src/MilsimPlanning.Api/MilsimPlanning.Api.csproj -c Release -o /app --no-restore
 
