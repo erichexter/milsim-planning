@@ -128,6 +128,20 @@ is worse than no backup — it is a reason not to worry. So:
   history — pruning happens only after the new dump has been verified.
 - If the NAS is not mounted, it **refuses**. An unmounted mountpoint is still a directory: writing
   there fills the root disk and looks exactly like success until somebody goes looking on the NAS.
+- The uploads mirror carries the same risk on the **source** side. `rsync --delete` is right for
+  write-once attachments, but it means anything that empties `/srv/blufor-planning/files` empties
+  the NAS copy the next night. So the source gets the same device check, the run refuses outright
+  if the source is empty while the NAS copy is not, and deletions go to a dated `files-removed/`
+  rather than nowhere.
+
+The NAS on wolf-prime is the cifs mount at `/data/docker/volumes/hex-data/_data` — **not**
+`/mnt/hex-data`, which does not exist there. That is the scripts' default; `PLANNING_NAS_DIR`
+overrides it.
+
+The units carry no `ConditionPathIsMountPoint`, on purpose: a failed condition marks a unit
+**skipped** and the job **successful**, so the timer would fire, nothing would run, `OnFailure=`
+would never trigger, and the backups would quietly stop for as long as the mount was away. The
+mount check lives in the script, where it is a loud non-zero exit that reaches the alert.
 
 ### Installing (on wolf-prime, by hand — this is a host change)
 

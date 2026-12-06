@@ -13,7 +13,8 @@
 # Exit codes: 2 bad option, 3 no backup found, 4 restore failed, 5 the restored database is wrong.
 set -euo pipefail
 
-NAS="${PLANNING_NAS_DIR:-/mnt/hex-data/backups/blufor-planning}"
+# The cifs mount on wolf-prime, not /mnt/hex-data, which does not exist there.
+NAS="${PLANNING_NAS_DIR:-/data/docker/volumes/hex-data/_data/backups/blufor-planning}"
 IMAGE="${PLANNING_PG_IMAGE:-postgres:17-alpine}"
 NAME="planning-restore-test-$$"
 ALERT="${PLANNING_BACKUP_ALERT_CMD:-}"

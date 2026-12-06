@@ -21,7 +21,11 @@ PGC="${PLANNING_PG_CONTAINER:-blufor-planning-planning-pg-1}"
 PGUSER="${PLANNING_PG_USER:-planning}"
 PGDB="${PLANNING_PG_DB:-planning}"
 FILES_DIR="${PLANNING_FILES_DIR:-/srv/blufor-planning/files}"
-NAS="${PLANNING_NAS_DIR:-/mnt/hex-data/backups/blufor-planning}"
+# The NAS is the cifs mount at /data/docker/volumes/hex-data/_data on wolf-prime -- NOT
+# /mnt/hex-data, which does not exist there. A default that points at a path which is merely absent
+# would be caught by the mount check below; one that points at a path which exists on the root disk
+# would not, which is why the default names the real thing.
+NAS="${PLANNING_NAS_DIR:-/data/docker/volumes/hex-data/_data/backups/blufor-planning}"
 KEEP="${PLANNING_BACKUP_KEEP:-14}"
 
 # How to shout. Left as a hook rather than wired to one notifier: this script should not decide
@@ -120,10 +124,40 @@ sha256sum "$dump" > "$dump.sha256"
 # Mirrored rather than snapshotted: these are write-once attachments, and fourteen copies of the
 # same briefing PDFs would fill the NAS to protect against nothing. --delete is deliberate but
 # narrow: it only ever removes something from the MIRROR that is gone from the source.
+# A MIRROR PROPAGATES DELETION, which makes the source as dangerous as the destination.
+#
+# --delete is right for write-once attachments -- fourteen copies of the same briefing PDFs would
+# fill the NAS to protect against nothing. But it means anything that empties $FILES_DIR empties
+# the NAS copy the next night: an unmounted volume leaving an empty directory on /, or a mistaken
+# delete nobody noticed. The NAS-side trap applies to the source, so the source gets the same
+# guards (Wolf's review of #1122).
 if [ -d "$FILES_DIR" ]; then
+  # Same device test as the NAS: uploads live on their own filesystem, and publish.sh already
+  # refuses to release if they are on /. An unmounted volume is an empty directory on the root
+  # disk, which rsync would read as "every file was deleted".
+  if [ "${PLANNING_FILES_ALLOW_ROOTFS:-0}" != 1 ] \
+     && [ "$(stat -c %d "$FILES_DIR")" = "$(stat -c %d /)" ]; then
+    alert "$FILES_DIR is on the root filesystem, so the uploads volume is not mounted; refusing to mirror an empty directory over the NAS copy"
+    exit 5
+  fi
+
+  # And the blunt check that catches everything else: a source with nothing in it, against a NAS
+  # copy that has something. There is no innocent reading of that.
+  src_count="$(find "$FILES_DIR" -type f 2>/dev/null | head -1 | wc -l)"
+  nas_count="$(find "$NAS/files" -type f 2>/dev/null | head -1 | wc -l)"
+  if [ "$src_count" = 0 ] && [ "$nas_count" != 0 ]; then
+    alert "$FILES_DIR is empty but the NAS copy is not; refusing to delete the backup of the uploads"
+    exit 5
+  fi
+
+  # Deletions go somewhere recoverable rather than nowhere. If the guards above are ever wrong,
+  # this is the difference between a bad night and a lost briefing.
+  attic="$NAS/files-removed/$stamp"
   log "mirroring uploads"
-  rsync -a --delete --numeric-ids "$FILES_DIR/" "$NAS/files/" \
+  rsync -a --delete --numeric-ids --backup --backup-dir="$attic" "$FILES_DIR/" "$NAS/files/" \
     || { alert "rsync of $FILES_DIR failed"; exit 5; }
+  # An empty attic is the normal case; do not leave a directory per night for nothing.
+  rmdir "$attic" 2>/dev/null || log "removed files kept in $attic"
   log "uploads mirrored: $(du -sh "$NAS/files" | cut -f1)"
 else
   log "no uploads directory at $FILES_DIR; skipping"

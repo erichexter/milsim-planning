@@ -27,6 +27,9 @@ export PLANNING_FILES_DIR="$tmp/files"
 # The scratch dir is on the root filesystem here; on wolf-prime the NAS is not, which is the whole
 # point of the guard. Without this the guard would (correctly) refuse and nothing else could run.
 export PLANNING_NAS_ALLOW_ROOTFS=1
+# Same for the uploads source: the scratch dir is on / here, and on wolf-prime the uploads are on
+# their own volume. Test 5b turns this back off to prove the guard fires.
+export PLANNING_FILES_ALLOW_ROOTFS=1
 mkdir -p "$PLANNING_FILES_DIR"
 echo "sample briefing" > "$PLANNING_FILES_DIR/brief.pdf"
 
@@ -101,7 +104,50 @@ set -e
 [ "$g" = 3 ] || fail "an unmounted NAS should exit 3, got $g (the guard is not firing)"
 pass "an unmounted NAS is refused rather than filling the local disk"
 
-# ── 5. Retention keeps 14 and touches nothing else ─────────────────────────────────────────────
+# ── 5. The uploads mirror must not propagate a source wipe ─────────────────────────────────────
+#
+# Wolf's review of #1122: --delete makes the NAS copy a mirror, so anything that empties the source
+# empties the backup the next night. The source needs the same guards as the destination.
+[ -f "$PLANNING_NAS_DIR/files/brief.pdf" ] || fail "setup: the NAS copy should already have brief.pdf"
+
+mv "$PLANNING_FILES_DIR/brief.pdf" "$tmp/brief.held"     # the source is now empty
+set +e
+PLANNING_PG_CONTAINER="$PG" bash "$BACKUP" >"$tmp/empty-src.log" 2>&1
+w=$?
+set -e
+[ "$w" = 5 ] || fail "an empty source against a non-empty NAS copy should exit 5, got $w"
+# Which guard fired matters: both exit 5, and a device-guard refusal here would mean the
+# empty-source check was never reached and is untested.
+grep -q "is empty but the NAS copy is not" "$tmp/empty-src.log" \
+  || fail "exit 5 came from the wrong guard; expected the empty-source refusal, got: $(tail -1 "$tmp/empty-src.log")"
+[ -f "$PLANNING_NAS_DIR/files/brief.pdf" ] || fail "THE BACKUP OF THE UPLOADS WAS DELETED by an empty source"
+pass "an empty uploads directory is refused instead of wiping the NAS copy"
+mv "$tmp/brief.held" "$PLANNING_FILES_DIR/brief.pdf"
+
+# 5b. And the device guard, which catches the case the count check cannot: an unmounted volume
+# that still has something in it from before it was mounted over.
+set +e
+PLANNING_PG_CONTAINER="$PG" PLANNING_FILES_ALLOW_ROOTFS=0 bash "$BACKUP" >"$tmp/rootfs-src.log" 2>&1
+d=$?
+set -e
+[ "$d" = 5 ] || fail "uploads on the root filesystem should exit 5, got $d"
+grep -q "uploads volume is not mounted" "$tmp/rootfs-src.log" \
+  || fail "exit 5 came from the wrong guard; expected the unmounted-source refusal"
+pass "uploads on the root filesystem are refused rather than mirrored"
+
+# A genuine deletion still has to reach the mirror -- the guard must not freeze it -- but the
+# removed file goes somewhere recoverable.
+echo "retired" > "$PLANNING_FILES_DIR/old-map.pdf"
+PLANNING_PG_CONTAINER="$PG" bash "$BACKUP" >/dev/null
+[ -f "$PLANNING_NAS_DIR/files/old-map.pdf" ] || fail "a new upload did not reach the mirror"
+rm "$PLANNING_FILES_DIR/old-map.pdf"
+PLANNING_PG_CONTAINER="$PG" bash "$BACKUP" >/dev/null
+[ -f "$PLANNING_NAS_DIR/files/old-map.pdf" ] && fail "a deleted upload was not removed from the mirror"
+found="$(find "$PLANNING_NAS_DIR/files-removed" -name old-map.pdf 2>/dev/null | head -1)"
+[ -n "$found" ] || fail "the removed upload was not kept in files-removed/"
+pass "a real deletion reaches the mirror, and the removed file is kept in files-removed/"
+
+# ── 6. Retention keeps 14 and touches nothing else ─────────────────────────────────────────────
 good="$(ls -1 "$PLANNING_NAS_DIR"/db/planning-*.sql.gz | head -1)"
 for i in $(seq 1 20); do cp "$good" "$PLANNING_NAS_DIR/db/planning-202611$(printf '%02d' "$i")T000000Z.sql.gz"; done
 echo keep > "$PLANNING_NAS_DIR/db/IMPORTANT-manual-dump.sql.gz"
@@ -111,4 +157,4 @@ kept="$(ls -1 "$PLANNING_NAS_DIR"/db/planning-*.sql.gz | wc -l)"
 [ -f "$PLANNING_NAS_DIR/db/IMPORTANT-manual-dump.sql.gz" ] || fail "retention deleted a file that is not ours"
 pass "retention keeps 14 and leaves other files alone"
 
-echo "backup: 7 checks passed"
+echo "backup: 10 checks passed"
