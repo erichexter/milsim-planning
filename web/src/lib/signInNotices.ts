@@ -9,6 +9,24 @@ export interface Notice {
   action?: 'reset'
 }
 
+/**
+ * The password rule, and the one message that states it.
+ *
+ * Tracking owns the rule — `services/FieldCoord.Api/Program.cs`, `o.Password.RequiredLength = 10` —
+ * and /auth/enter answers `invalidPassword` when it is broken. The client checks the same number
+ * before asking, so somebody typing a short password is told at once rather than after a round trip.
+ *
+ * ONE STRING FOR BOTH PATHS. The pre-flight check and the server's answer must say the same thing,
+ * or a person who sees both wonders whether they are two different problems. That is why the notice
+ * is exported rather than written twice.
+ */
+export const MIN_PASSWORD_LENGTH = 10
+
+export const passwordTooShort: Notice = {
+  tone: 'error',
+  text: `Choose a longer password (at least ${MIN_PASSWORD_LENGTH} characters).`,
+}
+
 /** A04: one message per server answer, inside the card above the email field. The email stays filled in. */
 export function noticeFor(err: unknown, email: string): Notice {
   if (err instanceof NetworkError)
@@ -20,7 +38,7 @@ export function noticeFor(err: unknown, email: string): Notice {
       case 'lockedOut':
         return { tone: 'warn', text: 'Sign-in is paused for 5 minutes after 5 wrong passwords.', sub: 'Reset your password to get in now.', action: 'reset' }
       case 'invalidPassword':
-        return { tone: 'error', text: 'Choose a longer password (at least 10 characters).' }
+        return passwordTooShort
       case 'invalidEmail':
         return { tone: 'error', text: 'That does not look like an email address.' }
       case 'missingCredentials':

@@ -3,7 +3,7 @@ import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { SignedOutShell } from '@/components/AppShell'
 import { Button, Card, Field, Input, MarkTile, Note, PasswordInput } from '@/components/ui'
-import { noticeFor, PAGE_NOTICES, type Notice } from '@/lib/signInNotices'
+import { noticeFor, PAGE_NOTICES, type Notice, MIN_PASSWORD_LENGTH, passwordTooShort } from '@/lib/signInNotices'
 import { lastEmail } from '@/lib/session'
 import { useSession } from '@/hooks/useSession'
 import { enter } from '@/lib/tracking'
@@ -34,6 +34,19 @@ export function SignInPage() {
 
   async function submit(e: FormEvent) {
     e.preventDefault()
+
+    /* The same rule Tracking enforces, checked before asking. Creating an account with a short
+     * password is refused server-side either way; saying so immediately saves a round trip, and on
+     * the loaded network these people are on, that round trip is the difference between a form that
+     * feels broken and one that answers.
+     *
+     * Safe on the sign-in path too, because no account can exist with fewer than ten characters:
+     * the same rule made it. */
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      setNotice(passwordTooShort)
+      return
+    }
+
     setBusy(true)
     setNotice(null)
     try {

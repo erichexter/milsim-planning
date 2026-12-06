@@ -129,3 +129,56 @@ test('offline: the banner shows and Save turns off', async ({ page, context }) =
   await context.setOffline(false)
   await expect(page.getByRole('button', { name: 'Save name' })).toBeEnabled()
 })
+
+/* A04 in CI (#979).
+ *
+ * The wrong-password copy was only covered by e2e/screens.spec.ts, which skips unless
+ * SCREENSHOTS_DIR is set and CI does not set it; the lockout copy was covered by vitest alone. A
+ * screenshot run nobody triggers is not a test, and a vitest assertion proves the component renders
+ * the string, not that a person signing in badly ever sees it.
+ *
+ * These run in the normal CI pass, against the real stack and the fake Tracking.
+ */
+test('A04: a wrong password is named, and the account is not revealed as missing', async ({ page }) => {
+  await signIn(page, BARON.email, 'not-the-password')
+
+  // Names the account it did not match, so a person who mistyped the EMAIL can see that too.
+  await expect(page.getByText(/That password does not match the account for/)).toBeVisible()
+  await expect(page.getByText(BARON.email)).toBeVisible()
+
+  // And it offers the way out rather than leaving them to find it.
+  await expect(page.getByRole('link', { name: /Forgot password\?/ })).toBeVisible()
+
+  // Still on the sign-in page, with the email kept: retyping it is the thing people give up over.
+  await expect(page).toHaveURL(/\/plan\/sign-in/)
+  await expect(page.getByLabel('Email')).toHaveValue(BARON.email)
+})
+
+test('A04: too many wrong passwords says how long the pause is', async ({ page }) => {
+  /* Tracking locks after five. The copy has to say the number and the duration, because "try again
+   * later" is what makes somebody keep trying and get locked out again. */
+  /* Each password must be TEN characters or more, or the client refuses it before asking and the
+   * failure never reaches Tracking to be counted. That is not a hypothetical: this test failed the
+   * first time because "wrong-1" is seven characters, so the new length check swallowed every
+   * attempt and nothing ever locked. The two halves of this issue meet here. */
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    await signIn(page, BARON.email, `wrong-password-${attempt}`)
+    await expect(page.getByText(/does not match|Sign-in is paused/)).toBeVisible()
+  }
+
+  await expect(page.getByText('Sign-in is paused for 5 minutes after 5 wrong passwords.')).toBeVisible()
+  await expect(page.getByText('Reset your password to get in now.')).toBeVisible()
+})
+
+test('A04: a password under ten characters is refused before anything is sent', async ({ page }) => {
+  /* The client checks Tracking's own rule (RequiredLength = 10) rather than waiting for the answer.
+   * The test that it never reaches the network is the point: on the connection these people are on,
+   * a round trip to be told "too short" is what makes a form feel broken. */
+  let asked = false
+  await page.route('**/auth/enter', (route) => { asked = true; return route.continue() })
+
+  await signIn(page, 'new.person@example.com', 'short')
+
+  await expect(page.getByText('Choose a longer password (at least 10 characters).')).toBeVisible()
+  expect(asked, '/auth/enter should not be called for a password the client can already refuse').toBe(false)
+})
