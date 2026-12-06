@@ -1,5 +1,4 @@
-using System.Security.Cryptography;
-using System.Text;
+using MilsimPlanning.Api.Infrastructure;
 
 namespace MilsimPlanning.Api.Data.Entities;
 
@@ -23,14 +22,11 @@ public static class EventPlayerClaim
     /// A new token. 32 bytes from the cryptographic generator, base64url, so it is safe in a link
     /// and cannot be guessed from another one.
     /// </summary>
-    public static string NewToken() =>
-        Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
-            .Replace('+', '-').Replace('/', '_').TrimEnd('=');
+    public static string NewToken() => TokenCredential.New();
 
     /// <summary>
     /// The one place a token becomes a hash. The writer and the reader both call this, so they
     /// cannot disagree about case or encoding, which is the quiet way a lookup stops matching.
     /// </summary>
-    public static string Hash(string token) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+    public static string Hash(string token) => TokenCredential.Hash(token);
 }

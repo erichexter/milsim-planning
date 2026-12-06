@@ -14,6 +14,8 @@ import { HelpPage } from '@/pages/HelpPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { GalleryPage } from '@/pages/GalleryPage'
 import { TokensPage } from '@/pages/TokensPage'
+import { CoLeaderInvitePage } from '@/pages/CoLeaderInvitePage'
+import { FactionSettingsPage } from '@/pages/FactionSettingsPage'
 import { RecruitingPage } from '@/pages/RecruitingPage'
 
 export const makeQueryClient = () =>
@@ -46,11 +48,16 @@ export const routes: RouteObject[] = [
       { path: '/gallery', element: <GalleryPage /> },
       { path: '/gallery/tokens', element: <TokensPage /> },
       { path: '/reset-password', element: <ResetPasswordPage /> },
+      /* A05 (#1010). Outside the session shell: whoever opens this link may not be signed in
+       * yet, and the page tells them which address to sign in as. */
+      { path: '/staff-invite/:token', element: <CoLeaderInvitePage /> },
       { element: <SessionOnly />, children: [{ path: '/welcome', element: <WelcomePage /> }] },
       {
         element: <AppShell />,
         children: [
           { path: '/plans', element: <MyPlansPage /> },
+          /* S03 (#1010). The plan sidebar around it is #1009's. */
+          { path: '/plans/:planId/settings', element: <FactionSettingsPage /> },
           /* Recruiting E04 (#1003). The plan sidebar around it is #1009's, so this is the panel
            * on its own until that lands. */
           { path: '/plans/:planId/recruiting', element: <RecruitingPage /> },

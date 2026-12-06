@@ -66,7 +66,9 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
     /// <summary>A plan with one of everything, so no route is refused merely because its row is absent.</summary>
     private sealed record Seed(
         Guid PlanId, Person Owner, Guid SectionId, Guid AttachmentId, Guid MapId,
-        Guid ChangeRequestId, Guid PlatoonId, Guid SquadId, Guid PlayerRowId, Person Player);
+        Guid ChangeRequestId, Guid PlatoonId, Guid SquadId, Guid PlayerRowId, Person Player,
+        /// <summary>A co-leader who really is on this plan, for the {accountId} routes (#1010).</summary>
+        Guid CoLeaderAccountId);
 
     private List<Route> PlanRoutes()
     {
@@ -107,6 +109,9 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
 
         (Person player, Guid rowId) = await _f.NewPlayerAsync(planId, name: "Rostered");
 
+        // A second co-leader, so removal and ownership routes have a real target that is not the owner.
+        Person coLeader = await _f.NewCoLeaderAsync(planId);
+
         // A change request, submitted by the player the way a player submits one.
         Guid changeRequestId = (await (await player.Client.PostAsJsonAsync(
             $"api/plans/{planId}/change-requests", new { note = "Please move me to Alpha." }))
@@ -128,7 +133,7 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         });
 
         return new Seed(planId, owner, sectionId, attachmentId, mapId, changeRequestId,
-                        platoonId, squadId, rowId, player);
+                        platoonId, squadId, rowId, player, coLeader.Id);
     }
 
     /// <summary>
@@ -179,6 +184,12 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         ["POST api/plans/{planId:guid}/import/preview"] = _ => new { },
         ["POST api/plans/{planId:guid}/import/preview-text"] = _ => new { text = "Dana Ruiz dana@example.com" },
 
+        /* Co-leaders (#1010). The accountId routes use a REAL staff id, seeded below, so an owner
+         * gets a real answer rather than a 404 that would read as a refusal for everybody. */
+        ["POST api/plans/{planId:guid}/staff/invites"] = _ => new { email = "invitee@example.com" },
+        ["DELETE api/plans/{planId:guid}/staff/invites/{inviteId:guid}"] = _ => null,
+        ["DELETE api/plans/{planId:guid}/staff/{accountId:guid}"] = _ => null,
+        ["POST api/plans/{planId:guid}/staff/{accountId:guid}/ownership"] = _ => null,
         // Recruiting (#1003). The link routes take no body; the settings route takes the two switches.
         ["POST api/plans/{planId:guid}/recruiting/link"] = _ => null,
         ["DELETE api/plans/{planId:guid}/recruiting/link"] = _ => null,
@@ -250,6 +261,9 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         url = Replace(url, "attachmentId", s.AttachmentId);
         url = Replace(url, "platoonId", s.PlatoonId);
         url = Replace(url, "playerId", s.PlayerRowId);
+        /* A co-leader that really is on this plan. A random id would make the owner's own call a
+         * 404 as well, and "404 for everybody" reads as a refusal while proving nothing. */
+        url = Replace(url, "accountId", s.CoLeaderAccountId);
         /* A REAL row id, not a random one. With a random id the owner also gets 404, and "404 for
          * everybody" reads as a refusal while proving nothing about the caller's role (#1003). */
         url = Replace(url, "rowId", s.PlayerRowId);
@@ -413,7 +427,7 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         (Person owner, Guid planId) = await _f.NewPlanAsync();
         Person coLeader = await _f.NewCoLeaderAsync(planId);
         Seed s = new(planId, owner, Guid.Empty, Guid.Empty, Guid.Empty, Guid.Empty,
-                     Guid.Empty, Guid.Empty, Guid.Empty, owner);
+                     Guid.Empty, Guid.Empty, Guid.Empty, owner, coLeader.Id);
 
         (await coLeader.Client.PutAsJsonAsync($"api/plans/{s.PlanId}",
             new { eventName = "OP: KESTREL RIDGE II", sideName = "Task Force Raven" }))

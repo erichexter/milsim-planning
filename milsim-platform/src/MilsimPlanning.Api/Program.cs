@@ -74,6 +74,7 @@ builder.Services.AddScoped<RosterService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Import.ImportService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Import.ImportCommitService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Import.ClaimService>();
+builder.Services.AddScoped<MilsimPlanning.Api.Staff.StaffService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Recruiting.RecruitingService>();
 builder.Services.AddScoped<HierarchyService>();
 builder.Services.AddScoped<ContentService>();

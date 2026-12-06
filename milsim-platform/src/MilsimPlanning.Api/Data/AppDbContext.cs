@@ -15,6 +15,7 @@ public class AppDbContext : DbContext
     public DbSet<EmailConfirmationCode> EmailConfirmationCodes => Set<EmailConfirmationCode>();
     public DbSet<FactionPlan> FactionPlans => Set<FactionPlan>();
     public DbSet<FactionStaff> FactionStaff => Set<FactionStaff>();
+    public DbSet<StaffInvite> StaffInvites => Set<StaffInvite>();
     public DbSet<PlanActivity> PlanActivities => Set<PlanActivity>();
 
     public DbSet<Platoon> Platoons => Set<Platoon>();
@@ -81,6 +82,23 @@ public class AppDbContext : DbContext
             e.HasIndex(s => s.AccountId);
             e.HasOne(s => s.FactionPlan).WithMany(p => p.Staff).HasForeignKey(s => s.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(s => s.Account).WithMany().HasForeignKey(s => s.AccountId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<StaffInvite>(e =>
+        {
+            e.Property(i => i.Email).HasMaxLength(320);
+            e.HasOne(i => i.FactionPlan).WithMany().HasForeignKey(i => i.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
+
+            /* Looked up BY HASH, so it is unique: two rows sharing one would make which invitation
+             * you accept a matter of row order. */
+            e.HasIndex(i => i.TokenHash).IsUnique();
+
+            /* ONE OPEN INVITATION per address per side. Without this a leader who clicks twice
+             * sends two links, and the second answer lands on a row nobody is looking at. */
+            e.HasIndex(i => new { i.FactionPlanId, i.Email })
+                .IsUnique()
+                .HasFilter("\"AcceptedAt\" IS NULL AND \"DeclinedAt\" IS NULL AND \"RevokedAt\" IS NULL")
+                .HasDatabaseName("IX_StaffInvites_OneOpenPerEmail");
         });
 
         // ── Upload slots (M0 review B2) ──────────────────────────────────────
