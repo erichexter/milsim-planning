@@ -126,7 +126,17 @@ jobs:
             curl -fsS "http://127.0.0.1:$port/plan/api/health" >/dev/null 2>&1 && break
             sleep 2
           done
-          curl -fsS "http://127.0.0.1:$port/plan/api/health"
+          # Print the BODY on failure. The health answer names which part is unhealthy -- database,
+          # files, tracking -- and `curl -f` throws it away, so a 503 here used to say only "exit 22"
+          # and the reason had to be guessed.
+          if ! curl -fsS "http://127.0.0.1:$port/plan/api/health"; then
+            echo "--- health answer ---" >&2
+            curl -sS "http://127.0.0.1:$port/plan/api/health" >&2 || true
+            echo >&2
+            echo "--- planning log ---" >&2
+            docker compose logs --tail 60 planning >&2 || true
+            exit 1
+          fi
 
       - name: Install Playwright's Chromium
         working-directory: web

@@ -49,6 +49,12 @@ services:
       Tracking__BaseUrl: "http://fake-tracking:7199"
       Dev__Outbox: "true"
       Dev__Seed: "true"
+      # Uploads live on a named volume rather than inside the image, so a restart keeps them and the
+      # health check's write probe has somewhere real to write. The image creates /data/files owned by
+      # the container's user, which the volume then inherits (M0 review M4).
+      Files__Root: /data/files
+    volumes:
+      - planning-files:/data/files
     depends_on:
       planning-pg:
         condition: service_healthy
@@ -68,4 +74,5 @@ services:
     mem_limit: 64m
 
 volumes:
+  planning-files:
   pgdata:

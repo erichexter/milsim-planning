@@ -22,7 +22,19 @@ WORKDIR /app
 COPY --from=api /app ./
 COPY --from=web /web/dist ./wwwroot
 ENV ASPNETCORE_URLS=http://+:8080 \
-    DOTNET_CLI_TELEMETRY_OPTOUT=1
+    DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+    Files__Root=/data/files
+
+# The uploads folder, created in the image and owned by the user the container runs as (app, uid 1654).
+#
+# Two reasons it belongs here rather than in a compose file. A Docker named volume mounted over a path
+# that does not exist in the image is created owned by root, which uid 1654 cannot write to; created
+# here, the volume inherits this ownership instead. And without a Files__Root at all the app fell back
+# to /app/uploads, which is root-owned because the build COPYs into it as root, so uploads could never
+# work in the dev or end-to-end stack. Nothing noticed, because the health check did not look at the
+# folder until now (M0 review M4).
+RUN mkdir -p /data/files && chown -R app:app /data
+
 USER app
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "MilsimPlanning.Api.dll"]
