@@ -51,6 +51,10 @@ public static class Middleware
                     InteractiveSessionRequiredException => (403, "interactiveOnly", ex.Message, null),
                     ForbiddenException => (403, "forbidden", ex.Message, null),
                     ApiProblemException p => (p.Status, p.Reason, p.Message, p.RetryAfter),
+                    /* Tracking answered and is simply too old. No Retry-After and no "try again":
+                     * retrying cannot fix a missing endpoint, and saying so sent people round the
+                     * same loop for as long as that version stayed deployed (#972). */
+                    TrackingFeatureMissingException missing => (503, "trackingTooOld", $"BLUFOR Tracking is missing '{missing.Feature}', so sign-ins cannot be checked. Tracking needs updating.", (TimeSpan?)null),
                     TrackingUnavailableException => (503, "trackingUnavailable", "BLUFOR could not be reached. Try again in a moment.", TimeSpan.FromSeconds(5)),
                     EmailSendException => (502, "emailFailed", "The email could not be sent. Try again in a moment.", null),
                     _ => (500, "serverError", "Something went wrong on our side. Nothing was changed.", null),

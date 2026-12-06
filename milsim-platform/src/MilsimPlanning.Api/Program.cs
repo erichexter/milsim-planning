@@ -37,6 +37,7 @@ builder.Services.AddDbContext<AppDbContext>(o =>
     o.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
 
 // ── Auth: BLUFOR Tracking tokens, validated through Tracking's GET /me ──────
+builder.Services.AddSingleton<TrackingMeta>();
 builder.Services.AddHttpClient<ITrackingClient, TrackingClient>(c =>
 {
     c.BaseAddress = new Uri((builder.Configuration["Tracking:BaseUrl"] ?? "http://127.0.0.1:5199").TrimEnd('/') + "/");

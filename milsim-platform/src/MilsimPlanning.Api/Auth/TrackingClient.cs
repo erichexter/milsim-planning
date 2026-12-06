@@ -35,7 +35,7 @@ public interface ITrackingClient
 /// wolf-prime). Loopback calls to <c>GET /me</c> are exempt from Tracking's per-IP limiter (T0), so one
 /// shared bucket never limits every Planning user at once.
 /// </summary>
-public sealed class TrackingClient(HttpClient http) : ITrackingClient
+public sealed class TrackingClient(HttpClient http, TrackingMeta meta) : ITrackingClient
 {
     public async Task<TrackingMe?> GetMeAsync(string bearer, CancellationToken ct)
     {
@@ -54,6 +54,16 @@ public sealed class TrackingClient(HttpClient http) : ITrackingClient
         using (res)
         {
             if (res.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) return null;
+
+            /* A 404 here is not an outage, and saying it is sends everyone to retry forever (#972).
+             * It means this Tracking predates T0 and has no GET /me, so Planning cannot verify a
+             * single sign-in until it is updated. Ask /meta to be sure before saying so: the check
+             * costs nothing on the happy path, and claiming a server is too old because one request
+             * 404'd for some other reason would be worse than the message it replaces. */
+            if (res.StatusCode == HttpStatusCode.NotFound
+                && await meta.IsMissingAsync(TrackingMeta.FeatureMe, ct))
+                throw new TrackingFeatureMissingException(TrackingMeta.FeatureMe);
+
             if (!res.IsSuccessStatusCode)
                 throw new TrackingUnavailableException($"BLUFOR Tracking answered {(int)res.StatusCode}.");
             TrackingMe? me = await res.Content.ReadFromJsonAsync<TrackingMe>(ct);

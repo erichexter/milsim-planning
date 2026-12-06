@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MilsimPlanning.Api.Data;
 
+using MilsimPlanning.Api.Auth;
+
 namespace MilsimPlanning.Api.Controllers;
 
 /// <summary>
@@ -18,6 +20,7 @@ public sealed class HealthController(
     IHttpClientFactory httpFactory,
     IConfiguration config,
     Files.LocalFileService files,
+    Auth.TrackingMeta meta,
     TimeProvider clock) : ControllerBase
 {
     public static string Version => typeof(HealthController).Assembly.GetName().Version?.ToString() ?? "0";
@@ -41,13 +44,20 @@ public sealed class HealthController(
         }
         catch { tracking = "unreachable"; }
 
+        /* Name the missing feature here (#972), because this is where somebody looks when Planning
+         * is refusing every sign-in. "tracking: ok" was true in the narrow sense -- /meta answered --
+         * while Planning could not verify a single person, which is the least useful kind of true. */
+        if (tracking == "ok" && await meta.IsMissingAsync(TrackingMeta.FeatureMe, ct))
+            tracking = $"missing: {TrackingMeta.FeatureMe}";
+
         // The files folder is WRITTEN to, not just looked at. In production it is a volume owned by the
         // host user while the container runs as uid 1654, so it can be mounted, present and unwritable --
         // and every upload then fails with a 500 while this check reports a healthy release
         // (M0 review M4). A release that cannot store a briefing attachment is not healthy.
         string filesState = files.ProbeWritableCached(clock.GetUtcNow());
 
-        bool ok = database && filesState == "ok";
+        /* A release that cannot check a single sign-in is not healthy, whatever else works. */
+        bool ok = database && filesState == "ok" && !tracking.StartsWith("missing:", StringComparison.Ordinal);
         var body = new
         {
             status = ok ? "ok" : "error",
