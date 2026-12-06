@@ -1,5 +1,3 @@
-import { readFileSync, existsSync } from 'node:fs'
-import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 /**
@@ -22,8 +20,22 @@ import { describe, expect, it } from 'vitest'
  * uses it.
  */
 
-const webRoot = join(import.meta.dirname, '..', '..')
-const read = (p: string) => readFileSync(join(webRoot, p), 'utf8')
+/*
+ * Read through Vite's raw glob rather than node:fs, which is how session.shared.test.ts already does
+ * it and for the same reason: tsconfig.app.json carries no Node types, so `pnpm build` type-checks
+ * this file and a node:fs import fails the BUILD while vitest passes.
+ *
+ * I found that the slow way. I ran vitest and eslint before pushing and not `pnpm build`, so CI
+ * caught what two green local checks had missed — the build is a third surface and it type-checks
+ * everything under src.
+ */
+const raw = import.meta.glob(['/package.json', '/index.html', '/dist/index.html'], {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>
+
+const read = (p: string) => raw['/' + p]
 
 /** Packages that exist to turn Markdown or a string back into live HTML. */
 const RAW_HTML_PACKAGES = [
@@ -77,11 +89,10 @@ describe('the CSP cannot be undone by a dependency or a script tag', () => {
 
   it('loads no third-party script from the built shell, if one has been built', () => {
     // The built index.html is what is actually served. It only exists after `vite build`, so this
-    // checks it when it is there rather than forcing a build in the unit-test run.
-    const builtPath = join(webRoot, 'dist', 'index.html')
-    if (!existsSync(builtPath)) return
-
-    const built = readFileSync(builtPath, 'utf8')
+    // checks it when it is there rather than forcing a build in the unit-test run; the glob simply
+    // has no entry for it until then.
+    const built = read('dist/index.html')
+    if (!built) return
     const offenders = [...built.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
       .map(([, attrs, body]) => {
         const src = /\bsrc\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1]
