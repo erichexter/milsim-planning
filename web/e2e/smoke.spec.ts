@@ -389,3 +389,44 @@ test('M01: every link on the landing page goes somewhere a stranger can use', as
   ).toBe(2)
   expect(external.every((h) => h.startsWith('https://')), 'every external link must be https').toBe(true)
 })
+
+/* X01 extension (#1013): a draft survives, and comes back after a reload.
+ *
+ * The promise on the board is "Your text is kept on this device, even if the tab closes". Offline
+ * is exactly when that matters: Save is off, so the only copy of what somebody typed is the one in
+ * the browser.
+ *
+ * NOTE ON "RELOAD WHILE OFFLINE". Planning is online only and ships no service worker, so a reload
+ * with no network cannot load the app at all -- the browser shows its own error page. My first
+ * version of this test tried it and got ERR_INTERNET_DISCONNECTED, which is the product working as
+ * designed, not a bug.
+ *
+ * So this tests what actually happens to a person: they lose signal, they keep typing, and their
+ * text is still there when the app comes back. Both halves are asserted -- that the draft reaches
+ * the device WHILE offline, and that it is restored after the reload.
+ */
+test('X01: a draft typed offline is kept, and comes back after a reload', async ({ page, context }) => {
+  await signIn(page, BARON.email, BARON.password)
+  await expect(page.getByText('Sides I lead')).toBeVisible()
+  await page.goto('/plan/settings/account')
+
+  const typed = 'Chris Tan (BARON, offline draft)'
+  await page.getByLabel('Name').fill(typed)
+  await context.setOffline(true)
+  await expect(page.getByText(/You are offline/)).toBeVisible()
+
+  // The draft must be on the device WHILE offline. That is the half that matters if the tab dies.
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem('blufor_draft:account.name')), {
+      message: 'the draft must reach the device while offline, not when the network returns',
+    })
+    .toBe(typed)
+
+  await context.setOffline(false)
+  await page.reload()
+
+  await expect(page.getByLabel('Name'), 'the typed name must come back after the reload').toHaveValue(typed)
+
+  // Leave nothing behind for the next test in this file.
+  await page.evaluate(() => localStorage.removeItem('blufor_draft:account.name'))
+})
