@@ -1,0 +1,131 @@
+import { expect, test, type Page } from '@playwright/test'
+
+// M0 smoke test against the real Planning image, an nginx edge playing the tunnel, and a fake Tracking.
+// BUILD-PLAN 6.3 acceptance: one session across /airsoft and /plan, refresh across tabs, CSP blocks
+// an injected inline script.
+
+const BARON = { email: 'ctan@example.com', password: 'raven-baron-2026' }
+
+async function signIn(page: Page, email: string, password: string) {
+  await page.goto('/plan/sign-in')
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByRole('button', { name: 'Continue' }).click()
+}
+
+test('the app is served at /plan with the strict CSP and no inline script', async ({ request }) => {
+  const res = await request.get('/plan/')
+  expect(res.status()).toBe(200)
+  const csp = res.headers()['content-security-policy']
+  expect(csp).toContain("script-src 'self'")
+  expect(csp).not.toContain('unsafe-inline')
+  const html = await res.text()
+  expect(html).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/)
+  expect((await request.get('/plan/api/health')).status()).toBe(200)
+})
+
+test('CSP blocks an inline script injected into the page', async ({ page }) => {
+  const violations: string[] = []
+  page.on('console', (m) => {
+    if (m.type() === 'error' && /Content Security Policy/i.test(m.text())) violations.push(m.text())
+  })
+  await page.goto('/plan/sign-in')
+  const ran = await page.evaluate(async () => {
+    ;(window as unknown as { pwned?: boolean }).pwned = false
+    const s = document.createElement('script')
+    s.textContent = 'window.pwned = true'
+    document.body.appendChild(s)
+    const img = document.createElement('div')
+    img.innerHTML = '<img src=x onerror="window.pwned = true">'
+    document.body.appendChild(img)
+    await new Promise((r) => setTimeout(r, 300))
+    return (window as unknown as { pwned?: boolean }).pwned
+  })
+  expect(ran).toBe(false)
+  expect(violations.length).toBeGreaterThan(0)
+})
+
+test('one session across /plan and /airsoft; signing out of Tracking signs out of Planning', async ({ page }) => {
+  await signIn(page, BARON.email, BARON.password)
+  await expect(page).toHaveURL(/\/plan\/plans$/)
+  await expect(page.getByText('Sides I lead')).toBeVisible()
+  await expect(page.getByText('Task Force Raven').first()).toBeVisible()
+
+  await page.goto('/airsoft/')
+  await expect(page.getByText(`Signed in as ${BARON.email}`)).toBeVisible()
+  await page.getByRole('button', { name: /Sign out/ }).click()
+
+  await page.goto('/plan/plans')
+  await expect(page.getByRole('heading', { name: 'Sign in to BLUFOR' })).toBeVisible()
+  // Tracking web removed only fc_token; the leftover refresh token must not bring the session back.
+  expect(await page.evaluate(() => localStorage.getItem('fc_refresh'))).toBeNull()
+})
+
+test('signing out of Planning signs out of Tracking web too', async ({ page }) => {
+  await signIn(page, BARON.email, BARON.password)
+  await expect(page).toHaveURL(/\/plan\/plans$/)
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  await page.getByRole('menuitem', { name: 'Sign out of BLUFOR' }).click()
+  await expect(page.getByText('You are signed out of BLUFOR Planning and BLUFOR Tracking.')).toBeVisible()
+  await page.goto('/airsoft/')
+  await expect(page.getByText('Signed out.')).toBeVisible()
+})
+
+test('two tabs refreshing at once both stay signed in', async ({ context }) => {
+  const one = await context.newPage()
+  await signIn(one, BARON.email, BARON.password)
+  await expect(one).toHaveURL(/\/plan\/plans$/)
+  const before = await one.evaluate(() => localStorage.getItem('fc_token'))
+
+  // Make the token due for refresh, then open a second tab and reload the first at the same time.
+  await one.evaluate(() => localStorage.setItem('fc_expires', String(Date.now() + 60_000)))
+  const two = await context.newPage()
+  await Promise.all([one.reload(), two.goto('/plan/plans')])
+  await one.waitForTimeout(1500)
+
+  for (const p of [one, two]) {
+    await expect(p.getByRole('heading', { name: 'My plans' })).toBeVisible()
+    await expect(p.getByText('Task Force Raven').first()).toBeVisible()
+  }
+  const after = await one.evaluate(() => localStorage.getItem('fc_token'))
+  expect(after).not.toBe(before)
+  expect(await two.evaluate(() => localStorage.getItem('fc_token'))).toBe(after)
+  // The rotated session still works against the API.
+  await two.reload()
+  await expect(two.getByText('Task Force Raven').first()).toBeVisible()
+})
+
+test('a new account: name, then the 6-digit email code', async ({ page, request }) => {
+  const email = `smoke-${Date.now()}@example.com`
+  await signIn(page, email, 'smoke-test-password')
+  await expect(page.getByRole('heading', { name: 'Account made' })).toBeVisible()
+  await expect(page.getByText(`New account for ${email}.`)).toBeVisible()
+  await page.getByLabel('Name').fill('Jordan Fry')
+  await page.getByRole('button', { name: 'Continue' }).click()
+
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+  let code = ''
+  await expect(async () => {
+    const mails = await (await request.get(`/plan/api/dev/outbox?to=${encodeURIComponent(email)}`)).json()
+    code = (mails[0]?.text.match(/(\d{3}) (\d{3})/) ?? []).slice(1).join('')
+    expect(code).toHaveLength(6)
+  }).toPass()
+  await page.getByLabel('Digit 1').click()
+  await page.keyboard.insertText(code)
+  await page.getByRole('button', { name: 'Confirm' }).click()
+  await expect(page.getByRole('heading', { name: 'Email confirmed' })).toBeVisible()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByRole('heading', { name: 'My plans' })).toBeVisible()
+})
+
+test('offline: the banner shows and Save turns off', async ({ page, context }) => {
+  await signIn(page, BARON.email, BARON.password)
+  await expect(page).toHaveURL(/\/plan\/plans$/)
+  await page.goto('/plan/settings/account')
+  await page.getByLabel('Name').fill('Chris "BARON" Tan')
+  await context.setOffline(true)
+  await expect(page.getByText(/You are offline. Reconnect to keep editing/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save name' })).toBeDisabled()
+  await context.setOffline(false)
+  await expect(page.getByRole('button', { name: 'Save name' })).toBeEnabled()
+})

@@ -1,0 +1,140 @@
+using System.Security.Cryptography;
+using MilsimPlanning.Api.Auth;
+using MilsimPlanning.Api.Authorization;
+using MilsimPlanning.Api.Email;
+
+namespace MilsimPlanning.Api.Infrastructure;
+
+public static class Middleware
+{
+    /// <summary>
+    /// The CSP that BUILD-PLAN risk 3 makes an M0 gate. Planning and Tracking web share one origin and one
+    /// localStorage session, so an injected script on either page could read the token. Nothing inline may
+    /// run: no inline scripts, no eval, no inline style elements, no third-party origins, no framing.
+    /// </summary>
+    public const string ContentSecurityPolicy =
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; " +
+        "connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+
+    public static IApplicationBuilder UseSecurityHeaders(this IApplicationBuilder app) =>
+        app.Use(async (ctx, next) =>
+        {
+            ctx.Response.OnStarting(() =>
+            {
+                var h = ctx.Response.Headers;
+                h.ContentSecurityPolicy = ContentSecurityPolicy;
+                h.XContentTypeOptions = "nosniff";
+                h.XFrameOptions = "DENY";
+                h["Referrer-Policy"] = "same-origin";
+                h["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=()";
+                h["Cross-Origin-Opener-Policy"] = "same-origin";
+                if (ctx.Request.Path.StartsWithSegments("/api") || ctx.Request.Path.StartsWithSegments("/mcp"))
+                    h.CacheControl = "no-store";
+                return Task.CompletedTask;
+            });
+            await next();
+        });
+
+    /// <summary>Turns the service exceptions into <c>{ error, reason }</c> answers. Anything else is a 500 with an error id (O05).</summary>
+    public static IApplicationBuilder UseProblemAnswers(this IApplicationBuilder app) =>
+        app.Use(async (ctx, next) =>
+        {
+            try
+            {
+                await next();
+            }
+            catch (Exception ex) when (!ctx.Response.HasStarted && ex is not OperationCanceledException)
+            {
+                (int status, string reason, string error, TimeSpan? retry) = ex switch
+                {
+                    PlanNotFoundException => (404, "notFound", "That plan does not exist, or you do not have access to it.", (TimeSpan?)null),
+                    InteractiveSessionRequiredException => (403, "interactiveOnly", ex.Message, null),
+                    ForbiddenException => (403, "forbidden", ex.Message, null),
+                    ApiProblemException p => (p.Status, p.Reason, p.Message, p.RetryAfter),
+                    TrackingUnavailableException => (503, "trackingUnavailable", "BLUFOR could not be reached. Try again in a moment.", TimeSpan.FromSeconds(5)),
+                    EmailSendException => (502, "emailFailed", "The email could not be sent. Try again in a moment.", null),
+                    _ => (500, "serverError", "Something went wrong on our side. Nothing was changed.", null),
+                };
+
+                string? errorId = null;
+                if (status >= 500)
+                {
+                    errorId = Convert.ToHexString(RandomNumberGenerator.GetBytes(4)).ToLowerInvariant();
+                    errorId = $"{errorId[..4]}-{errorId[4..]}";
+                    ILogger log = ctx.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Planning.Errors");
+                    // A bug gets its stack; an outside system being down (Tracking 503, email 502) gets one line.
+                    if (status == 500) log.LogError(ex, "Request failed ({ErrorId}) {Method} {Path}", errorId, ctx.Request.Method, ctx.Request.Path);
+                    else log.LogWarning("Request failed ({ErrorId}) {Method} {Path}: {Reason}", errorId, ctx.Request.Method, ctx.Request.Path, reason);
+                }
+
+                ctx.Response.Clear();
+                ctx.Response.StatusCode = status;
+                if (retry is { } r) ctx.Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(r.TotalSeconds)).ToString();
+                await ctx.Response.WriteAsJsonAsync(new { error, reason, errorId });
+            }
+        });
+
+    /// <summary>
+    /// What an API token (a script or an AI assistant) may not do, once for every route: write with a
+    /// "read" token (MCP is the exception: every MCP call is a POST, so write tools check the scope
+    /// themselves), or touch the interactive-only account routes (email confirmation).
+    /// </summary>
+    public static IApplicationBuilder UseApiTokenScopeGate(this IApplicationBuilder app) =>
+        app.Use(async (ctx, next) =>
+        {
+            if (ctx.User.FindFirst(PlanningClaims.Via)?.Value != PlanningClaims.ViaApiToken) { await next(); return; }
+
+            if (ctx.Request.Path.StartsWithSegments("/api/account/email-confirmation"))
+                throw new InteractiveSessionRequiredException();
+
+            bool safe = HttpMethods.IsGet(ctx.Request.Method) || HttpMethods.IsHead(ctx.Request.Method) || HttpMethods.IsOptions(ctx.Request.Method);
+            bool write = ctx.User.FindFirst(PlanningClaims.TokenScope)?.Value == "write";
+            if (!safe && !write && !ctx.Request.Path.StartsWithSegments("/mcp"))
+                throw new ApiProblemException(403, "readOnlyToken", "This API token can only read. Use a token with write access.");
+            await next();
+        });
+
+    /// <summary>
+    /// RFC 9728 metadata for the MCP resource, under /plan (the tunnel routes only /plan to Planning). The
+    /// authorization server is BLUFOR Tracking: its OAuth flow issues the same personal API tokens
+    /// (<c>bft_…</c>) that Planning accepts, so a connected assistant shows up in, and is revoked from,
+    /// the account's token list.
+    /// </summary>
+    public static void MapProtectedResourceMetadata(this WebApplication app) =>
+        app.MapGet("/.well-known/oauth-protected-resource", (HttpContext ctx, IConfiguration cfg) =>
+        {
+            string planBase = (cfg["Planning:PublicBaseUrl"] ?? $"{ctx.Request.Scheme}://{ctx.Request.Host}{ctx.Request.PathBase}").TrimEnd('/');
+            string trackingIssuer = (cfg["Tracking:PublicBaseUrl"] ?? $"{ctx.Request.Scheme}://{ctx.Request.Host}/airsoft-api").TrimEnd('/');
+            return Results.Ok(new
+            {
+                resource = planBase + "/mcp",
+                authorization_servers = new[] { trackingIssuer },
+                bearer_methods_supported = new[] { "header" },
+                scopes_supported = new[] { "read", "write" },
+                resource_name = "BLUFOR Planning",
+            });
+        }).AllowAnonymous();
+}
+
+/// <summary>Fails startup when production configuration is missing, instead of failing on the first request.</summary>
+public static class StartupChecks
+{
+    public static void Validate(IConfiguration cfg, IHostEnvironment env)
+    {
+        if (env.IsDevelopment()) return;
+        var missing = new List<string>();
+        if (string.IsNullOrWhiteSpace(cfg.GetConnectionString("DefaultConnection"))) missing.Add("ConnectionStrings:DefaultConnection");
+        if (string.IsNullOrWhiteSpace(cfg["Tracking:BaseUrl"])) missing.Add("Tracking:BaseUrl");
+        if (string.IsNullOrWhiteSpace(cfg["Resend:ApiKey"])) missing.Add("Resend:ApiKey");
+        if (string.IsNullOrWhiteSpace(cfg["Email:From"])) missing.Add("Email:From");
+        string? key = cfg["EmailCodes:HmacKey"];
+        if (string.IsNullOrWhiteSpace(key)) missing.Add("EmailCodes:HmacKey");
+        else
+        {
+            try { if (Convert.FromBase64String(key).Length < 32) missing.Add("EmailCodes:HmacKey (32+ bytes)"); }
+            catch (FormatException) { missing.Add("EmailCodes:HmacKey (base64)"); }
+        }
+        if (missing.Count > 0)
+            throw new InvalidOperationException("Missing configuration: " + string.Join(", ", missing));
+    }
+}

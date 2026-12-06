@@ -1,0 +1,121 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using FluentAssertions;
+using MilsimPlanning.Api.Tests.Fixtures;
+
+namespace MilsimPlanning.Api.Tests.Announcements;
+
+/// <summary>
+/// M0 review M2: announcements had no volume limit, only the global 300 requests a minute.
+///
+/// The abuse is quiet rather than loud. A spammer pastes a list of scraped addresses into a roster;
+/// every person who later confirms with Planning for a perfectly good reason becomes a recipient the
+/// spammer can then send free text to, unlimited, from the same sending domain BLUFOR Tracking uses for
+/// password resets. The asset at risk is that domain's reputation, and it is shared with every plan.
+/// </summary>
+public class AnnouncementLimitTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture>, IAsyncLifetime
+{
+    private PlanningApiFactory _f = null!;
+    private Person _owner = null!;
+    private Guid _planId;
+
+    public async Task InitializeAsync()
+    {
+        _f = new PlanningApiFactory(pg.ConnectionString, new Dictionary<string, string?>
+        {
+            ["Announcements:MaxPerPlanPerDay"] = "3",
+            ["Announcements:MaxRecipientsPerPlanPerDay"] = "5",
+        });
+        (_owner, _planId) = await _f.NewPlanAsync();
+    }
+
+    public async Task DisposeAsync() => await _f.DisposeAsync();
+
+    private string P => $"api/plans/{_planId}/announcements";
+
+    private Task<HttpResponseMessage> SendAsync(string subject = "Mission update") =>
+        _owner.Client.PostAsJsonAsync(P, new { subject, body = "Report to the briefing tent." });
+
+    private static async Task<string?> Reason(HttpResponseMessage res) =>
+        (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reason").GetString();
+
+    [Fact]
+    public async Task A_plan_cannot_send_more_announcements_than_its_daily_count()
+    {
+        await _f.NewPlayerAsync(_planId, "Dana Ruiz");
+
+        for (int i = 1; i <= 3; i++)
+            (await SendAsync($"Update {i}")).StatusCode.Should().Be(HttpStatusCode.Accepted, $"number {i} is within the day");
+
+        HttpResponseMessage fourth = await SendAsync("Update 4");
+
+        fourth.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        (await Reason(fourth)).Should().Be("tooManyAnnouncements");
+    }
+
+    [Fact]
+    public async Task A_day_later_the_plan_can_send_again()
+    {
+        // The counter-check. A limit that never lifts would silence a real game's second day.
+        await _f.NewPlayerAsync(_planId, "Dana Ruiz");
+        for (int i = 0; i < 3; i++) (await SendAsync($"U{i}")).StatusCode.Should().Be(HttpStatusCode.Accepted);
+
+        _f.Clock.Advance(TimeSpan.FromHours(25));
+
+        (await SendAsync("Next day")).StatusCode.Should().Be(HttpStatusCode.Accepted);
+    }
+
+    [Fact]
+    public async Task The_recipient_count_is_capped_as_well_as_the_announcement_count()
+    {
+        // Three announcements to a large side is far more email than three to a small one, and the
+        // sending domain cares about the number of emails, not the number of announcements.
+        for (int i = 0; i < 4; i++) await _f.NewPlayerAsync(_planId, $"Player {i}");
+
+        // 4 recipients, and the cap is 5, so the first send is fine and the second cannot fit.
+        (await SendAsync("First")).StatusCode.Should().Be(HttpStatusCode.Accepted);
+
+        HttpResponseMessage second = await SendAsync("Second");
+
+        second.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        (await Reason(second)).Should().Be("tooManyRecipientsToday");
+    }
+
+    [Fact]
+    public async Task Another_plan_is_unaffected()
+    {
+        // The limits are per plan. One plan reaching its count must not silence everybody else's game.
+        await _f.NewPlayerAsync(_planId, "Dana Ruiz");
+        for (int i = 0; i < 3; i++) (await SendAsync($"U{i}")).StatusCode.Should().Be(HttpStatusCode.Accepted);
+        (await SendAsync("Over")).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+
+        (Person otherOwner, Guid otherPlan) = await _f.NewPlanAsync();
+        await _f.NewPlayerAsync(otherPlan, "Cole Marsh");
+
+        HttpResponseMessage theirs = await otherOwner.Client.PostAsJsonAsync(
+            $"api/plans/{otherPlan}/announcements", new { subject = "Theirs", body = "Our own briefing." });
+
+        theirs.StatusCode.Should().Be(HttpStatusCode.Accepted);
+    }
+
+    [Fact]
+    public async Task An_announcement_refused_by_the_limit_sends_nothing_and_is_not_logged()
+    {
+        // A limit that recorded the attempt, or half-sent it, would be worse than none.
+        (Person viper, _) = await _f.NewPlayerAsync(_planId, "Dana Ruiz");
+        for (int i = 0; i < 3; i++) (await SendAsync($"U{i}")).StatusCode.Should().Be(HttpStatusCode.Accepted);
+
+        (await SendAsync("Refused")).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+
+        HttpResponseMessage log = await _owner.Client.GetAsync(P);
+        JsonElement items = await log.JsonAsync();
+        items.EnumerateArray().Select(a => a.GetProperty("subject").GetString())
+            .Should().NotContain("Refused");
+
+        // By subject, not by a total count: the three accepted announcements are delivered by a
+        // background worker, so a count taken here races with it and would be flaky for a reason that
+        // has nothing to do with the limit.
+        _f.Email.Sent.Should().NotContain(m => m.Subject.Contains("Refused"), $"{viper.Email} must not be mailed");
+    }
+}

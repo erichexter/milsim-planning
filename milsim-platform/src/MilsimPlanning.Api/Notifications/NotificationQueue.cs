@@ -1,0 +1,53 @@
+using System.Threading.Channels;
+
+namespace MilsimPlanning.Api.Notifications;
+
+/// <summary>An email job for <see cref="NotificationWorker"/>. Jobs carry plain text; the worker encodes it.</summary>
+public abstract record NotificationJob;
+
+/// <summary>An announcement to the side (CM1). <see cref="RecipientEmails"/> is fixed when it is queued.</summary>
+public sealed record BlastNotificationJob(
+    Guid PlanId,
+    Guid NotificationBlastId,
+    string SideName,
+    string Subject,
+    string Body,
+    IReadOnlyList<string> RecipientEmails) : NotificationJob;
+
+public sealed record SquadChangeJob(
+    string RecipientEmail,
+    string RecipientName,
+    string SideName,
+    string OldPlatoonName,
+    string OldSquadName,
+    string NewPlatoonName,
+    string NewSquadName) : NotificationJob;
+
+public sealed record RosterChangeDecisionJob(
+    string RecipientEmail,
+    string RecipientName,
+    string EventName,
+    string Decision,
+    string RequestedChangeSummary,
+    string? CommanderNote) : NotificationJob;
+
+public interface INotificationQueue
+{
+    ValueTask EnqueueAsync(NotificationJob job, CancellationToken ct = default);
+    IAsyncEnumerable<NotificationJob> ReadAllAsync(CancellationToken ct);
+}
+
+/// <summary>
+/// In-process queue, so a request that triggers email answers at once and the sending happens on
+/// <see cref="NotificationWorker"/>. Bounded: when 500 jobs wait, the request waits too instead of
+/// growing memory without limit. Jobs still queued when the process stops are lost; M2 may persist them.
+/// </summary>
+public sealed class NotificationQueue : INotificationQueue
+{
+    private readonly Channel<NotificationJob> _channel = Channel.CreateBounded<NotificationJob>(
+        new BoundedChannelOptions(500) { FullMode = BoundedChannelFullMode.Wait });
+
+    public ValueTask EnqueueAsync(NotificationJob job, CancellationToken ct = default) => _channel.Writer.WriteAsync(job, ct);
+
+    public IAsyncEnumerable<NotificationJob> ReadAllAsync(CancellationToken ct) => _channel.Reader.ReadAllAsync(ct);
+}

@@ -1,0 +1,297 @@
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+using MilsimPlanning.Api.Auth;
+using MilsimPlanning.Api.Data;
+using MilsimPlanning.Api.Data.Entities;
+
+namespace MilsimPlanning.Api.Plans;
+
+public sealed record PlanFacts(
+    string? EventName,
+    DateOnly? StartsOn,
+    DateOnly? EndsOn,
+    string? TimeZone,
+    string? FieldName,
+    string? EventSiteUrl,
+    string? Description,
+    string? SideName,
+    string? ShortName,
+    string? SideColor,
+    string? OpforName,
+    int? Cap);
+
+public sealed record DuplicatePlanRequest(Guid[]? CopyInfoSectionIds);
+
+public sealed record PlanDto(
+    Guid Id,
+    string EventName,
+    DateOnly? StartsOn,
+    DateOnly? EndsOn,
+    string? TimeZone,
+    string? FieldName,
+    string? EventSiteUrl,
+    string? Description,
+    string SideName,
+    string? ShortName,
+    string SideColor,
+    string OpforName,
+    int? Cap,
+    string Status,
+    string MyRole);
+
+public sealed record PlanSummary(
+    Guid Id,
+    string EventName,
+    string SideName,
+    string SideColor,
+    DateOnly? StartsOn,
+    DateOnly? EndsOn,
+    string? FieldName,
+    string Status,
+    string MyRole);
+
+/// <summary>O01/O03: "Sides I lead", "Sides I help plan" (co-leader, review 2 M12), "I play in".</summary>
+public sealed record MyPlans(IReadOnlyList<PlanSummary> Lead, IReadOnlyList<PlanSummary> HelpPlan, IReadOnlyList<PlanSummary> PlayIn);
+
+/// <summary>
+/// Faction plans: the root aggregate (BUILD-PLAN 1.2, adapted from the old EventService). Every method
+/// asks <see cref="IPlanAccess"/> first. Used by the REST controller and the MCP tools alike.
+/// </summary>
+public sealed class FactionPlanService(AppDbContext db, ICurrentUser me, IPlanAccess access, IActivityLog activity, TimeProvider clock)
+{
+    /// <summary>Plans one account may own. Far above a real faction leader; stops a script (or a looping assistant).</summary>
+    public const int MaxOwnedPlans = 50;
+
+    private static readonly Regex HexColor = new("^#[0-9A-Fa-f]{6}$", RegexOptions.Compiled);
+
+    public async Task<PlanDto> CreateAsync(PlanFacts facts, CancellationToken ct = default)
+    {
+        await EnsureAccountAsync(ct);
+        DateTimeOffset now = clock.GetUtcNow();
+        var plan = new FactionPlan { Id = Guid.NewGuid(), CreatedAt = now, UpdatedAt = now };
+        Apply(plan, facts, creating: true);
+
+        plan.Staff.Add(new FactionStaff
+        {
+            AccountId = me.AccountId,
+            Role = StaffRole.Owner,
+            AddedAt = now,
+            AddedByAccountId = me.AccountId,
+        });
+        db.FactionPlans.Add(plan);
+        activity.Record(plan.Id, "plan.created", $"{plan.SideName} · {plan.EventName}");
+        await db.SaveChangesAsync(ct);
+        return ToDto(plan, PlanRole.Owner);
+    }
+
+    public async Task<MyPlans> ListMineAsync(CancellationToken ct = default)
+    {
+        Guid accountId = me.AccountId;
+        var staffRows = await db.FactionStaff
+            .Where(s => s.AccountId == accountId)
+            .Select(s => new { s.Role, Plan = s.FactionPlan })
+            .ToListAsync(ct);
+
+        Account? account = await db.Accounts.AsNoTracking().FirstOrDefaultAsync(a => a.Id == accountId, ct);
+        var playRows = new List<(FactionPlan Plan, UnitRole Unit)>();
+        if (account is not null && account.IsEmailConfirmed)
+        {
+            var staffPlanIds = staffRows.Select(s => s.Plan.Id).ToHashSet();
+            var rows = await db.EventPlayers
+                .Where(p => p.AccountId == accountId && p.Email == account.Email)
+                .Select(p => new { p.UnitRole, Plan = p.FactionPlan })
+                .ToListAsync(ct);
+            playRows = rows.Where(r => !staffPlanIds.Contains(r.Plan.Id)).Select(r => (r.Plan, r.UnitRole)).ToList();
+        }
+
+        static IReadOnlyList<PlanSummary> Sorted(IEnumerable<PlanSummary> s) =>
+            s.OrderBy(p => p.StartsOn ?? DateOnly.MaxValue).ThenBy(p => p.EventName).ToList();
+
+        return new MyPlans(
+            Sorted(staffRows.Where(s => s.Role == StaffRole.Owner).Select(s => Summary(s.Plan, PlanRole.Owner))),
+            Sorted(staffRows.Where(s => s.Role == StaffRole.CoLeader).Select(s => Summary(s.Plan, PlanRole.CoLeader))),
+            Sorted(playRows.Select(r => Summary(r.Plan, r.Unit switch
+            {
+                UnitRole.PlatoonLeader => PlanRole.PlatoonLeader,
+                UnitRole.SquadLeader => PlanRole.SquadLeader,
+                _ => PlanRole.Player,
+            }))));
+    }
+
+    public async Task<PlanDto> GetAsync(Guid planId, CancellationToken ct = default)
+    {
+        PlanRole role = await access.RequireAsync(planId, PlanRole.Player, ct);
+        FactionPlan plan = await db.FactionPlans.AsNoTracking().FirstAsync(p => p.Id == planId, ct);
+        return ToDto(plan, role);
+    }
+
+    public async Task<PlanDto> UpdateAsync(Guid planId, PlanFacts facts, CancellationToken ct = default)
+    {
+        PlanRole role = await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        FactionPlan plan = await db.FactionPlans.FirstAsync(p => p.Id == planId, ct);
+        Apply(plan, facts, creating: false);
+        plan.UpdatedAt = clock.GetUtcNow();
+        activity.Record(plan.Id, "plan.updated");
+        await db.SaveChangesAsync(ct);
+        return ToDto(plan, role);
+    }
+
+    /// <summary>
+    /// "Copy from a past plan" (C06; old EventService.DuplicateEventAsync). Copies units and the chosen
+    /// briefing sections, never players or dates. Fixed: the copy now has an owner. The old code added no
+    /// membership, so whoever duplicated an event was locked out of the copy.
+    /// </summary>
+    public async Task<PlanDto> DuplicateAsync(Guid sourceId, DuplicatePlanRequest request, CancellationToken ct = default)
+    {
+        await access.RequireAsync(sourceId, PlanRole.CoLeader, ct);
+        await EnsureAccountAsync(ct);
+        FactionPlan source = await db.FactionPlans
+            .Include(p => p.Platoons).ThenInclude(pl => pl.Squads)
+            .AsNoTracking()
+            .FirstAsync(p => p.Id == sourceId, ct);
+
+        DateTimeOffset now = clock.GetUtcNow();
+        var copy = new FactionPlan
+        {
+            Id = Guid.NewGuid(),
+            EventName = Trunc($"{source.EventName} (copy)", 200),
+            StartsOn = null,
+            EndsOn = null,
+            TimeZone = source.TimeZone,
+            FieldName = source.FieldName,
+            EventSiteUrl = source.EventSiteUrl,
+            Description = source.Description,
+            SideName = source.SideName,
+            ShortName = source.ShortName,
+            SideColor = source.SideColor,
+            OpforName = source.OpforName,
+            Cap = source.Cap,
+            Status = PlanStatus.Draft,
+            CreatedAt = now,
+            UpdatedAt = now,
+            Platoons = source.Platoons.Select(p => new Platoon
+            {
+                Name = p.Name,
+                Order = p.Order,
+                IsCommandElement = p.IsCommandElement,
+                Squads = p.Squads.Select(s => new Squad { Name = s.Name, Order = s.Order }).ToList(),
+            }).ToList(),
+        };
+        copy.Staff.Add(new FactionStaff { AccountId = me.AccountId, Role = StaffRole.Owner, AddedAt = now, AddedByAccountId = me.AccountId });
+
+        Guid[] sectionIds = request.CopyInfoSectionIds ?? [];
+        if (sectionIds.Length > 0)
+        {
+            List<InfoSection> sections = await db.InfoSections
+                .Include(s => s.Attachments)
+                .AsNoTracking()
+                .Where(s => s.FactionPlanId == sourceId && sectionIds.Contains(s.Id))
+                .ToListAsync(ct);
+            copy.InfoSections = sections.Select(s => new InfoSection
+            {
+                Title = s.Title,
+                BodyMarkdown = s.BodyMarkdown,
+                Order = s.Order,
+                Attachments = s.Attachments.Select(a => new InfoSectionAttachment
+                {
+                    R2Key = a.R2Key,
+                    FriendlyName = a.FriendlyName,
+                    ContentType = a.ContentType,
+                    FileSizeBytes = a.FileSizeBytes,
+                }).ToList(),
+            }).ToList();
+        }
+
+        db.FactionPlans.Add(copy);
+        activity.Record(copy.Id, "plan.copied", $"from {sourceId}");
+        await db.SaveChangesAsync(ct);
+        return ToDto(copy, PlanRole.Owner);
+    }
+
+    /// <summary>The staff list (S03). Staff only.</summary>
+    public async Task<IReadOnlyList<StaffDto>> StaffAsync(Guid planId, CancellationToken ct = default)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        return await db.FactionStaff
+            .Where(s => s.FactionPlanId == planId)
+            .OrderByDescending(s => s.Role).ThenBy(s => s.AddedAt)
+            .Select(s => new StaffDto(s.AccountId, s.Account.DisplayName, s.Account.Email, s.Role.ToString(), s.AddedAt))
+            .ToListAsync(ct);
+    }
+
+    private async Task EnsureAccountAsync(CancellationToken ct)
+    {
+        if (!await db.Accounts.AnyAsync(a => a.Id == me.AccountId, ct))
+            throw new InvalidOperationException("The signed-in account has no Planning row.");
+        int owned = await db.FactionStaff.CountAsync(s => s.AccountId == me.AccountId && s.Role == StaffRole.Owner, ct);
+        if (owned >= MaxOwnedPlans)
+            throw new ApiProblemException(409, "tooManyPlans", $"An account can own at most {MaxOwnedPlans} plans. Delete old drafts first.");
+    }
+
+    private static void Apply(FactionPlan plan, PlanFacts f, bool creating)
+    {
+        string eventName = Required(f.EventName, "eventName", "Give the event a name.", 200);
+        string sideName = Required(f.SideName, "sideName", "Name your side.", 120);
+        if (f.StartsOn is { } s && f.EndsOn is { } e && e < s)
+            throw new ApiProblemException(400, "endsBeforeStart", "The end date is before the start date.");
+        if (f.TimeZone is { Length: > 0 } tz && !TimeZoneInfo.TryFindSystemTimeZoneById(tz, out _))
+            throw new ApiProblemException(400, "badTimeZone", "That time zone is not known.");
+        if (f.EventSiteUrl is { Length: > 0 } url &&
+            (!Uri.TryCreate(url, UriKind.Absolute, out Uri? u) || (u.Scheme != "https" && u.Scheme != "http") || url.Length > 500))
+            throw new ApiProblemException(400, "badUrl", "The event site must be a web address (https://…).");
+        if (f.SideColor is { Length: > 0 } color && !HexColor.IsMatch(color))
+            throw new ApiProblemException(400, "badColor", "The side color must look like #2EC4B6.");
+        if (f.Cap is < 1 or > 5000)
+            throw new ApiProblemException(400, "badCap", "The cap must be between 1 and 5,000 players.");
+
+        plan.EventName = eventName;
+        plan.SideName = sideName;
+        plan.StartsOn = f.StartsOn;
+        plan.EndsOn = f.EndsOn;
+        plan.TimeZone = Optional(f.TimeZone, 64);
+        plan.FieldName = Optional(f.FieldName, 200);
+        plan.EventSiteUrl = Optional(f.EventSiteUrl, 500);
+        plan.Description = Optional(f.Description, 20_000);
+        plan.ShortName = Optional(f.ShortName, 32);
+        if (!string.IsNullOrWhiteSpace(f.SideColor)) plan.SideColor = f.SideColor.ToUpperInvariant();
+        plan.OpforName = Optional(f.OpforName, 120) ?? (creating ? "OPFOR" : plan.OpforName);
+        plan.Cap = f.Cap;
+    }
+
+    private static string Required(string? value, string field, string message, int max)
+    {
+        string v = (value ?? "").Trim();
+        if (v.Length == 0) throw new ApiProblemException(400, field + "Blank", message);
+        if (v.Length > max) throw new ApiProblemException(400, field + "TooLong", $"At most {max} characters.");
+        return v;
+    }
+
+    private static string? Optional(string? value, int max)
+    {
+        string v = (value ?? "").Trim();
+        if (v.Length == 0) return null;
+        if (v.Length > max) throw new ApiProblemException(400, "tooLong", $"At most {max} characters.");
+        return v;
+    }
+
+    private static string Trunc(string s, int max) => s.Length <= max ? s : s[..max];
+
+    public static string RoleName(PlanRole role) => role switch
+    {
+        PlanRole.Owner => "owner",
+        PlanRole.CoLeader => "coLeader",
+        PlanRole.PlatoonLeader => "platoonLeader",
+        PlanRole.SquadLeader => "squadLeader",
+        PlanRole.Player => "player",
+        _ => "none",
+    };
+
+    private static PlanSummary Summary(FactionPlan p, PlanRole role) =>
+        new(p.Id, p.EventName, p.SideName, p.SideColor, p.StartsOn, p.EndsOn, p.FieldName, p.Status.ToString(), RoleName(role));
+
+    private static PlanDto ToDto(FactionPlan p, PlanRole role) =>
+        new(p.Id, p.EventName, p.StartsOn, p.EndsOn, p.TimeZone, p.FieldName, p.EventSiteUrl, p.Description,
+            p.SideName, p.ShortName, p.SideColor, p.OpforName, p.Cap, p.Status.ToString(), RoleName(role));
+}
+
+public sealed record StaffDto(Guid AccountId, string? DisplayName, string Email, string Role, DateTimeOffset AddedAt);

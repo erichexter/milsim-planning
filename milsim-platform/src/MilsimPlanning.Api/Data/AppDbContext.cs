@@ -1,135 +1,141 @@
-using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using MilsimPlanning.Api.Data.Entities;
 
 namespace MilsimPlanning.Api.Data;
 
-public class AppDbContext : IdentityDbContext<AppUser>
+/// <summary>
+/// Planning's own database (BUILD-PLAN 1.1, option A). No Identity tables: accounts live in BLUFOR
+/// Tracking, and Planning stores Tracking ids as plain values with no cross-database foreign keys.
+/// </summary>
+public class AppDbContext : DbContext
 {
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
 
-    public DbSet<UserProfile> UserProfiles => Set<UserProfile>();
-    public DbSet<Event> Events => Set<Event>();
-    public DbSet<EventMembership> EventMemberships => Set<EventMembership>();
-    public DbSet<MagicLinkToken> MagicLinkTokens => Set<MagicLinkToken>();
+    public DbSet<Account> Accounts => Set<Account>();
+    public DbSet<EmailConfirmationCode> EmailConfirmationCodes => Set<EmailConfirmationCode>();
+    public DbSet<FactionPlan> FactionPlans => Set<FactionPlan>();
+    public DbSet<FactionStaff> FactionStaff => Set<FactionStaff>();
+    public DbSet<PlanActivity> PlanActivities => Set<PlanActivity>();
 
-    // Phase 2 DbSets
-    public DbSet<Faction> Factions => Set<Faction>();
     public DbSet<Platoon> Platoons => Set<Platoon>();
     public DbSet<Squad> Squads => Set<Squad>();
     public DbSet<EventPlayer> EventPlayers => Set<EventPlayer>();
-
-    // Phase 3 DbSets
     public DbSet<InfoSection> InfoSections => Set<InfoSection>();
     public DbSet<InfoSectionAttachment> InfoSectionAttachments => Set<InfoSectionAttachment>();
     public DbSet<MapResource> MapResources => Set<MapResource>();
+    public DbSet<UploadSlot> UploadSlots => Set<UploadSlot>();
     public DbSet<NotificationBlast> NotificationBlasts => Set<NotificationBlast>();
-
-    // Phase 4 DbSets
     public DbSet<RosterChangeRequest> RosterChangeRequests => Set<RosterChangeRequest>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
-        base.OnModelCreating(builder); // MUST be first — sets up Identity tables
+        // ── Accounts ─────────────────────────────────────────────────────────
+        builder.Entity<Account>(e =>
+        {
+            e.Property(a => a.Id).ValueGeneratedNever();
+            e.Property(a => a.Email).HasMaxLength(320);
+            e.Property(a => a.EmailConfirmedFor).HasMaxLength(320);
+            e.Property(a => a.DisplayName).HasMaxLength(100);
+            e.Ignore(a => a.IsEmailConfirmed);
+            e.HasIndex(a => a.Email);
+        });
 
-        // UserProfile 1:1 with AppUser
-        builder.Entity<UserProfile>()
-            .HasOne(p => p.User)
-            .WithOne(u => u.Profile)
-            .HasForeignKey<UserProfile>(p => p.UserId);
+        builder.Entity<EmailConfirmationCode>(e =>
+        {
+            e.Property(c => c.Email).HasMaxLength(320);
+            e.Property(c => c.CodeHash).HasMaxLength(64);
+            e.HasOne(c => c.Account).WithMany().HasForeignKey(c => c.AccountId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(c => new { c.AccountId, c.CreatedAt });
+        });
 
-        // EventMembership composite unique index (one membership per user per event)
-        builder.Entity<EventMembership>()
-            .HasIndex(m => new { m.UserId, m.EventId })
-            .IsUnique();
+        // ── Faction plan (root) ──────────────────────────────────────────────
+        builder.Entity<FactionPlan>(e =>
+        {
+            e.Property(p => p.EventName).HasMaxLength(200);
+            e.Property(p => p.TimeZone).HasMaxLength(64);
+            e.Property(p => p.FieldName).HasMaxLength(200);
+            e.Property(p => p.EventSiteUrl).HasMaxLength(500);
+            e.Property(p => p.SideName).HasMaxLength(120);
+            e.Property(p => p.ShortName).HasMaxLength(32);
+            e.Property(p => p.SideColor).HasMaxLength(7);
+            e.Property(p => p.OpforName).HasMaxLength(120);
+        });
 
-        // EventMembership FK relations
-        builder.Entity<EventMembership>()
-            .HasOne(m => m.User)
-            .WithMany(u => u.EventMemberships)
-            .HasForeignKey(m => m.UserId);
+        builder.Entity<FactionStaff>(e =>
+        {
+            e.HasIndex(s => new { s.FactionPlanId, s.AccountId }).IsUnique();
+            // One owner per plan, enforced by the database.
+            e.HasIndex(s => s.FactionPlanId).IsUnique().HasFilter("\"Role\" = 2").HasDatabaseName("IX_FactionStaff_OneOwner");
+            e.HasIndex(s => s.AccountId);
+            e.HasOne(s => s.FactionPlan).WithMany(p => p.Staff).HasForeignKey(s => s.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(s => s.Account).WithMany().HasForeignKey(s => s.AccountId).OnDelete(DeleteBehavior.Restrict);
+        });
 
-        // EventMembership → Event (Event no longer has Memberships nav, configure explicitly)
-        builder.Entity<EventMembership>()
-            .HasOne(m => m.Event)
-            .WithMany()
-            .HasForeignKey(m => m.EventId);
+        // ── Upload slots (M0 review B2) ──────────────────────────────────────
+        builder.Entity<UploadSlot>(e =>
+        {
+            e.Property(u => u.Id).ValueGeneratedNever();          // the server picks the upload id
+            e.Property(u => u.FileName).HasMaxLength(120);
+            e.Property(u => u.ContentType).HasMaxLength(255);
+            e.HasOne(u => u.FactionPlan).WithMany().HasForeignKey(u => u.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
 
-        // MagicLinkToken index on (UserId, TokenHash) for fast lookup
-        builder.Entity<MagicLinkToken>()
-            .HasIndex(t => new { t.UserId, t.TokenHash });
+            // Quotas are summed per plan and per account on every upload, and the sweeper looks for old
+            // unused slots, so those are the three reads worth indexing.
+            e.HasIndex(u => new { u.FactionPlanId, u.UsedAt });
+            e.HasIndex(u => new { u.IssuedToAccountId, u.UsedAt });
+            e.HasIndex(u => u.IssuedAt);
+        });
 
-        builder.Entity<MagicLinkToken>()
-            .HasOne(t => t.User)
-            .WithMany()
-            .HasForeignKey(t => t.UserId);
+        builder.Entity<PlanActivity>(e =>
+        {
+            e.Property(a => a.Action).HasMaxLength(64);
+            e.Property(a => a.Via).HasMaxLength(160);
+            e.Property(a => a.Detail).HasMaxLength(1000);
+            e.HasIndex(a => new { a.FactionPlanId, a.At });
+            e.HasOne(a => a.FactionPlan).WithMany().HasForeignKey(a => a.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
+        });
 
-        // === Phase 2 Configuration ===
+        // ── Units and roster ─────────────────────────────────────────────────
+        builder.Entity<Platoon>(e =>
+        {
+            e.HasOne(p => p.FactionPlan).WithMany(f => f.Platoons).HasForeignKey(p => p.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(p => new { p.FactionPlanId, p.Order });
+        });
 
-        // Event → Faction (1:1 in v1; Faction owns the FK to Event)
-        builder.Entity<Faction>()
-            .HasOne(f => f.Event)
-            .WithOne(e => e.Faction)
-            .HasForeignKey<Faction>(f => f.EventId);
+        builder.Entity<Squad>(e => e.HasIndex(s => new { s.PlatoonId, s.Order }));
 
-        // EventPlayer: natural key unique index
-        builder.Entity<EventPlayer>()
-            .HasIndex(ep => new { ep.EventId, ep.Email })
-            .IsUnique();
+        builder.Entity<EventPlayer>(e =>
+        {
+            e.HasIndex(ep => new { ep.FactionPlanId, ep.Email }).IsUnique();
+            e.HasIndex(ep => ep.AccountId);
+            e.HasOne(ep => ep.FactionPlan).WithMany(f => f.Players).HasForeignKey(ep => ep.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(ep => ep.Platoon).WithMany(p => p.Players).HasForeignKey(ep => ep.PlatoonId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(ep => ep.Squad).WithMany(s => s.Players).HasForeignKey(ep => ep.SquadId).OnDelete(DeleteBehavior.SetNull);
+        });
 
-        // EventPlayer → Platoon/Squad (optional FKs — nullable)
-        builder.Entity<EventPlayer>()
-            .HasOne(ep => ep.Platoon)
-            .WithMany(p => p.Players)
-            .HasForeignKey(ep => ep.PlatoonId)
-            .OnDelete(DeleteBehavior.SetNull);
+        // ── Briefing, maps, announcements ────────────────────────────────────
+        builder.Entity<InfoSection>(e =>
+        {
+            e.HasOne(s => s.FactionPlan).WithMany(f => f.InfoSections).HasForeignKey(s => s.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(s => new { s.FactionPlanId, s.Order });
+        });
 
-        builder.Entity<EventPlayer>()
-            .HasOne(ep => ep.Squad)
-            .WithMany(s => s.Players)
-            .HasForeignKey(ep => ep.SquadId)
-            .OnDelete(DeleteBehavior.SetNull);
+        builder.Entity<MapResource>(e =>
+        {
+            e.HasOne(r => r.FactionPlan).WithMany(f => f.MapResources).HasForeignKey(r => r.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(r => new { r.FactionPlanId, r.Order });
+        });
 
-        // Platoon ordering
-        builder.Entity<Platoon>()
-            .HasIndex(p => new { p.FactionId, p.Order });
+        builder.Entity<NotificationBlast>(e =>
+            e.HasOne(b => b.FactionPlan).WithMany(f => f.NotificationBlasts).HasForeignKey(b => b.FactionPlanId).OnDelete(DeleteBehavior.Cascade));
 
-        // Squad ordering
-        builder.Entity<Squad>()
-            .HasIndex(s => new { s.PlatoonId, s.Order });
-
-        // === Phase 3 Configuration ===
-
-        // InfoSection ordering per event
-        builder.Entity<InfoSection>()
-            .HasIndex(s => new { s.EventId, s.Order });
-
-        // MapResource ordering per event
-        builder.Entity<MapResource>()
-            .HasIndex(r => new { r.EventId, r.Order });
-
-        // === Phase 4 Configuration ===
-
-        // RosterChangeRequest: cascade delete from EventPlayer (Pitfall 3 — orphan prevention)
-        builder.Entity<RosterChangeRequest>()
-            .HasOne(r => r.EventPlayer)
-            .WithMany()
-            .HasForeignKey(r => r.EventPlayerId)
-            .OnDelete(DeleteBehavior.Cascade);
-
-        // RosterChangeRequest: cascade delete from Event
-        builder.Entity<RosterChangeRequest>()
-            .HasOne(r => r.Event)
-            .WithMany()
-            .HasForeignKey(r => r.EventId)
-            .OnDelete(DeleteBehavior.Cascade);
-
-        // RosterChangeRequest indexes: fast lookup for "player's pending request"
-        builder.Entity<RosterChangeRequest>()
-            .HasIndex(r => new { r.EventPlayerId, r.Status });
-
-        // RosterChangeRequest indexes: fast lookup for "all pending for event"
-        builder.Entity<RosterChangeRequest>()
-            .HasIndex(r => new { r.EventId, r.Status });
+        // ── Change requests ──────────────────────────────────────────────────
+        builder.Entity<RosterChangeRequest>(e =>
+        {
+            e.HasOne(r => r.EventPlayer).WithMany().HasForeignKey(r => r.EventPlayerId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(r => r.FactionPlan).WithMany().HasForeignKey(r => r.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(r => new { r.EventPlayerId, r.Status });
+            e.HasIndex(r => new { r.FactionPlanId, r.Status });
+        });
     }
 }

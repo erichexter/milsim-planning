@@ -1,175 +1,66 @@
-using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using MilsimPlanning.Api.Authorization;
-using MilsimPlanning.Api.Models.Content;
-using MilsimPlanning.Api.Services;
+using MilsimPlanning.Api.Briefing;
+using MilsimPlanning.Api.Files;
 
 namespace MilsimPlanning.Api.Controllers;
 
+/// <summary>The briefing (info sections and attachments). Permissions in <see cref="ContentService"/>.</summary>
 [ApiController]
-[Route("api/events/{eventId:guid}/info-sections")]
-public class InfoSectionsController : ControllerBase
+[Route("api/plans/{planId:guid}/info-sections")]
+[Authorize]
+public sealed class InfoSectionsController(ContentService content) : ControllerBase
 {
-    private readonly IContentService _contentService;
-    private readonly ICurrentUser _currentUser;
-    private readonly IFileService _fileService;
-
-    public InfoSectionsController(IContentService contentService, ICurrentUser currentUser, IFileService fileService)
-    {
-        _contentService = contentService;
-        _currentUser = currentUser;
-        _fileService = fileService;
-    }
-
-    // CONT-01: GET all info sections (ordered)
     [HttpGet]
-    [Authorize(Policy = "RequirePlayer")]
-    public async Task<IActionResult> GetInfoSections(Guid eventId)
-    {
-        ScopeGuard.AssertEventAccess(_currentUser, eventId);
-        var sections = await _contentService.GetInfoSectionsAsync(eventId);
-        return Ok(sections.Select(s => new
-        {
-            s.Id,
-            s.EventId,
-            s.Title,
-            s.BodyMarkdown,
-            s.Order,
-            Attachments = s.Attachments.Select(a => new
-            {
-                a.Id,
-                a.InfoSectionId,
-                a.R2Key,
-                a.FriendlyName,
-                a.ContentType,
-                a.FileSizeBytes
-            })
-        }));
-    }
+    public Task<List<InfoSectionDto>> List(Guid planId, CancellationToken ct) => content.ListAsync(planId, ct);
 
-    // CONT-01: POST create info section
     [HttpPost]
-    [Authorize(Policy = "RequireFactionCommander")]
-    public async Task<IActionResult> CreateInfoSection(Guid eventId, [FromBody] CreateInfoSectionRequest request)
-    {
-        ScopeGuard.AssertEventAccess(_currentUser, eventId);
+    public async Task<IActionResult> Create(Guid planId, CreateInfoSectionRequest body, CancellationToken ct) =>
+        StatusCode(StatusCodes.Status201Created, await content.CreateAsync(planId, body, ct));
 
-        if (string.IsNullOrWhiteSpace(request.Title))
-            return BadRequest(new { error = "Title is required" });
-
-        try
-        {
-            var section = await _contentService.CreateInfoSectionAsync(eventId, request);
-            return Created(
-                $"/api/events/{eventId}/info-sections/{section.Id}",
-                new { section.Id, section.EventId, section.Title, section.BodyMarkdown, section.Order }
-            );
-        }
-        catch (KeyNotFoundException) { return NotFound(); }
-        catch (ForbiddenException) { return Forbid(); }
-    }
-
-    // CONT-02: PUT update info section
     [HttpPut("{sectionId:guid}")]
-    [Authorize(Policy = "RequireFactionCommander")]
-    public async Task<IActionResult> UpdateInfoSection(Guid eventId, Guid sectionId, [FromBody] UpdateInfoSectionRequest request)
+    public async Task<IActionResult> Update(Guid planId, Guid sectionId, UpdateInfoSectionRequest body, CancellationToken ct)
     {
-        ScopeGuard.AssertEventAccess(_currentUser, eventId);
-
-        try
-        {
-            await _contentService.UpdateInfoSectionAsync(eventId, sectionId, request);
-            return NoContent();
-        }
-        catch (KeyNotFoundException) { return NotFound(); }
-        catch (ForbiddenException) { return Forbid(); }
+        await content.UpdateAsync(planId, sectionId, body, ct);
+        return NoContent();
     }
 
-    // CONT-01: DELETE info section
     [HttpDelete("{sectionId:guid}")]
-    [Authorize(Policy = "RequireFactionCommander")]
-    public async Task<IActionResult> DeleteInfoSection(Guid eventId, Guid sectionId)
+    public async Task<IActionResult> Delete(Guid planId, Guid sectionId, CancellationToken ct)
     {
-        ScopeGuard.AssertEventAccess(_currentUser, eventId);
-
-        try
-        {
-            await _contentService.DeleteInfoSectionAsync(eventId, sectionId);
-            return NoContent();
-        }
-        catch (KeyNotFoundException) { return NotFound(); }
-        catch (ForbiddenException) { return Forbid(); }
+        await content.DeleteAsync(planId, sectionId, ct);
+        return NoContent();
     }
 
-    // CONT-04: PATCH reorder info sections
     [HttpPatch("reorder")]
-    [Authorize(Policy = "RequireFactionCommander")]
-    public async Task<IActionResult> ReorderInfoSections(Guid eventId, [FromBody] ReorderSectionsRequest request)
+    public async Task<IActionResult> Reorder(Guid planId, ReorderSectionsRequest body, CancellationToken ct)
     {
-        ScopeGuard.AssertEventAccess(_currentUser, eventId);
-
-        try
-        {
-            await _contentService.ReorderInfoSectionsAsync(eventId, request);
-            return NoContent();
-        }
-        catch (KeyNotFoundException) { return NotFound(); }
-        catch (ForbiddenException) { return Forbid(); }
+        await content.ReorderAsync(planId, body, ct);
+        return NoContent();
     }
 
-    // CONT-03: GET upload URL for an attachment
-    [HttpGet("{sectionId:guid}/attachments/upload-url")]
-    [Authorize(Policy = "RequireFactionCommander")]
-    public async Task<IActionResult> GetUploadUrl(Guid eventId, Guid sectionId, [FromQuery] UploadUrlRequest request)
-    {
-        ScopeGuard.AssertEventAccess(_currentUser, eventId);
+    [HttpPost("{sectionId:guid}/attachments/upload-url")]
+    public Task<UploadUrlResponse> UploadUrl(Guid planId, Guid sectionId, UploadUrlRequest body, CancellationToken ct) =>
+        content.GetUploadUrlAsync(planId, sectionId, body, ct);
 
-        try
-        {
-            var result = await _contentService.GetUploadUrlAsync(eventId, sectionId, request);
-            return Ok(new { result.UploadId, result.PresignedPutUrl, result.R2Key });
-        }
-        catch (KeyNotFoundException) { return NotFound(); }
-        catch (ForbiddenException) { return Forbid(); }
-        catch (ValidationException ex) { return BadRequest(new { error = ex.Message }); }
-    }
-
-    // CONT-03: POST confirm attachment upload
     [HttpPost("{sectionId:guid}/attachments/confirm")]
-    [Authorize(Policy = "RequireFactionCommander")]
-    public async Task<IActionResult> ConfirmAttachment(Guid eventId, Guid sectionId, [FromBody] ConfirmAttachmentRequest request)
-    {
-        ScopeGuard.AssertEventAccess(_currentUser, eventId);
+    public async Task<IActionResult> Confirm(Guid planId, Guid sectionId, ConfirmAttachmentRequest body, CancellationToken ct) =>
+        StatusCode(StatusCodes.Status201Created, await content.ConfirmAttachmentAsync(planId, sectionId, body, ct));
 
-        try
-        {
-            var attachment = await _contentService.ConfirmAttachmentAsync(eventId, sectionId, request);
-            return Created(
-                $"/api/events/{eventId}/info-sections/{sectionId}/attachments/{attachment.Id}",
-                new { attachment.Id, attachment.InfoSectionId, attachment.FriendlyName, attachment.ContentType, attachment.FileSizeBytes }
-            );
-        }
-        catch (KeyNotFoundException) { return NotFound(); }
-        catch (ForbiddenException) { return Forbid(); }
-    }
-
-    // CONT-05: GET download URL for an attachment (generated on demand — never stored in DB)
     [HttpGet("{sectionId:guid}/attachments/{attachmentId:guid}/download-url")]
-    [Authorize(Policy = "RequirePlayer")]
-    public async Task<IActionResult> GetDownloadUrl(Guid eventId, Guid sectionId, Guid attachmentId)
-    {
-        ScopeGuard.AssertEventAccess(_currentUser, eventId);
+    public Task<DownloadUrlResponse> DownloadUrl(Guid planId, Guid sectionId, Guid attachmentId, CancellationToken ct) =>
+        content.GetDownloadUrlAsync(planId, sectionId, attachmentId, ct);
 
-        try
-        {
-            var attachment = await _contentService.GetAttachmentAsync(eventId, sectionId, attachmentId);
-            if (attachment is null) return NotFound();
+    [HttpGet("{sectionId:guid}/attachments/{attachmentId:guid}/file")]
+    public async Task<IActionResult> Download(Guid planId, Guid sectionId, Guid attachmentId, CancellationToken ct) =>
+        FileResults.Send(this, await content.OpenAttachmentAsync(planId, sectionId, attachmentId, ct));
+}
 
-            // Generate on demand — not stored in DB
-            var downloadUrl = _fileService.GenerateDownloadUrl(attachment.R2Key);
-            return Ok(new { downloadUrl });
-        }
-        catch (ForbiddenException) { return Forbid(); }
-    }
+/// <summary>Streams a stored file: images inline (for the briefing view), everything else as a download.</summary>
+internal static class FileResults
+{
+    public static IActionResult Send(ControllerBase c, StoredFile file) =>
+        file.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
+            ? c.File(file.Content, file.ContentType, enableRangeProcessing: true)
+            : c.File(file.Content, file.ContentType, file.FileName, enableRangeProcessing: true);
 }

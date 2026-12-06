@@ -1,72 +1,44 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using MilsimPlanning.Api.Authorization;
-using MilsimPlanning.Api.Models.CsvImport;
-using MilsimPlanning.Api.Services;
+using MilsimPlanning.Api.Auth;
+using MilsimPlanning.Api.Roster;
 
 namespace MilsimPlanning.Api.Controllers;
 
 /// <summary>
-/// Roster import endpoints for faction commanders.
-/// POST validate — per-row CSV validation, NO database writes (ROST-01, ROST-02, ROST-03)
-/// POST commit  — upsert players by email, preserve squad assignments, trigger invites (ROST-04, ROST-05, ROST-06)
+/// CSV roster import for the plan's staff. Validate never writes; commit writes only a file with no
+/// errors and answers 422 with the full validation result otherwise. Permissions in <see cref="RosterService"/>.
 /// </summary>
 [ApiController]
-[Route("api/events/{eventId:guid}/roster")]
-[Authorize(Policy = "RequireFactionCommander")]
-public class RosterController : ControllerBase
+[Route("api/plans/{planId:guid}/roster")]
+[Authorize]
+public sealed class RosterController(RosterService roster) : ControllerBase
 {
-    private readonly RosterService _rosterService;
+    private const long MaxCsvBytes = 2 * 1024 * 1024;   // 5,000 rows fit in well under 1 MB
 
-    public RosterController(RosterService rosterService)
-        => _rosterService = rosterService;
-
-    /// <summary>
-    /// POST /api/events/{eventId}/roster/validate
-    /// Validate all CSV rows and return structured errors. Never writes to DB.
-    /// </summary>
     [HttpPost("validate")]
-    [RequestSizeLimit(10 * 1024 * 1024)]  // 10MB — 400 rows is well under 1MB
-    public async Task<ActionResult<CsvValidationResult>> Validate(
-        Guid eventId,
-        IFormFile file)
+    [RequestSizeLimit(MaxCsvBytes + 64 * 1024)]
+    public async Task<CsvValidationResult> Validate(Guid planId, IFormFile? file, CancellationToken ct)
     {
-        if (file is null || file.Length == 0)
-            return BadRequest(new { error = "No file uploaded" });
-
-        if (!file.FileName.EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
-            return BadRequest(new { error = "File must be a .csv" });
-
-        var result = await _rosterService.ValidateRosterCsvAsync(file, eventId);
-        return Ok(result);
+        await using Stream csv = Open(file);
+        return await roster.ValidateAsync(planId, csv, ct);
     }
 
-    /// <summary>
-    /// POST /api/events/{eventId}/roster/commit
-    /// Upsert players by email, preserve squad assignments, trigger invitation emails.
-    /// Returns 422 if CSV has errors (defense-in-depth re-validation).
-    /// </summary>
     [HttpPost("commit")]
-    [RequestSizeLimit(10 * 1024 * 1024)]
-    public async Task<IActionResult> Commit(Guid eventId, IFormFile file)
+    [RequestSizeLimit(MaxCsvBytes + 64 * 1024)]
+    public async Task<IActionResult> Commit(Guid planId, IFormFile? file, CancellationToken ct)
     {
-        if (file is null || file.Length == 0)
-            return BadRequest(new { error = "No file uploaded" });
+        await using Stream csv = Open(file);
+        (CsvValidationResult validation, RosterCommitResult? committed) = await roster.CommitAsync(planId, csv, ct);
+        return committed is null ? UnprocessableEntity(validation) : Ok(committed);
+    }
 
-        try
-        {
-            await _rosterService.CommitRosterCsvAsync(file, eventId);
-            return NoContent();
-        }
-        catch (RosterValidationException)
-        {
-            // Re-validate found errors — return full validation result for the client
-            var result = await _rosterService.ValidateRosterCsvAsync(file, eventId);
-            return UnprocessableEntity(result);
-        }
-        catch (ForbiddenException)
-        {
-            return Forbid();
-        }
+    private static Stream Open(IFormFile? file)
+    {
+        if (file is null || file.Length == 0) throw new ApiProblemException(400, "noFile", "Choose a CSV file to upload.");
+        if (!file.FileName.EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
+            throw new ApiProblemException(400, "notCsv", "The file must be a .csv.");
+        if (file.Length > MaxCsvBytes) throw new ApiProblemException(413, "fileTooLarge", "A roster file can be at most 2 MB.");
+        return file.OpenReadStream();
     }
 }

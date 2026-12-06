@@ -1,0 +1,87 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
+using MilsimPlanning.Api.Auth;
+using MilsimPlanning.Api.Data;
+using MilsimPlanning.Api.Email;
+using MilsimPlanning.Api.Infrastructure;
+
+namespace MilsimPlanning.Api.Controllers;
+
+public sealed record AccountDto(Guid Id, string Email, string? DisplayName, bool EmailConfirmed, DateTimeOffset? EmailConfirmedAt, DateTimeOffset CreatedAt, string Via);
+public sealed record UpdateAccountRequest(string? DisplayName);
+/// <summary>
+/// <paramref name="PlanId"/> is the plan the person is joining through, when they followed that plan's
+/// recruiting link. Only that plan's rows are claimed on confirmation; rows on other plans become
+/// invitations they accept or decline themselves (M0 review M2). Absent means "claim nothing", which is
+/// what confirming from Settings does.
+/// </summary>
+public sealed record VerifyCodeRequest(string? Code, Guid? PlanId = null);
+
+/// <summary>
+/// The signed-in account (A02 name, S01 name and email) and Planning's email confirmation (Q18).
+/// Email and password belong to the BLUFOR account in Tracking; Planning keeps only the name.
+/// </summary>
+[ApiController]
+[Route("api/account")]
+[Authorize]
+public sealed class AccountController(AppDbContext db, ICurrentUser me, EmailConfirmationService confirmations) : ControllerBase
+{
+    [HttpGet]
+    public async Task<AccountDto> Get(CancellationToken ct) => ToDto(await db.Accounts.AsNoTracking().FirstAsync(a => a.Id == me.AccountId, ct));
+
+    [HttpPut]
+    public async Task<AccountDto> Update(UpdateAccountRequest body, CancellationToken ct)
+    {
+        string name = (body.DisplayName ?? "").Trim();
+        if (name.Length == 0) throw new ApiProblemException(400, "nameBlank", "Enter your name.");
+        if (name.Length > 100) throw new ApiProblemException(400, "nameTooLong", "A name can be at most 100 characters.");
+        if (name.Any(char.IsControl)) throw new ApiProblemException(400, "nameInvalid", "The name has characters we cannot show.");
+        var account = await db.Accounts.FirstAsync(a => a.Id == me.AccountId, ct);
+        account.DisplayName = name;
+        await db.SaveChangesAsync(ct);
+        return ToDto(account);
+    }
+
+    [HttpGet("email-confirmation")]
+    public Task<ConfirmationState> ConfirmationState(CancellationToken ct) => confirmations.StateAsync(ct);
+
+    /// <summary>Sends a new 6-digit code to the account's email. Interactive sessions only.</summary>
+    [HttpPost("email-confirmation")]
+    [EnableRateLimiting(RateLimits.EmailCode)]
+    public Task<ConfirmationState> SendCode(CancellationToken ct) => confirmations.SendCodeAsync(ct);
+
+    /// <summary>Checks a code. Interactive sessions only: an AI assistant cannot confirm its own email.</summary>
+    [HttpPost("email-confirmation/verify")]
+    [EnableRateLimiting(RateLimits.EmailCode)]
+    public Task<ConfirmationState> Verify(VerifyCodeRequest body, CancellationToken ct) =>
+        confirmations.VerifyAsync(body.Code, body.PlanId, ct);
+
+    /// <summary>
+    /// Roster rows naming this confirmed address that nobody holds yet. Invitations, not memberships:
+    /// the person is not on the plan and is not emailed until they accept (M0 review M2).
+    /// </summary>
+    [HttpGet("invitations")]
+    public Task<List<PendingInvitation>> Invitations(CancellationToken ct) =>
+        confirmations.PendingInvitationsAsync(ct);
+
+    /// <summary>Takes the place on that plan.</summary>
+    [HttpPost("invitations/{eventPlayerId:guid}/accept")]
+    public async Task<IActionResult> AcceptInvitation(Guid eventPlayerId, CancellationToken ct)
+    {
+        await confirmations.AcceptInvitationAsync(eventPlayerId, ct);
+        return NoContent();
+    }
+
+    /// <summary>Turns it down, for good: a declined row is never offered or claimed again.</summary>
+    [HttpPost("invitations/{eventPlayerId:guid}/decline")]
+    public async Task<IActionResult> DeclineInvitation(Guid eventPlayerId, CancellationToken ct)
+    {
+        await confirmations.DeclineInvitationAsync(eventPlayerId, ct);
+        return NoContent();
+    }
+
+    private AccountDto ToDto(Data.Entities.Account a) =>
+        new(a.Id, a.Email, a.DisplayName, a.IsEmailConfirmed, a.IsEmailConfirmed ? a.EmailConfirmedAt : null, a.CreatedAt, me.Via);
+}

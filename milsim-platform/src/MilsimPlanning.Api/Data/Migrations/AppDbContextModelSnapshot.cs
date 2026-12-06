@@ -17,274 +17,90 @@ namespace MilsimPlanning.Api.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.5")
+                .HasAnnotation("ProductVersion", "10.0.11")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
-            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole", b =>
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.Account", b =>
                 {
-                    b.Property<string>("Id")
-                        .HasColumnType("text");
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
 
-                    b.Property<string>("ConcurrencyStamp")
-                        .IsConcurrencyToken()
-                        .HasColumnType("text");
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
 
-                    b.Property<string>("Name")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
-
-                    b.Property<string>("NormalizedName")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("NormalizedName")
-                        .IsUnique()
-                        .HasDatabaseName("RoleNameIndex");
-
-                    b.ToTable("AspNetRoles", (string)null);
-                });
-
-            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("integer");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
-
-                    b.Property<string>("ClaimType")
-                        .HasColumnType("text");
-
-                    b.Property<string>("ClaimValue")
-                        .HasColumnType("text");
-
-                    b.Property<string>("RoleId")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("RoleId");
-
-                    b.ToTable("AspNetRoleClaims", (string)null);
-                });
-
-            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<string>", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("integer");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
-
-                    b.Property<string>("ClaimType")
-                        .HasColumnType("text");
-
-                    b.Property<string>("ClaimValue")
-                        .HasColumnType("text");
-
-                    b.Property<string>("UserId")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("UserId");
-
-                    b.ToTable("AspNetUserClaims", (string)null);
-                });
-
-            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserLogin<string>", b =>
-                {
-                    b.Property<string>("LoginProvider")
-                        .HasColumnType("text");
-
-                    b.Property<string>("ProviderKey")
-                        .HasColumnType("text");
-
-                    b.Property<string>("ProviderDisplayName")
-                        .HasColumnType("text");
-
-                    b.Property<string>("UserId")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.HasKey("LoginProvider", "ProviderKey");
-
-                    b.HasIndex("UserId");
-
-                    b.ToTable("AspNetUserLogins", (string)null);
-                });
-
-            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserRole<string>", b =>
-                {
-                    b.Property<string>("UserId")
-                        .HasColumnType("text");
-
-                    b.Property<string>("RoleId")
-                        .HasColumnType("text");
-
-                    b.HasKey("UserId", "RoleId");
-
-                    b.HasIndex("RoleId");
-
-                    b.ToTable("AspNetUserRoles", (string)null);
-                });
-
-            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserToken<string>", b =>
-                {
-                    b.Property<string>("UserId")
-                        .HasColumnType("text");
-
-                    b.Property<string>("LoginProvider")
-                        .HasColumnType("text");
-
-                    b.Property<string>("Name")
-                        .HasColumnType("text");
-
-                    b.Property<string>("Value")
-                        .HasColumnType("text");
-
-                    b.HasKey("UserId", "LoginProvider", "Name");
-
-                    b.ToTable("AspNetUserTokens", (string)null);
-                });
-
-            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.AppUser", b =>
-                {
-                    b.Property<string>("Id")
-                        .HasColumnType("text");
-
-                    b.Property<int>("AccessFailedCount")
-                        .HasColumnType("integer");
-
-                    b.Property<string>("ConcurrencyStamp")
-                        .IsConcurrencyToken()
-                        .HasColumnType("text");
+                    b.Property<string>("DisplayName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<string>("Email")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
 
-                    b.Property<bool>("EmailConfirmed")
-                        .HasColumnType("boolean");
-
-                    b.Property<bool>("LockoutEnabled")
-                        .HasColumnType("boolean");
-
-                    b.Property<DateTimeOffset?>("LockoutEnd")
+                    b.Property<DateTimeOffset?>("EmailConfirmedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<string>("NormalizedEmail")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
+                    b.Property<string>("EmailConfirmedFor")
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
 
-                    b.Property<string>("NormalizedUserName")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
-
-                    b.Property<string>("PasswordHash")
-                        .HasColumnType("text");
-
-                    b.Property<string>("PhoneNumber")
-                        .HasColumnType("text");
-
-                    b.Property<bool>("PhoneNumberConfirmed")
-                        .HasColumnType("boolean");
-
-                    b.Property<string>("SecurityStamp")
-                        .HasColumnType("text");
-
-                    b.Property<bool>("TwoFactorEnabled")
-                        .HasColumnType("boolean");
-
-                    b.Property<string>("UserName")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
+                    b.Property<DateTimeOffset>("LastSeenAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("NormalizedEmail")
-                        .HasDatabaseName("EmailIndex");
+                    b.HasIndex("Email");
 
-                    b.HasIndex("NormalizedUserName")
-                        .IsUnique()
-                        .HasDatabaseName("UserNameIndex");
-
-                    b.ToTable("AspNetUsers", (string)null);
+                    b.ToTable("Accounts");
                 });
 
-            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.Event", b =>
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.EmailConfirmationCode", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
-                    b.Property<string>("Description")
-                        .HasColumnType("text");
-
-                    b.Property<DateOnly?>("EndDate")
-                        .HasColumnType("date");
-
-                    b.Property<Guid>("FactionId")
+                    b.Property<Guid>("AccountId")
                         .HasColumnType("uuid");
 
-                    b.Property<string>("Location")
-                        .HasColumnType("text");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<DateOnly?>("StartDate")
-                        .HasColumnType("date");
-
-                    b.Property<int>("Status")
+                    b.Property<int>("Attempts")
                         .HasColumnType("integer");
 
-                    b.HasKey("Id");
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
-                    b.ToTable("Events");
-                });
-
-            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.EventMembership", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("EventId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("JoinedAt")
+                    b.Property<DateTimeOffset?>("ConsumedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<string>("Role")
-                        .IsRequired()
-                        .HasColumnType("text");
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
 
-                    b.Property<string>("UserId")
+                    b.Property<string>("Email")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("EventId");
+                    b.HasIndex("AccountId", "CreatedAt");
 
-                    b.HasIndex("UserId", "EventId")
-                        .IsUnique();
-
-                    b.ToTable("EventMemberships");
+                    b.ToTable("EmailConfirmationCodes");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.EventPlayer", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AccountId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("Callsign")
@@ -294,11 +110,11 @@ namespace MilsimPlanning.Api.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
-                    b.Property<Guid>("EventId")
+                    b.Property<Guid>("FactionPlanId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid?>("FactionId")
-                        .HasColumnType("uuid");
+                    b.Property<DateTimeOffset?>("InvitationDeclinedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -316,54 +132,125 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Property<string>("TeamAffiliation")
                         .HasColumnType("text");
 
-                    b.Property<string>("UserId")
-                        .HasColumnType("text");
+                    b.Property<int>("UnitRole")
+                        .HasColumnType("integer");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("FactionId");
+                    b.HasIndex("AccountId");
 
                     b.HasIndex("PlatoonId");
 
                     b.HasIndex("SquadId");
 
-                    b.HasIndex("EventId", "Email")
+                    b.HasIndex("FactionPlanId", "Email")
                         .IsUnique();
 
                     b.ToTable("EventPlayers");
                 });
 
-            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.Faction", b =>
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.FactionPlan", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
-                    b.Property<string>("BackupFrequency")
+                    b.Property<int?>("Cap")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
                         .HasColumnType("text");
 
-                    b.Property<string>("CommanderId")
+                    b.Property<DateOnly?>("EndsOn")
+                        .HasColumnType("date");
+
+                    b.Property<string>("EventName")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
-                    b.Property<Guid>("EventId")
-                        .HasColumnType("uuid");
+                    b.Property<string>("EventSiteUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
 
-                    b.Property<string>("Name")
+                    b.Property<string>("FieldName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("OpforName")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
 
-                    b.Property<string>("PrimaryFrequency")
-                        .HasColumnType("text");
+                    b.Property<string>("ShortName")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("SideColor")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)");
+
+                    b.Property<string>("SideName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<DateOnly?>("StartsOn")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("TimeZone")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CommanderId");
+                    b.ToTable("FactionPlans");
+                });
 
-                    b.HasIndex("EventId")
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.FactionStaff", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("AddedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("AddedByAccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("FactionPlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Role")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccountId");
+
+                    b.HasIndex("FactionPlanId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_FactionStaff_OneOwner")
+                        .HasFilter("\"Role\" = 2");
+
+                    b.HasIndex("FactionPlanId", "AccountId")
                         .IsUnique();
 
-                    b.ToTable("Factions");
+                    b.ToTable("FactionStaff");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.InfoSection", b =>
@@ -375,7 +262,7 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Property<string>("BodyMarkdown")
                         .HasColumnType("text");
 
-                    b.Property<Guid>("EventId")
+                    b.Property<Guid>("FactionPlanId")
                         .HasColumnType("uuid");
 
                     b.Property<int>("Order")
@@ -387,7 +274,7 @@ namespace MilsimPlanning.Api.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("EventId", "Order");
+                    b.HasIndex("FactionPlanId", "Order");
 
                     b.ToTable("InfoSections");
                 });
@@ -423,33 +310,6 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.ToTable("InfoSectionAttachments");
                 });
 
-            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.MagicLinkToken", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("ExpiresAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("TokenHash")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<DateTime?>("UsedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("UserId")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("UserId", "TokenHash");
-
-                    b.ToTable("MagicLinkTokens");
-                });
-
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.MapResource", b =>
                 {
                     b.Property<Guid>("Id")
@@ -459,11 +319,11 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Property<string>("ContentType")
                         .HasColumnType("text");
 
-                    b.Property<Guid>("EventId")
-                        .HasColumnType("uuid");
-
                     b.Property<string>("ExternalUrl")
                         .HasColumnType("text");
+
+                    b.Property<Guid>("FactionPlanId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("FriendlyName")
                         .HasColumnType("text");
@@ -479,7 +339,7 @@ namespace MilsimPlanning.Api.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("EventId", "Order");
+                    b.HasIndex("FactionPlanId", "Order");
 
                     b.ToTable("MapResources");
                 });
@@ -494,7 +354,7 @@ namespace MilsimPlanning.Api.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
-                    b.Property<Guid>("EventId")
+                    b.Property<Guid>("FactionPlanId")
                         .HasColumnType("uuid");
 
                     b.Property<int>("RecipientCount")
@@ -509,9 +369,45 @@ namespace MilsimPlanning.Api.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("EventId");
+                    b.HasIndex("FactionPlanId");
 
                     b.ToTable("NotificationBlasts");
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.PlanActivity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Detail")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid>("FactionPlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Via")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FactionPlanId", "At");
+
+                    b.ToTable("PlanActivities");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.Platoon", b =>
@@ -520,10 +416,7 @@ namespace MilsimPlanning.Api.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
-                    b.Property<string>("BackupFrequency")
-                        .HasColumnType("text");
-
-                    b.Property<Guid>("FactionId")
+                    b.Property<Guid>("FactionPlanId")
                         .HasColumnType("uuid");
 
                     b.Property<bool>("IsCommandElement")
@@ -536,12 +429,9 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Property<int>("Order")
                         .HasColumnType("integer");
 
-                    b.Property<string>("PrimaryFrequency")
-                        .HasColumnType("text");
-
                     b.HasKey("Id");
 
-                    b.HasIndex("FactionId", "Order");
+                    b.HasIndex("FactionPlanId", "Order");
 
                     b.ToTable("Platoons");
                 });
@@ -558,10 +448,10 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<Guid>("EventId")
+                    b.Property<Guid>("EventPlayerId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("EventPlayerId")
+                    b.Property<Guid>("FactionPlanId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("Note")
@@ -576,9 +466,9 @@ namespace MilsimPlanning.Api.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("EventId", "Status");
-
                     b.HasIndex("EventPlayerId", "Status");
+
+                    b.HasIndex("FactionPlanId", "Status");
 
                     b.ToTable("RosterChangeRequests");
                 });
@@ -588,9 +478,6 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
-
-                    b.Property<string>("BackupFrequency")
-                        .HasColumnType("text");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -602,9 +489,6 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Property<Guid>("PlatoonId")
                         .HasColumnType("uuid");
 
-                    b.Property<string>("PrimaryFrequency")
-                        .HasColumnType("text");
-
                     b.HasKey("Id");
 
                     b.HasIndex("PlatoonId", "Order");
@@ -612,113 +496,71 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.ToTable("Squads");
                 });
 
-            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.UserProfile", b =>
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.UploadSlot", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
-                    b.Property<string>("Callsign")
-                        .IsRequired()
-                        .HasColumnType("text");
+                    b.Property<long?>("Bytes")
+                        .HasColumnType("bigint");
 
-                    b.Property<string>("DisplayName")
+                    b.Property<string>("ContentType")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
 
-                    b.Property<string>("UserId")
+                    b.Property<long>("DeclaredBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("FactionPlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("FileName")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<DateTimeOffset>("IssuedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("IssuedToAccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ResourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("UsedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UserId")
-                        .IsUnique();
+                    b.HasIndex("IssuedAt");
 
-                    b.ToTable("UserProfiles");
+                    b.HasIndex("FactionPlanId", "UsedAt");
+
+                    b.HasIndex("IssuedToAccountId", "UsedAt");
+
+                    b.ToTable("UploadSlots");
                 });
 
-            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.EmailConfirmationCode", b =>
                 {
-                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole", null)
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.Account", "Account")
                         .WithMany()
-                        .HasForeignKey("RoleId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<string>", b =>
-                {
-                    b.HasOne("MilsimPlanning.Api.Data.Entities.AppUser", null)
-                        .WithMany()
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserLogin<string>", b =>
-                {
-                    b.HasOne("MilsimPlanning.Api.Data.Entities.AppUser", null)
-                        .WithMany()
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserRole<string>", b =>
-                {
-                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole", null)
-                        .WithMany()
-                        .HasForeignKey("RoleId")
+                        .HasForeignKey("AccountId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.HasOne("MilsimPlanning.Api.Data.Entities.AppUser", null)
-                        .WithMany()
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserToken<string>", b =>
-                {
-                    b.HasOne("MilsimPlanning.Api.Data.Entities.AppUser", null)
-                        .WithMany()
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.EventMembership", b =>
-                {
-                    b.HasOne("MilsimPlanning.Api.Data.Entities.Event", "Event")
-                        .WithMany()
-                        .HasForeignKey("EventId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.HasOne("MilsimPlanning.Api.Data.Entities.AppUser", "User")
-                        .WithMany("EventMemberships")
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Event");
-
-                    b.Navigation("User");
+                    b.Navigation("Account");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.EventPlayer", b =>
                 {
-                    b.HasOne("MilsimPlanning.Api.Data.Entities.Event", "Event")
-                        .WithMany()
-                        .HasForeignKey("EventId")
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.FactionPlan", "FactionPlan")
+                        .WithMany("Players")
+                        .HasForeignKey("FactionPlanId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
-
-                    b.HasOne("MilsimPlanning.Api.Data.Entities.Faction", null)
-                        .WithMany("Players")
-                        .HasForeignKey("FactionId");
 
                     b.HasOne("MilsimPlanning.Api.Data.Entities.Platoon", "Platoon")
                         .WithMany("Players")
@@ -730,41 +572,41 @@ namespace MilsimPlanning.Api.Data.Migrations
                         .HasForeignKey("SquadId")
                         .OnDelete(DeleteBehavior.SetNull);
 
-                    b.Navigation("Event");
+                    b.Navigation("FactionPlan");
 
                     b.Navigation("Platoon");
 
                     b.Navigation("Squad");
                 });
 
-            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.Faction", b =>
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.FactionStaff", b =>
                 {
-                    b.HasOne("MilsimPlanning.Api.Data.Entities.AppUser", "Commander")
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.Account", "Account")
                         .WithMany()
-                        .HasForeignKey("CommanderId")
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.FactionPlan", "FactionPlan")
+                        .WithMany("Staff")
+                        .HasForeignKey("FactionPlanId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.HasOne("MilsimPlanning.Api.Data.Entities.Event", "Event")
-                        .WithOne("Faction")
-                        .HasForeignKey("MilsimPlanning.Api.Data.Entities.Faction", "EventId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                    b.Navigation("Account");
 
-                    b.Navigation("Commander");
-
-                    b.Navigation("Event");
+                    b.Navigation("FactionPlan");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.InfoSection", b =>
                 {
-                    b.HasOne("MilsimPlanning.Api.Data.Entities.Event", "Event")
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.FactionPlan", "FactionPlan")
                         .WithMany("InfoSections")
-                        .HasForeignKey("EventId")
+                        .HasForeignKey("FactionPlanId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.Navigation("Event");
+                    b.Navigation("FactionPlan");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.InfoSectionAttachment", b =>
@@ -778,67 +620,67 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Navigation("Section");
                 });
 
-            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.MagicLinkToken", b =>
-                {
-                    b.HasOne("MilsimPlanning.Api.Data.Entities.AppUser", "User")
-                        .WithMany()
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("User");
-                });
-
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.MapResource", b =>
                 {
-                    b.HasOne("MilsimPlanning.Api.Data.Entities.Event", "Event")
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.FactionPlan", "FactionPlan")
                         .WithMany("MapResources")
-                        .HasForeignKey("EventId")
+                        .HasForeignKey("FactionPlanId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.Navigation("Event");
+                    b.Navigation("FactionPlan");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.NotificationBlast", b =>
                 {
-                    b.HasOne("MilsimPlanning.Api.Data.Entities.Event", "Event")
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.FactionPlan", "FactionPlan")
                         .WithMany("NotificationBlasts")
-                        .HasForeignKey("EventId")
+                        .HasForeignKey("FactionPlanId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.Navigation("Event");
+                    b.Navigation("FactionPlan");
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.PlanActivity", b =>
+                {
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.FactionPlan", "FactionPlan")
+                        .WithMany()
+                        .HasForeignKey("FactionPlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("FactionPlan");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.Platoon", b =>
                 {
-                    b.HasOne("MilsimPlanning.Api.Data.Entities.Faction", "Faction")
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.FactionPlan", "FactionPlan")
                         .WithMany("Platoons")
-                        .HasForeignKey("FactionId")
+                        .HasForeignKey("FactionPlanId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.Navigation("Faction");
+                    b.Navigation("FactionPlan");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.RosterChangeRequest", b =>
                 {
-                    b.HasOne("MilsimPlanning.Api.Data.Entities.Event", "Event")
-                        .WithMany()
-                        .HasForeignKey("EventId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
                     b.HasOne("MilsimPlanning.Api.Data.Entities.EventPlayer", "EventPlayer")
                         .WithMany()
                         .HasForeignKey("EventPlayerId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.Navigation("Event");
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.FactionPlan", "FactionPlan")
+                        .WithMany()
+                        .HasForeignKey("FactionPlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
 
                     b.Navigation("EventPlayer");
+
+                    b.Navigation("FactionPlan");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.Squad", b =>
@@ -852,42 +694,30 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Navigation("Platoon");
                 });
 
-            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.UserProfile", b =>
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.UploadSlot", b =>
                 {
-                    b.HasOne("MilsimPlanning.Api.Data.Entities.AppUser", "User")
-                        .WithOne("Profile")
-                        .HasForeignKey("MilsimPlanning.Api.Data.Entities.UserProfile", "UserId")
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.FactionPlan", "FactionPlan")
+                        .WithMany()
+                        .HasForeignKey("FactionPlanId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.Navigation("User");
+                    b.Navigation("FactionPlan");
                 });
 
-            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.AppUser", b =>
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.FactionPlan", b =>
                 {
-                    b.Navigation("EventMemberships");
-
-                    b.Navigation("Profile")
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.Event", b =>
-                {
-                    b.Navigation("Faction")
-                        .IsRequired();
-
                     b.Navigation("InfoSections");
 
                     b.Navigation("MapResources");
 
                     b.Navigation("NotificationBlasts");
-                });
 
-            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.Faction", b =>
-                {
                     b.Navigation("Platoons");
 
                     b.Navigation("Players");
+
+                    b.Navigation("Staff");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.InfoSection", b =>

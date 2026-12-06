@@ -1,0 +1,102 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Time.Testing;
+using MilsimPlanning.Api.Auth;
+using MilsimPlanning.Api.Data;
+using MilsimPlanning.Api.Email;
+
+namespace MilsimPlanning.Api.Tests.Fixtures;
+
+/// <summary>
+/// The real Planning API (real auth handler, real per-plan policy, real Postgres) with only the two
+/// outside systems faked: BLUFOR Tracking's <c>GET /me</c> and the email provider.
+/// </summary>
+public sealed class PlanningApiFactory(string connectionString, IDictionary<string, string?>? extraConfig = null)
+    : WebApplicationFactory<Program>
+{
+    public FakeTracking Tracking { get; } = new();
+    public FakeEmail Email { get; } = new();
+    public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 12, 5, 18, 0, 0, TimeSpan.Zero));
+
+    /// <summary>Uploaded files go to a throwaway folder, never into the source tree (the content root).</summary>
+    public string FilesRoot { get; } = Path.Combine(Path.GetTempPath(), "planning-test-files-" + Guid.NewGuid().ToString("N"));
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Testing");
+        builder.ConfigureAppConfiguration((_, config) =>
+        {
+            var values = new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:DefaultConnection"] = connectionString,
+                ["Tracking:BaseUrl"] = "http://127.0.0.1:1",
+                ["Resend:ApiKey"] = "re_test_not_used",
+                ["Email:From"] = "BLUFOR <test@example.invalid>",
+                ["EmailCodes:HmacKey"] = Convert.ToBase64String(new byte[32]),
+                ["Database:MigrateOnStartup"] = "true",
+                ["Files:Root"] = FilesRoot,
+            };
+            if (extraConfig is not null) foreach (var kv in extraConfig) values[kv.Key] = kv.Value;
+            config.AddInMemoryCollection(values);
+        });
+        builder.ConfigureServices(services =>
+        {
+            services.RemoveAll<ITrackingClient>();
+            services.AddSingleton<ITrackingClient>(Tracking);
+            services.RemoveAll<IEmailService>();
+            services.AddSingleton<IEmailService>(Email);
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton<TimeProvider>(Clock);
+        });
+    }
+
+    /// <summary>A client that sends <paramref name="token"/> as the bearer, like Planning web does with fc_token.</summary>
+    public HttpClient ClientWith(string? token)
+    {
+        HttpClient c = CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("http://localhost/plan/") });
+        if (token is not null) c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return c;
+    }
+
+    /// <summary>A new person: a Tracking session token, and their Planning account row (made on first call).</summary>
+    public async Task<(Guid Id, string Email, HttpClient Client, string Token)> NewUserAsync(string? email = null)
+    {
+        Guid id = Guid.NewGuid();
+        email ??= $"u{id:N}"[..13] + "@example.com";
+        string token = Tracking.Session(id, email);
+        HttpClient c = ClientWith(token);
+        (await c.GetAsync("api/account")).EnsureSuccessStatusCode();
+        return (id, email, c, token);
+    }
+
+    /// <summary>
+    /// Confirms the address. <paramref name="joiningPlanId"/> is the plan the person arrived through, as
+    /// the real P02b flow passes it; only that plan's rows are claimed. Without it, confirming claims
+    /// nothing, which is what happens from Settings (M0 review M2).
+    /// </summary>
+    public async Task ConfirmEmailAsync(HttpClient c, string email, Guid? joiningPlanId = null)
+    {
+        (await c.PostAsync("api/account/email-confirmation", null)).EnsureSuccessStatusCode();
+        (await c.PostAsJsonAsync("api/account/email-confirmation/verify",
+            new { code = Email.LastCodeFor(email), planId = joiningPlanId })).EnsureSuccessStatusCode();
+        Clock.Advance(TimeSpan.FromMinutes(2));   // past the resend cooldown for any later send
+    }
+
+    public override async ValueTask DisposeAsync()
+    {
+        await base.DisposeAsync();
+        if (Directory.Exists(FilesRoot)) Directory.Delete(FilesRoot, recursive: true);
+    }
+
+    public async Task<T> DbAsync<T>(Func<AppDbContext, Task<T>> work)
+    {
+        using IServiceScope scope = Services.CreateScope();
+        return await work(scope.ServiceProvider.GetRequiredService<AppDbContext>());
+    }
+}

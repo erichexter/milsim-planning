@@ -1,0 +1,40 @@
+# BLUFOR Planning: one image serves the web app and the API at /plan (BUILD-PLAN 2.1).
+#   docker build -t blufor-planning .
+# The web app is built into the API's wwwroot; ASP.NET serves both, so there is one origin and one CSP.
+
+FROM node:22-alpine AS web
+WORKDIR /web
+COPY web/package.json web/pnpm-lock.yaml ./
+RUN npx -y pnpm@10.11.0 install --frozen-lockfile
+COPY web/ ./
+RUN npx -y pnpm@10.11.0 build
+
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS api
+WORKDIR /src
+COPY global.json ./
+COPY milsim-platform/src/MilsimPlanning.Api/MilsimPlanning.Api.csproj milsim-platform/src/MilsimPlanning.Api/
+RUN dotnet restore milsim-platform/src/MilsimPlanning.Api/MilsimPlanning.Api.csproj
+COPY milsim-platform/src/MilsimPlanning.Api/ milsim-platform/src/MilsimPlanning.Api/
+RUN dotnet publish milsim-platform/src/MilsimPlanning.Api/MilsimPlanning.Api.csproj -c Release -o /app --no-restore
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0
+WORKDIR /app
+COPY --from=api /app ./
+COPY --from=web /web/dist ./wwwroot
+ENV ASPNETCORE_URLS=http://+:8080 \
+    DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+    Files__Root=/data/files
+
+# The uploads folder, created in the image and owned by the user the container runs as (app, uid 1654).
+#
+# Two reasons it belongs here rather than in a compose file. A Docker named volume mounted over a path
+# that does not exist in the image is created owned by root, which uid 1654 cannot write to; created
+# here, the volume inherits this ownership instead. And without a Files__Root at all the app fell back
+# to /app/uploads, which is root-owned because the build COPYs into it as root, so uploads could never
+# work in the dev or end-to-end stack. Nothing noticed, because the health check did not look at the
+# folder until now (M0 review M4).
+RUN mkdir -p /data/files && chown -R app:app /data
+
+USER app
+EXPOSE 8080
+ENTRYPOINT ["dotnet", "MilsimPlanning.Api.dll"]
