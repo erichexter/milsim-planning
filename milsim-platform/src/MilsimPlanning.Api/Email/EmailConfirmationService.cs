@@ -265,26 +265,96 @@ public sealed class EmailConfirmationService(
     /// down. These are invitations, not memberships: the person is not on the plan and is not emailed
     /// until they accept.
     /// </summary>
-    public async Task<List<PendingInvitation>> PendingInvitationsAsync(CancellationToken ct)
+    /// <summary>At most this many invitations are listed, and at most this many from any one sender.</summary>
+    public const int MaxInvitationsShown = 25;
+    public const int MaxInvitationsPerSender = 3;
+
+    /// <summary>
+    /// Roster rows naming this person's confirmed address that nobody holds yet and they have not turned
+    /// down. These are invitations, not memberships: the person is not on the plan and is not emailed
+    /// until they accept.
+    ///
+    /// A single sender can only fill <see cref="MaxInvitationsPerSender"/> places in the list, so
+    /// somebody making plan after plan cannot bury a real invitation under their own. The total says how
+    /// many there are in all, and "decline all from this sender" clears a flood in one action.
+    /// </summary>
+    public async Task<PendingInvitations> PendingInvitationsAsync(CancellationToken ct)
     {
         Account account = await AccountAsync(ct);
-        if (!account.IsEmailConfirmed) return [];
+        if (!account.IsEmailConfirmed) return new PendingInvitations([], 0, 0);
 
-        return await db.EventPlayers
-            .Where(p => p.Email == account.Email && p.AccountId == null && p.InvitationDeclinedAt == null)
+        IQueryable<EventPlayer> mine = db.EventPlayers
+            .Where(p => p.Email == account.Email && p.AccountId == null && p.InvitationDeclinedAt == null);
+
+        int total = await mine.CountAsync(ct);
+
+        // The per-sender limit is applied in the DATABASE, before any cut, by ranking each person's rows
+        // within their sender. Reading a fixed number of rows first and thinning afterwards does not
+        // work: one sender with a hundred plans fills the window, and a real invitation underneath it
+        // never reaches the thinning at all (pre-release review, minor).
+        var ranked = mine
+            .Select(p => new
+            {
+                Row = p,
+                SenderId = db.FactionStaff
+                    .Where(st => st.FactionPlanId == p.FactionPlanId && st.Role == StaffRole.Owner)
+                    .Select(st => (Guid?)st.AccountId)
+                    .FirstOrDefault(),
+            });
+
+        List<PendingInvitation> all = await ranked
+            .Select(x => new
+            {
+                x.Row,
+                x.SenderId,
+                Rank = ranked.Count(o => o.SenderId == x.SenderId
+                                         && (o.Row.FactionPlan.StartsOn ?? DateOnly.MaxValue)
+                                            < (x.Row.FactionPlan.StartsOn ?? DateOnly.MaxValue)),
+            })
+            .Where(x => x.Rank < MaxInvitationsPerSender)
+            .Select(x => x.Row)
             .OrderBy(p => p.FactionPlan.StartsOn ?? DateOnly.MaxValue)
+            .ThenBy(p => p.FactionPlan.EventName)
+            .Take(MaxInvitationsShown)
             .Select(p => new PendingInvitation(
                 p.Id,
                 p.FactionPlanId,
                 p.FactionPlan.EventName,
                 p.FactionPlan.SideName,
                 p.Name,
+                // The display name, or "a leader". Never the address.
                 db.FactionStaff
                     .Where(st => st.FactionPlanId == p.FactionPlanId && st.Role == StaffRole.Owner)
-                    .Select(st => st.Account.DisplayName ?? st.Account.Email)
+                    .Select(st => st.Account.DisplayName)
+                    .FirstOrDefault() ?? "a leader",
+                db.FactionStaff
+                    .Where(st => st.FactionPlanId == p.FactionPlanId && st.Role == StaffRole.Owner)
+                    .Select(st => (Guid?)st.AccountId)
                     .FirstOrDefault(),
                 p.FactionPlan.StartsOn))
             .ToListAsync(ct);
+
+        return new PendingInvitations(all, total, all.Count);
+    }
+
+    /// <summary>
+    /// Turns down every pending invitation from one sender, for good. The way out of a flood: somebody
+    /// who adds an address to plan after plan can be dismissed once instead of row by row.
+    /// </summary>
+    public async Task<int> DeclineAllFromAsync(Guid senderAccountId, CancellationToken ct)
+    {
+        Account account = await RequireConfirmedAsync(ct);
+        DateTimeOffset now = clock.GetUtcNow();
+
+        // Only rows naming THIS person's address, on plans that account owns.
+        return await db.EventPlayers
+            .Where(p => p.Email == account.Email
+                        && p.AccountId == null
+                        && p.InvitationDeclinedAt == null
+                        && db.FactionStaff.Any(st => st.FactionPlanId == p.FactionPlanId
+                                                     && st.Role == StaffRole.Owner
+                                                     && st.AccountId == senderAccountId))
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.InvitationDeclinedAt, now), ct);
     }
 
     /// <summary>Takes the place. Only a row naming this confirmed address, and only if nobody holds it.</summary>

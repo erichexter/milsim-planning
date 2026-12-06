@@ -53,18 +53,19 @@ the directory should sit on a filesystem of its own. The default path is on the 
 also carries the OS, `/home`, the journal and BLUFOR Tracking's own `wwwroot/uploads` photos — filling
 it takes live Tracking down with Planning. `publish.sh` prints a note when it notices that.
 
-To move the bytes onto the array, put this in `planning.env` (or the publish environment):
+**`publish.sh` refuses to release** when the uploads directory sits on `/` or on `/data`. Not a warning:
+`/` carries the operating system, `/home`, the journal and Tracking's own `wwwroot/uploads` photos, and
+`/data` carries Tracking's Postgres. Filling either takes live Tracking down along with Planning, and a
+note printed during a deploy is a note nobody reads.
 
-```sh
-PLANNING_FILES_DIR=/data/blufor-planning/files
-```
+The default is `/srv/blufor-planning/files`, which wants a filesystem of its own. Set
+`PLANNING_FILES_DIR` in `planning.env` (or the publish environment) to put it elsewhere; `compose.yml`
+binds the same variable, so the two cannot drift.
 
-and create it once, owned by the container's user:
-
-```sh
-sudo mkdir -p /data/blufor-planning/files
-sudo chown -R 1654:1654 /data/blufor-planning/files
-```
+`publish.sh` creates the directory, gives it to the container's user with `sudo` (falling back to a
+one-shot container), and then **proves it** by writing a file as uid 1654 and removing it again. It does
+not trust `chown`'s exit code: `chown` run as `eric` against a root-owned path fails, and a release whose
+uploads folder is unwritable used to go green with every upload broken.
 
 **Why 1654.** The image runs as `USER app`, which is uid 1654:
 
@@ -75,6 +76,34 @@ docker run --rm --entrypoint id mcr.microsoft.com/dotnet/aspnet:10.0 app   # uid
 A directory created by `eric` (uid 1000) is readable but not writable by that user, so every upload
 returns 500. `publish.sh` chowns the default path on each release; a path you set yourself has to be
 chowned once, as above.
+
+## Limits on mail and files
+
+Three storage limits, and they answer different questions:
+
+| Setting | Default | Bounds |
+|---|---|---|
+| `Uploads:MaxBytesPerPlan` | 500 MB | what one plan holds |
+| `Uploads:MaxBytesPerAccount` | 1 GB | what one account holds across its plans |
+| `Uploads:MaxBytesTotal` | 20 GB | what **everybody** holds — the only one that is a disk limit |
+
+Slots issued but not yet filled count against all three, so a caller cannot reserve space and fill it
+later, and an hourly sweep removes slots nobody used after a day. Deleting a briefing attachment or a map
+file now frees its bytes and its quota, so the advice in the "out of space" message actually works.
+
+A confirmed email address is required before an upload link is issued at all.
+
+**Announcements.** `Announcements:MaxPerPlanPerDay` (10) and `Announcements:MaxRecipientsPerPlanPerDay`
+(2,000) bound a plan's mail; roster decision emails are capped separately at 200 a day.
+
+A side with more players than the recipient cap could never send anything, and "try again tomorrow"
+would be a lie. That case gets its own message, and the organizer can exempt the plan:
+
+```sh
+Announcements__UnlimitedRecipientPlanIds__0=<plan id>
+```
+
+Deliberately deployment configuration: a faction leader cannot grant it to themselves.
 
 **The health check now proves it.** `GET /plan/api/health` writes a probe file into the uploads folder
 and reads it back, and reports `"files": "ok"` or `"notWritable"`. A release whose uploads folder is not

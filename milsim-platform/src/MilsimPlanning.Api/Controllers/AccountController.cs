@@ -63,8 +63,19 @@ public sealed class AccountController(AppDbContext db, ICurrentUser me, EmailCon
     /// the person is not on the plan and is not emailed until they accept (M0 review M2).
     /// </summary>
     [HttpGet("invitations")]
-    public Task<List<PendingInvitation>> Invitations(CancellationToken ct) =>
+    public Task<PendingInvitations> Invitations(CancellationToken ct) =>
         confirmations.PendingInvitationsAsync(ct);
+
+    /// <summary>
+    /// Turns down every pending invitation from one leader, for good. The way out of a flood: somebody
+    /// who pastes an address into plan after plan is dismissed once rather than row by row.
+    /// </summary>
+    [HttpPost("invitations/decline-all-from/{senderAccountId:guid}")]
+    public async Task<IActionResult> DeclineAllFrom(Guid senderAccountId, CancellationToken ct)
+    {
+        int declined = await confirmations.DeclineAllFromAsync(senderAccountId, ct);
+        return Ok(new { declined });
+    }
 
     /// <summary>Takes the place on that plan.</summary>
     [HttpPost("invitations/{eventPlayerId:guid}/accept")]

@@ -32,4 +32,20 @@ public sealed class UploadQuotaOptions
 
     /// <summary>How often the sweeper runs.</summary>
     public int SweepIntervalMinutes { get; set; } = 60;
+
+    /// <summary>
+    /// Bytes every plan on this deployment may hold between them (B2 narrowed, Wolf 2026-12-06).
+    ///
+    /// The per-plan and per-account quotas bound what one leader or one account can hold; neither bounds
+    /// what EVERYBODY can. Fifty accounts with a gigabyte each is fifty gigabytes, and the disk does not
+    /// care that each of them was within its limit. This is the only one of the three that is actually a
+    /// disk limit.
+    /// </summary>
+    public long MaxBytesTotal { get; set; } = 20L * 1024 * 1024 * 1024;
+
+    /// <summary>
+    /// Upload slots one account may hold unused at once. Issuing a slot reserves quota, so without a
+    /// ceiling on the count a caller can ask for slots far faster than the sweeper removes them.
+    /// </summary>
+    public int MaxPendingSlotsPerAccount { get; set; } = 50;
 }

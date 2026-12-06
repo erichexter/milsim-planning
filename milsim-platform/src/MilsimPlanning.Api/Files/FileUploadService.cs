@@ -39,24 +39,20 @@ public sealed class FileUploadService(
         // upload ids and filling the disk with them.
         UploadSlot slot = await slots.ClaimAsync(planId, resourceId, uploadId, fileName, ct);
 
-        // Refuse before writing anything when the declared size already does not fit. Content-Length is
-        // the client's claim, so this is the cheap check, not the real one.
-        long claimed = Math.Max(declaredLength ?? slot.DeclaredBytes, 0);
-        if (claimed > 0) await slots.RequireRoomAsync(planId, claimed, ct);
-
-        long size = await files.SaveAsync(LocalFileService.Key(planId, resourceId, uploadId, fileName), body, ct);
-
-        try
+        // A request announcing more than the slot was issued for is refused before a byte is written.
+        // The write is bounded anyway, so this only makes the failure immediate and legible.
+        long claimed = Math.Max(declaredLength ?? 0, 0);
+        if (claimed > slot.DeclaredBytes)
         {
-            // The binding check: what actually arrived. A client that understated its size does not get
-            // past the quota, and the bytes are removed again rather than kept.
-            await slots.RequireRoomAsync(planId, size, ct);
+            throw new ApiProblemException(413, "largerThanDeclared",
+                "That file is larger than the size the upload link was issued for. "
+                + "Ask for a new upload link for the real size.");
         }
-        catch
-        {
-            files.Delete(LocalFileService.Key(planId, resourceId, uploadId, fileName));
-            throw;
-        }
+
+        // Bounded by what the slot RESERVED, so the write itself cannot exceed the quota and there is no
+        // after-the-fact check to race. A body larger than the declared size is refused and removed.
+        long size = await files.SaveAsync(
+            LocalFileService.Key(planId, resourceId, uploadId, fileName), body, ct, slot.DeclaredBytes);
 
         await slots.MarkUsedAsync(slot, size, ct);
         return size;

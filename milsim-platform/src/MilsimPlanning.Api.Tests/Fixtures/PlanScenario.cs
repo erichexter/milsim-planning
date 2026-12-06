@@ -23,12 +23,19 @@ public static class PlanScenario
     }
 
     /// <summary>A new plan owned by a new person.</summary>
-    public static async Task<(Person Owner, Guid PlanId)> NewPlanAsync(this PlanningApiFactory f, string sideName = "Task Force Raven")
+    /// <summary>
+    /// A plan and its owner. The owner's address is NOT confirmed by default, because creating a plan
+    /// does not require it and several tests depend on that state. Pass <paramref name="confirmOwner"/>
+    /// for anything that uploads a file: an upload link needs a confirmed address (B2 narrowed).
+    /// </summary>
+    public static async Task<(Person Owner, Guid PlanId)> NewPlanAsync(this PlanningApiFactory f,
+        string sideName = "Task Force Raven", bool confirmOwner = false)
     {
         Person owner = await f.PersonAsync();
         HttpResponseMessage res = await owner.Client.PostAsJsonAsync("api/plans", new { eventName = "OP: KESTREL RIDGE", sideName });
         res.StatusCode.Should().Be(HttpStatusCode.Created);
         Guid planId = (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        if (confirmOwner) await f.ConfirmEmailAsync(owner.Client, owner.Email);
         return (owner, planId);
     }
 

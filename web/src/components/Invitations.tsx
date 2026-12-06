@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, Mail, X } from 'lucide-react'
 import { Button, Card, Note } from '@/components/ui'
-import { get, post, type PendingInvitation } from '@/lib/api'
+import { get, post, type PendingInvitations } from '@/lib/api'
 import { formatDates } from '@/lib/utils'
 
 /**
@@ -20,7 +20,7 @@ export function Invitations() {
 
   const invitations = useQuery({
     queryKey: ['invitations'],
-    queryFn: () => get<PendingInvitation[]>('account/invitations'),
+    queryFn: () => get<PendingInvitations>('account/invitations'),
     retry: 1,
   })
 
@@ -38,9 +38,26 @@ export function Invitations() {
     onError: () => setFailed('That did not go through. Nothing changed — try again.'),
   })
 
+  const declineAll = useMutation({
+    mutationFn: (senderAccountId: string) =>
+      post<{ declined: number }>(`account/invitations/decline-all-from/${senderAccountId}`),
+    onMutate: () => setFailed(null),
+    onSuccess: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['invitations'] }),
+        client.invalidateQueries({ queryKey: ['plans'] }),
+      ])
+    },
+    onError: () => setFailed('That did not go through. Nothing changed — try again.'),
+  })
+
   // A failure to load this list must not take the plans page down with it: it is an extra, not the page.
-  const items = invitations.data ?? []
+  const items = invitations.data?.items ?? []
+  const total = invitations.data?.total ?? 0
   if (items.length === 0) return null
+
+  const fromSameSender = (senderId: string) =>
+    items.filter((i) => i.invitedByAccountId === senderId).length
 
   return (
     <section className="mt-8 first:mt-6" aria-labelledby="invitations-heading">
@@ -96,6 +113,20 @@ export function Invitations() {
                   >
                     <X size={16} aria-hidden /> Decline
                   </Button>
+                  {/*
+                    Only offered when this sender has more than one waiting: somebody who pastes an
+                    address into plan after plan should be dismissible once rather than row by row.
+                  */}
+                  {invite.invitedByAccountId && fromSameSender(invite.invitedByAccountId) > 1 && (
+                    <Button
+                      variant="ghost"
+                      onClick={() => declineAll.mutate(invite.invitedByAccountId!)}
+                      disabled={declineAll.isPending}
+                      title={`Turn down all ${fromSameSender(invite.invitedByAccountId)} invitations from ${invite.invitedBy}`}
+                    >
+                      Decline all from {invite.invitedBy}
+                    </Button>
+                  )}
                 </div>
               </Card>
             </li>
@@ -105,6 +136,7 @@ export function Invitations() {
 
       <p className="mb-0 mt-3 text-[13px] text-muted">
         Declining is final: that side will not ask again.
+        {total > items.length && ` ${total - items.length} more are not shown.`}
       </p>
     </section>
   )

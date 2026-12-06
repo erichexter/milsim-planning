@@ -100,6 +100,66 @@ public class AnnouncementLimitTests(PostgreSqlFixture pg) : IClassFixture<Postgr
     }
 
     [Fact]
+    public async Task The_recipient_count_is_reserved_before_sending_not_after()
+    {
+        // It counted NotificationBlast.RecipientCount, which was stored as 0 and filled in later by the
+        // background worker. Several announcements in quick succession therefore all read "nothing sent
+        // yet" and sailed past the cap -- the same mistake as the decision-email counter: measuring a
+        // column that had not been written yet.
+        for (int i = 0; i < 3; i++) await _f.NewPlayerAsync(_planId, $"Player {i}");
+
+        // 3 recipients against a cap of 5: the first fits, the second cannot, and the worker has had no
+        // chance to write anything in between.
+        (await SendAsync("First")).StatusCode.Should().Be(HttpStatusCode.Accepted);
+        HttpResponseMessage second = await SendAsync("Second");
+
+        second.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        (await Reason(second)).Should().Be("tooManyRecipientsToday");
+    }
+
+    [Fact]
+    public async Task A_side_bigger_than_the_daily_cap_is_told_so_plainly()
+    {
+        // "Try again tomorrow" would be a lie: a side larger than the daily cap could never send
+        // anything, on any day.
+        await using var f = new PlanningApiFactory(pg.ConnectionString, new Dictionary<string, string?>
+        {
+            ["Announcements:MaxPerPlanPerDay"] = "10",
+            ["Announcements:MaxRecipientsPerPlanPerDay"] = "2",
+        });
+        (Person owner, Guid planId) = await f.NewPlanAsync();
+        for (int i = 0; i < 3; i++) await f.NewPlayerAsync(planId, $"Player {i}");
+
+        HttpResponseMessage res = await owner.Client.PostAsJsonAsync(
+            $"api/plans/{planId}/announcements", new { subject = "Briefing", body = "Report in." });
+
+        res.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        (await Reason(res)).Should().Be("sideLargerThanDailyLimit");
+        (await res.Content.ReadAsStringAsync()).Should().Contain("waiting will not help");
+    }
+
+    [Fact]
+    public async Task The_organizer_can_exempt_a_plan_from_the_recipient_cap()
+    {
+        // Deployment configuration, not something a faction leader can grant themselves.
+        (Person owner, Guid planId) = await _f.NewPlanAsync();
+        await using var f = new PlanningApiFactory(pg.ConnectionString, new Dictionary<string, string?>
+        {
+            ["Announcements:MaxRecipientsPerPlanPerDay"] = "1",
+            ["Announcements:UnlimitedRecipientPlanIds:0"] = planId.ToString(),
+        });
+
+        // The plan and its people have to exist in the database this second factory also talks to.
+        for (int i = 0; i < 3; i++) await _f.NewPlayerAsync(planId, $"Player {i}");
+
+        HttpResponseMessage res = await owner.Client.PostAsJsonAsync(
+            $"api/plans/{planId}/announcements", new { subject = "Briefing", body = "Report in." });
+
+        res.StatusCode.Should().Be(HttpStatusCode.Accepted,
+            "three recipients against a cap of one, but this plan is exempt");
+    }
+
+    [Fact]
     public async Task An_announcement_refused_by_the_limit_sends_nothing_and_is_not_logged()
     {
         // A limit that recorded the attempt, or half-sent it, would be worse than none.

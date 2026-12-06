@@ -17,7 +17,8 @@ public sealed class HealthController(
     AppDbContext db,
     IHttpClientFactory httpFactory,
     IConfiguration config,
-    Files.LocalFileService files) : ControllerBase
+    Files.LocalFileService files,
+    TimeProvider clock) : ControllerBase
 {
     public static string Version => typeof(HealthController).Assembly.GetName().Version?.ToString() ?? "0";
 
@@ -44,7 +45,7 @@ public sealed class HealthController(
         // host user while the container runs as uid 1654, so it can be mounted, present and unwritable --
         // and every upload then fails with a 500 while this check reports a healthy release
         // (M0 review M4). A release that cannot store a briefing attachment is not healthy.
-        string filesState = files.ProbeWritable();
+        string filesState = files.ProbeWritableCached(clock.GetUtcNow());
 
         bool ok = database && filesState == "ok";
         var body = new

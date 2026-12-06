@@ -22,6 +22,7 @@ const INVITE = {
   sideName: 'Harvested Company',
   playerName: 'Scraped Name',
   invitedBy: 'A Stranger',
+  invitedByAccountId: 'acct-9',
   startsOn: '2099-11-02',
 }
 
@@ -36,7 +37,7 @@ describe('invitations on My plans', () => {
       routeFetch({
         'GET /plan/api/account': () => json(ACCOUNT),
         'GET /plan/api/plans': () => json(EMPTY_PLANS),
-        'GET /plan/api/account/invitations': () => json([]),
+        'GET /plan/api/account/invitations': () => json({ items: [], total: 0, shown: 0 }),
       }),
     )
     renderAt('/plans')
@@ -50,7 +51,7 @@ describe('invitations on My plans', () => {
       routeFetch({
         'GET /plan/api/account': () => json(ACCOUNT),
         'GET /plan/api/plans': () => json(EMPTY_PLANS),
-        'GET /plan/api/account/invitations': () => json([INVITE]),
+        'GET /plan/api/account/invitations': () => json({ items: [INVITE], total: 1, shown: 1 }),
       }),
     )
     renderAt('/plans')
@@ -70,7 +71,7 @@ describe('invitations on My plans', () => {
       routeFetch({
         'GET /plan/api/account': () => json(ACCOUNT),
         'GET /plan/api/plans': () => json(EMPTY_PLANS),
-        'GET /plan/api/account/invitations': () => json(invites),
+        'GET /plan/api/account/invitations': () => json({ items: invites, total: invites.length, shown: invites.length }),
         'POST /plan/api/account/invitations/row-1/accept': () => {
           seen.push('accept')
           invites = []
@@ -93,7 +94,7 @@ describe('invitations on My plans', () => {
       routeFetch({
         'GET /plan/api/account': () => json(ACCOUNT),
         'GET /plan/api/plans': () => json(EMPTY_PLANS),
-        'GET /plan/api/account/invitations': () => json(invites),
+        'GET /plan/api/account/invitations': () => json({ items: invites, total: invites.length, shown: invites.length }),
         'POST /plan/api/account/invitations/row-1/decline': () => {
           seen.push('decline')
           invites = []
@@ -114,7 +115,7 @@ describe('invitations on My plans', () => {
       routeFetch({
         'GET /plan/api/account': () => json(ACCOUNT),
         'GET /plan/api/plans': () => json(EMPTY_PLANS),
-        'GET /plan/api/account/invitations': () => json([INVITE]),
+        'GET /plan/api/account/invitations': () => json({ items: [INVITE], total: 1, shown: 1 }),
         'POST /plan/api/account/invitations/row-1/accept': () =>
           json({ error: 'x', reason: 'noSuchInvitation' }, 404),
       }),
@@ -125,6 +126,59 @@ describe('invitations on My plans', () => {
 
     expect(await screen.findByText(/Nothing changed/)).toBeInTheDocument()
     expect(screen.getByText(/You were added to Harvested Company/)).toBeInTheDocument()
+  })
+
+  it('offers "decline all" only when one sender has more than one waiting', async () => {
+    const two = [
+      INVITE,
+      { ...INVITE, eventPlayerId: 'row-2', eventName: 'OP: ALSO NOT MINE' },
+    ]
+    const seen: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({
+        'GET /plan/api/account': () => json(ACCOUNT),
+        'GET /plan/api/plans': () => json(EMPTY_PLANS),
+        'GET /plan/api/account/invitations': () => json({ items: two, total: 2, shown: 2 }),
+        'POST /plan/api/account/invitations/decline-all-from/acct-9': () => {
+          seen.push('decline-all')
+          return json({ declined: 2 })
+        },
+      }),
+    )
+    renderAt('/plans')
+
+    const buttons = await screen.findAllByRole('button', { name: /Decline all from A Stranger/ })
+    expect(buttons).toHaveLength(2)
+
+    await userEvent.click(buttons[0])
+    await waitFor(() => expect(seen).toEqual(['decline-all']))
+  })
+
+  it('does not offer "decline all" for a lone invitation', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({
+        'GET /plan/api/account': () => json(ACCOUNT),
+        'GET /plan/api/plans': () => json(EMPTY_PLANS),
+        'GET /plan/api/account/invitations': () => json({ items: [INVITE], total: 1, shown: 1 }),
+      }),
+    )
+    renderAt('/plans')
+
+    await screen.findByText(/You were added to Harvested Company/)
+    expect(screen.queryByRole('button', { name: /Decline all/ })).not.toBeInTheDocument()
+  })
+
+  it('says how many are not shown when a sender floods the list', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({
+        'GET /plan/api/account': () => json(ACCOUNT),
+        'GET /plan/api/plans': () => json(EMPTY_PLANS),
+        'GET /plan/api/account/invitations': () => json({ items: [INVITE], total: 9, shown: 1 }),
+      }),
+    )
+    renderAt('/plans')
+
+    expect(await screen.findByText(/8 more are not shown/)).toBeInTheDocument()
   })
 
   it('a failure to load invitations does not take the plans page down', async () => {

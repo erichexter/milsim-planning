@@ -28,6 +28,20 @@ public sealed class AnnouncementService(
 {
     private AnnouncementLimits Limits => limits.Value;
 
+    /// <summary>
+    /// Advisory lock namespace for a plan's outgoing mail. Distinct from the upload namespaces, so a
+    /// send and an upload on the same plan do not wait on each other.
+    /// </summary>
+    private const int LockClassPlanMail = 4;
+
+    /// <summary>A stable 32-bit key for a plan id.</summary>
+    internal static int PlanKey(Guid id)
+    {
+        Span<byte> bytes = stackalloc byte[16];
+        id.TryWriteBytes(bytes);
+        return BitConverter.ToInt32(bytes[..4]);
+    }
+
     public async Task<AnnouncementQueued> SendAsync(Guid planId, SendAnnouncementRequest request, CancellationToken ct = default)
     {
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
@@ -44,6 +58,14 @@ public sealed class AnnouncementService(
         // Volume limits, per plan per day (M0 review M2). Checked after the recipient list is known, so
         // the recipient count can be checked too: ten announcements to a 200-player side is 2,000 emails,
         // and the count is what actually matters to the sending domain's reputation.
+        //
+        // Under the plan's advisory lock, and in one transaction with the row that records the send, for
+        // the same reason the upload quota needs one: counting and then inserting lets two callers both
+        // read "there is room" (pre-release review, minor).
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock({LockClassPlanMail}, {PlanKey(planId)})", ct);
+
         DateTimeOffset now = clock.GetUtcNow();
         DateTime since = (now - TimeSpan.FromHours(Math.Max(1, Limits.WindowHours))).UtcDateTime;
 
@@ -56,14 +78,34 @@ public sealed class AnnouncementService(
                 + "Try again tomorrow, or put the rest in the briefing.");
         }
 
-        int mailedToday = await db.NotificationBlasts
-            .Where(b => b.FactionPlanId == planId && b.SentAt > since)
-            .SumAsync(b => b.RecipientCount, ct);
-        if (mailedToday + recipients.Count > Limits.MaxRecipientsPerPlanPerDay)
+        if (!Limits.UnlimitedRecipientPlanIds.Contains(planId))
         {
-            throw new ApiProblemException(429, "tooManyRecipientsToday",
-                $"This plan has emailed its {Limits.MaxRecipientsPerPlanPerDay} people for today. "
-                + "Try again tomorrow.");
+            // A side with more players than the daily cap could never send anything at all, and telling a
+            // leader "too many recipients today" when the real answer is "your side is bigger than the
+            // limit" sends them to try again tomorrow, forever.
+            if (recipients.Count > Limits.MaxRecipientsPerPlanPerDay)
+            {
+                throw new ApiProblemException(429, "sideLargerThanDailyLimit",
+                    $"This side has {recipients.Count} people, which is more than the "
+                    + $"{Limits.MaxRecipientsPerPlanPerDay} emails a plan may send in a day. Ask the "
+                    + "organizer to raise the limit for this plan; waiting will not help.");
+            }
+
+            // Counted from the RESERVED recipient count, not the delivered one. RecipientCount used to be
+            // stored as 0 and filled in later by the worker, so several announcements sent in quick
+            // succession all read "nothing sent yet" and sailed past the cap -- the same mistake as the
+            // decision-email counter, measuring something that had not been written yet.
+            int mailedToday = await db.NotificationBlasts
+                .Where(b => b.FactionPlanId == planId && b.SentAt > since)
+                .SumAsync(b => b.RecipientCount, ct);
+
+            if (mailedToday + recipients.Count > Limits.MaxRecipientsPerPlanPerDay)
+            {
+                throw new ApiProblemException(429, "tooManyRecipientsToday",
+                    $"This plan has emailed {mailedToday} of its {Limits.MaxRecipientsPerPlanPerDay} "
+                    + "people for today, and this announcement would go to "
+                    + $"{recipients.Count} more. Try again tomorrow.");
+            }
         }
 
         var blast = new NotificationBlast
@@ -73,11 +115,16 @@ public sealed class AnnouncementService(
             Subject = subject,
             Body = body,
             SentAt = now.UtcDateTime,
-            RecipientCount = 0,   // set by the worker to the number actually sent
+            // RESERVED here, not left at zero for the worker to fill in. The cap above counts this
+            // column, so leaving it at zero meant the next announcement a second later saw no usage at
+            // all. The worker still overwrites it with the number actually delivered.
+            RecipientCount = recipients.Count,
         };
         db.NotificationBlasts.Add(blast);
         activity.Record(planId, "announcement.sent", $"{subject} ({recipients.Count} recipients)");
         await db.SaveChangesAsync(ct);
+
+        await tx.CommitAsync(ct);
 
         await queue.EnqueueAsync(new BlastNotificationJob(planId, blast.Id, side, subject, body, recipients), ct);
         return new AnnouncementQueued(blast.Id, recipients.Count);

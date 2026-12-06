@@ -18,7 +18,7 @@ public class InfoSectionTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
     public async Task InitializeAsync()
     {
         _f = new PlanningApiFactory(pg.ConnectionString);
-        (_owner, _planId) = await _f.NewPlanAsync();
+        (_owner, _planId) = await _f.NewPlanAsync(confirmOwner: true);
     }
 
     public async Task DisposeAsync() => await _f.DisposeAsync();
@@ -134,8 +134,11 @@ public class InfoSectionTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
     public async Task The_upload_target_needs_staff_of_that_plan_and_a_section_of_that_plan()
     {
         Guid section = await CreateSectionAsync(_owner.Client);
+            // The REAL size. A write is now bounded by what its slot reserved, so declaring 10 and
+            // sending 12 is refused — correctly. These tests are about who may write and which key
+            // confirms, not about sizes.
         JsonElement slot = await (await _owner.Client.PostAsJsonAsync(P($"/{section}/attachments/upload-url"),
-            new { fileName = "a.png", contentType = "image/png", fileSizeBytes = 10 })).JsonAsync();
+            new { fileName = "a.png", contentType = "image/png", fileSizeBytes = Png.Length })).JsonAsync();
         string putUrl = slot.GetProperty("presignedPutUrl").GetString()!;
 
         (await _f.ClientWith(null).PutAsync(putUrl, new ByteArrayContent(Png))).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
@@ -145,7 +148,7 @@ public class InfoSectionTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
         (await stranger.Client.PutAsync(putUrl, new ByteArrayContent(Png))).StatusCode.Should().Be(HttpStatusCode.NotFound);
 
         // Staff of another plan cannot write into this plan's folder through their own plan id either.
-        (Person otherOwner, Guid planB) = await _f.NewPlanAsync("Viper Company");
+        (Person otherOwner, Guid planB) = await _f.NewPlanAsync("Viper Company", confirmOwner: true);
         (await otherOwner.Client.PutAsync($"/plan/api/plans/{planB}/files/{section}/{Guid.NewGuid()}/a.png", new ByteArrayContent(Png)))
             .StatusCode.Should().Be(HttpStatusCode.NotFound);
 
@@ -174,7 +177,7 @@ public class InfoSectionTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
         Guid section = await CreateSectionAsync(_owner.Client);
         Guid other = await CreateSectionAsync(_owner.Client, "Other");
         JsonElement slot = await (await _owner.Client.PostAsJsonAsync(P($"/{other}/attachments/upload-url"),
-            new { fileName = "a.png", contentType = "image/png", fileSizeBytes = 10 })).JsonAsync();
+            new { fileName = "a.png", contentType = "image/png", fileSizeBytes = Png.Length })).JsonAsync();
         await _owner.Client.PutAsync(slot.GetProperty("presignedPutUrl").GetString()!, new ByteArrayContent(Png));
         string key = slot.GetProperty("r2Key").GetString()!;
 

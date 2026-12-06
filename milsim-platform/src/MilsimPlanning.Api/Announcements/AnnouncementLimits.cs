@@ -33,4 +33,13 @@ public sealed class AnnouncementLimits
 
     /// <summary>The window the counters look back over.</summary>
     public int WindowHours { get; set; } = 24;
+
+    /// <summary>
+    /// Plans exempt from the recipient cap, set by whoever runs the deployment.
+    ///
+    /// A side with more players than <see cref="MaxRecipientsPerPlanPerDay"/> would otherwise never be
+    /// able to send a single announcement, and "your game is too big to talk to" is not an answer. The
+    /// leader cannot grant this to themselves: it is deliberately deploy configuration.
+    /// </summary>
+    public IList<Guid> UnlimitedRecipientPlanIds { get; set; } = [];
 }
