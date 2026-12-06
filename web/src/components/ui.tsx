@@ -1,4 +1,4 @@
-import { forwardRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+import { forwardRef, useState, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type ReactNode } from 'react'
 import { AlertTriangle, Eye, EyeOff, Info, XCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { buttonClass } from './buttonStyle'
@@ -109,8 +109,8 @@ export function Note({ tone, children, className }: { tone: Tone; children: Reac
   )
 }
 
-export function Card({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('rounded-[12px] border border-line bg-panel', className)}>{children}</div>
+export function Card({ children, className, style, ...rest }: { children: ReactNode; className?: string; style?: CSSProperties } & Record<string, unknown>) {
+  return <div {...rest} style={style} className={cn('rounded-[12px] border border-line bg-panel', className)}>{children}</div>
 }
 
 export function MarkTile({ size = 44 }: { size?: number }) {

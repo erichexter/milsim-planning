@@ -49,6 +49,7 @@ const BOARDS: Record<string, string> = {
   X01: 'x01-offline-banner-unsaved',
   C01: 'c01-plan-my-side-1-of-3-the-event',
   C05: 'c05-plan-my-side-1-of-3-the-event',
+  C02: 'c02-plan-my-side-2-of-3-your-side',
   A05: 'a05-co-leader-invite-confirm-email-accept',
   S03: 's03-raven-co-leaders-and-permissions',
   E04: 'e04-recruiting-raven-link-imports-cap',
@@ -244,6 +245,31 @@ for (const { w, h } of WIDTHS) {
 
       if (wanted('C01')) await shot(page, 'C01', w)
       if (wanted('C05')) await shot(page, 'C05', w)
+    })
+
+    /* C02 (#994), step 2. It walks THROUGH step 1, because step 2 reads the draft step 1 writes.
+     * Jumping straight to the URL would shoot the "start with the event first" state. */
+    test('C02 plan my side, step 2', async ({ page }) => {
+      test.skip(!wanted('C02'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await page.goto('/plan/plans/new')
+      await expect(page.getByTestId('plan-step-event')).toBeVisible()
+
+      await page.getByLabel(/^Event name/).fill('OP: KESTREL RIDGE')
+      await page.getByLabel(/^Game starts/).fill('2026-12-12')
+      await page.getByLabel(/^Field/).fill('Kestrel Ranch, Dripping Springs, TX')
+      await page.getByRole('button', { name: 'Next: your side' }).click()
+
+      await expect(page.getByTestId('plan-step-side')).toBeVisible()
+      await page.getByLabel(/^Side name/).fill('Task Force Raven')
+      await page.getByLabel(/^Short name/).fill('Raven')
+      await page.getByLabel(/^Cap/).fill('200')
+      await page.getByLabel(/^Co-leaders/).fill('jo.park@example.com')
+      await page.getByLabel(/^About how many/).fill('200')
+
+      // The event name must have carried across, or the shot shows a draft that never loaded.
+      await expect(page.getByText('OP: KESTREL RIDGE')).toBeVisible()
+      await shot(page, 'C02', w)
     })
 
     test('DS1 tokens', async ({ page }) => {
