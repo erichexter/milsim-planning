@@ -1,17 +1,32 @@
-# Nightly backup of BLUFOR Planning (#1108). Install as a USER unit under eric, because that is who
-# owns the docker socket and the deploy directory on wolf-prime.
+# SYSTEM units, run by root. Not user units, and that is not a preference (#1108, as installed).
 #
-#   cp deploy/wolf-prime/systemd/*.service deploy/wolf-prime/systemd/*.timer ~/.config/systemd/user/
-#   systemctl --user daemon-reload
-#   systemctl --user enable --now blufor-planning-backup.timer
-#   systemctl --user enable --now blufor-planning-restore-test.timer
+# TWO REASONS, and the second is the one that matters.
 #
-# The NAS on wolf-prime is the cifs mount at /data/docker/volumes/hex-data/_data, which is the
-# scripts' default. Override with PLANNING_NAS_DIR if that ever moves.
+# 1. eric cannot reach the NAS. The cifs mount lives under /data/docker, which is root-owned and
+#    0710, so a user unit cannot traverse to it at all. A backup that cannot see its destination is
+#    not a backup.
 #
-# Set PLANNING_BACKUP_ALERT_CMD to whatever the fleet uses to shout. It is called with one
-# argument, the failure message. Without it a failure is a failed unit and a journal line, which
-# OnFailure= can act on.
+# 2. ExecStart points at a ROOT-OWNED COPY under /usr/local/lib, not at the checkout. A script that
+#    root executes and a normal account can edit is a way to run anything as root. Keeping the
+#    running copy out of a writable home is the difference between a backup job and a back door.
+#
+# The cost of (2) is that the repo and the installed copy can drift, so:
+#
+#   AFTER CHANGING EITHER SCRIPT, RE-COPY IT. Merging is not installing.
+#
+#   sudo install -m 0755 -o root -g root \
+#     deploy/wolf-prime/backup.sh deploy/wolf-prime/restore-test.sh \
+#     /usr/local/lib/blufor-planning/
+#
+# Install:
+#   sudo install -d -m 0755 /usr/local/lib/blufor-planning
+#   sudo install -m 0755 deploy/wolf-prime/backup.sh deploy/wolf-prime/restore-test.sh \
+#     /usr/local/lib/blufor-planning/
+#   sudo cp deploy/wolf-prime/systemd/*.service deploy/wolf-prime/systemd/*.timer /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now blufor-planning-backup.timer blufor-planning-restore-test.timer
+#   systemctl list-timers 'blufor-planning-*'
+
 [Unit]
 Description=BLUFOR Planning: nightly database and uploads backup to the NAS
 Documentation=https://github.com/erichexter/milsim-planning/issues/1108
@@ -27,6 +42,8 @@ Type=oneshot
 # Off peak and out of the way: wolf-prime runs live services and the CI runner.
 Nice=19
 IOSchedulingClass=idle
-ExecStart=%h/projects/milsim-planning/deploy/wolf-prime/backup.sh
+ExecStart=/usr/local/lib/blufor-planning/backup.sh
+# Posts to Discord #wolf. One argument, the failure message.
+Environment=PLANNING_BACKUP_ALERT_CMD=/usr/local/lib/blufor-planning/alert.sh
 # A backup that hangs is a backup that did not happen, and it holds the NAS while it does it.
 TimeoutStartSec=2h

@@ -3,8 +3,13 @@ Description=BLUFOR Planning: nightly backup
 Documentation=https://github.com/erichexter/milsim-planning/issues/1108
 
 [Timer]
-# 03:20 local, off peak. The offset keeps it clear of everything that fires on the hour.
-OnCalendar=*-*-* 03:20:00
+# 03:20 CENTRAL, and the zone is written down (#1108, found at install).
+#
+# systemd reads OnCalendar in the SYSTEM clock's zone, and wolf-prime runs UTC -- so a bare
+# "03:20:00" meant 21:20 Central: the middle of a weekday evening, exactly when the box is busiest
+# and when a field event is most likely to be mid-plan. It ran, it worked, and it was at the wrong
+# time, which is the kind of wrong that nobody notices from a green unit.
+OnCalendar=*-*-* 03:20:00 America/Chicago
 RandomizedDelaySec=10m
 # If wolf-prime was off at 03:20, run it when it comes back rather than skipping a night.
 Persistent=true
