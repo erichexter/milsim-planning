@@ -47,6 +47,8 @@ const BOARDS: Record<string, string> = {
   O05: 'o05-my-plans-could-not-load',
   S01: 's01-account-settings',
   X01: 'x01-offline-banner-unsaved',
+  C01: 'c01-plan-my-side-1-of-3-the-event',
+  C05: 'c05-plan-my-side-1-of-3-the-event',
   A05: 'a05-co-leader-invite-confirm-email-accept',
   S03: 's03-raven-co-leaders-and-permissions',
   E04: 'e04-recruiting-raven-link-imports-cap',
@@ -216,6 +218,32 @@ for (const { w, h } of WIDTHS) {
        * counts never arrived, which looks like an empty side rather than a broken fetch. */
       await expect(page.getByTestId('recruiting-counts')).toHaveText(/^\d+ on /)
       await shot(page, 'E04', w)
+    })
+
+    /* C01 and C05 (#993). One screen answers both: C01 is the desktop board, C05 the phone one.
+     * Signed in, because Plan my side is behind the session. */
+    test('C01/C05 plan my side, step 1', async ({ page }) => {
+      test.skip(!wanted('C01') && !wanted('C05'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await page.goto('/plan/plans/new')
+      await expect(page.getByTestId('plan-step-event')).toBeVisible()
+
+      /* Fill it the way the board draws it. An empty form is a different screen from the board
+       * it is filed against, and it would hide the time zone line entirely. */
+      await page.getByLabel(/^Event name/).fill('OP: KESTREL RIDGE')
+      await page.getByLabel(/^Game starts/).fill('2026-12-12')
+      await page.getByLabel('Start time').fill('09:00')
+      await page.getByLabel(/^Ends/).fill('2026-12-13')
+      await page.getByLabel('End time').fill('13:00')
+      await page.getByLabel(/^Gate opens/).fill('06:30')
+      await page.getByLabel(/^Field/).fill('Kestrel Ranch, Dripping Springs, TX')
+      await page.getByLabel(/^Event website/).fill('kestrelranch.example/kestrel-ridge')
+
+      // The zone line must have resolved, or the shot shows a guess that never ran.
+      await expect(page.getByTestId('zone-line')).toContainText('Central')
+
+      if (wanted('C01')) await shot(page, 'C01', w)
+      if (wanted('C05')) await shot(page, 'C05', w)
     })
 
     test('DS1 tokens', async ({ page }) => {

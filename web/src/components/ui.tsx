@@ -40,11 +40,19 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
   },
 )
 
-export function Field({ label, hint, error, children, htmlFor }: { label: string; hint?: ReactNode; error?: string | null; children: ReactNode; htmlFor: string }) {
+export function Field({ label, hint, error, children, htmlFor, required }: { label: string; hint?: ReactNode; error?: string | null; children: ReactNode; htmlFor: string; required?: boolean }) {
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={htmlFor} className="text-[13px] font-medium text-fg/90">
         {label}
+        {/* The boards mark a required input with an asterisk (C01). The word is for a screen
+          * reader, because an asterisk alone is read as punctuation or skipped entirely. */}
+        {required && (
+          <>
+            <span aria-hidden className="ml-0.5 text-muted">*</span>
+            <span className="sr-only"> (required)</span>
+          </>
+        )}
       </label>
       {children}
       {error ? (

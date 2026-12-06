@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, Copy, Eye, Link2, QrCode, Send, Upload, UserPlus, Users } from 'lucide-react'
 import { Button, Card, Chip, Note } from '@/components/ui'
 import { del, get, patch, post, type RecruitingView } from '@/lib/api'
-import { cn } from '@/lib/utils'
 
 /**
  * Recruiting, board E04 (#1003).
@@ -140,7 +139,7 @@ function LinkCard({ view, onOpen, busy }: { view: RecruitingView; onOpen: () => 
           type="button"
           onClick={copy}
           aria-label="Copy the join link"
-          className="shrink-0 rounded-md p-1.5 text-muted hover:bg-hover hover:text-fg"
+          className="shrink-0 rounded-md p-1.5 text-muted hover:bg-raised hover:text-fg"
         >
           {copied ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}
         </button>
@@ -207,7 +206,7 @@ function Places({
 
       {view.cap !== null && (
         <div className="h-1.5 overflow-hidden rounded-full bg-raised" role="presentation">
-          <div className={cn('h-full rounded-full bg-accent')} style={{ width: `${pct}%` }} />
+          <div className="h-full rounded-full bg-button" style={{ width: `${pct}%` }} />
         </div>
       )}
 
@@ -246,7 +245,7 @@ function Toggle({
         type="checkbox"
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
-        className="mt-0.5 h-[18px] w-[18px] shrink-0 accent-accent"
+        className="mt-0.5 h-[18px] w-[18px] shrink-0 accent-button"
       />
       <span className="min-w-0">
         <span className="block text-[14px] font-medium">{label}</span>
