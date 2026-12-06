@@ -66,8 +66,18 @@ public sealed class PlanAccess(AppDbContext db, ICurrentUser me) : IPlanAccess
             UnitRole? unit = null;
             if (account is not null && account.IsEmailConfirmed)
             {
+                /* ONLY A ROW THAT HOLDS A PLACE GRANTS ACCESS (#1003).
+                 *
+                 * A link join makes a roster row straight away, so without the status filter
+                 * somebody waiting for approval could already read the briefing, the roster and
+                 * the units, and the approval would decide nothing. The same is true of the
+                 * waitlist, and of a place somebody turned down.
+                 *
+                 * Offered is deliberately NOT here. A held place is not a place yet: they have
+                 * been asked, and they see the offer, not the plan. */
                 unit = await db.EventPlayers
-                    .Where(p => p.FactionPlanId == planId && p.AccountId == accountId && p.Email == account.Email)
+                    .Where(p => p.FactionPlanId == planId && p.AccountId == accountId && p.Email == account.Email
+                                && p.Status == RosterStatus.OnTheSide)
                     .Select(p => (UnitRole?)p.UnitRole)
                     .FirstOrDefaultAsync(ct);
             }
