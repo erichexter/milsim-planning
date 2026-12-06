@@ -377,7 +377,13 @@ public sealed class FactionPlanService(AppDbContext db, ICurrentUser me, IPlanAc
         new(p.Id, p.EventName, p.StartsOn, p.EndsOn, p.TimeZone, p.FieldName, p.EventSiteUrl, p.Description,
             p.SideName, p.ShortName, p.SideColor, p.OpforName, p.Cap, p.Status.ToString(), RoleName(role),
             p.StartsAtTime, p.EndsAtTime, p.GateOpensAtTime,
-            p.OpforColor, p.OpforSize, p.OpforLeaderEmail);
+            p.OpforColor, p.OpforSize,
+            /* STAFF ONLY. This is a THIRD PARTY's address: that person does not use the product,
+             * agreed to nothing, and is not on the roster. A side can have hundreds of players and
+             * every one of them may read the plan, so returning it to all of them hands somebody
+             * else's personal data to a crowd. The leaders who typed it still see it, because they
+             * may need to correct it. */
+            PlanAccess.IsStaff(role) ? p.OpforLeaderEmail : null);
 }
 
 public sealed record StaffDto(Guid AccountId, string? DisplayName, string Email, string Role, DateTimeOffset AddedAt);
