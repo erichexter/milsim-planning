@@ -1,0 +1,24 @@
+# Nightly backup of BLUFOR Planning (#1108). Install as a USER unit under eric, because that is who
+# owns the docker socket and the deploy directory on wolf-prime.
+#
+#   cp deploy/wolf-prime/systemd/*.service deploy/wolf-prime/systemd/*.timer ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now blufor-planning-backup.timer
+#   systemctl --user enable --now blufor-planning-restore-test.timer
+#
+# Set PLANNING_BACKUP_ALERT_CMD to whatever the fleet uses to shout; without it a failure is a
+# failed unit and a journal line, which OnFailure= below can also act on.
+[Unit]
+Description=BLUFOR Planning: nightly database and uploads backup to the NAS
+Documentation=https://github.com/erichexter/milsim-planning/issues/1108
+# Do not start if the NAS is not there. The script refuses too -- this just avoids the noise.
+ConditionPathIsMountPoint=/mnt/hex-data
+
+[Service]
+Type=oneshot
+# Off peak and out of the way: wolf-prime runs live services and the CI runner.
+Nice=19
+IOSchedulingClass=idle
+ExecStart=%h/projects/milsim-planning/deploy/wolf-prime/backup.sh
+# A backup that hangs is a backup that did not happen, and it holds the NAS while it does it.
+TimeoutStartSec=2h

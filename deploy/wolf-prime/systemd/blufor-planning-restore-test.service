@@ -1,0 +1,12 @@
+# Monthly proof that the backups restore (#1108). A backup you have never restored is not a backup.
+[Unit]
+Description=BLUFOR Planning: restore the latest backup into a scratch container and check it
+Documentation=https://github.com/erichexter/milsim-planning/issues/1108
+ConditionPathIsMountPoint=/mnt/hex-data
+
+[Service]
+Type=oneshot
+Nice=19
+IOSchedulingClass=idle
+ExecStart=%h/projects/milsim-planning/deploy/wolf-prime/restore-test.sh
+TimeoutStartSec=1h

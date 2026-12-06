@@ -1,0 +1,12 @@
+[Unit]
+Description=BLUFOR Planning: monthly restore test
+Documentation=https://github.com/erichexter/milsim-planning/issues/1108
+
+[Timer]
+# First Sunday-ish of the month, well after the nightly backup has finished.
+OnCalendar=*-*-01..07 05:40:00
+RandomizedDelaySec=20m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

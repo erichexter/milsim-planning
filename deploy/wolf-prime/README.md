@@ -112,4 +112,43 @@ broken — which is how this was missed in the first place.
 
 ## Backups
 
-Nightly (not installed yet): `pg_dump` of `planning` plus `state/files`, copied to the NAS next to Tracking's.
+`backup.sh` takes a nightly `pg_dump` of `planning` and mirrors `/srv/blufor-planning/files` to the
+NAS, keeping 14 daily dumps with a SHA-256 beside each. `restore-test.sh` restores the latest one
+into a scratch container monthly and queries it, because a backup nobody has restored is not a
+backup. Both run at `nice 19` with idle I/O, off peak.
+
+**What they refuse to do.** A backup that writes a file, sets a fresh timestamp and contains nothing
+is worse than no backup — it is a reason not to worry. So:
+
+- `pg_dump | gzip` runs under `set -o pipefail`; without it a dead `pg_dump` still leaves a valid
+  gzip archive of nothing.
+- Every dump is checked before the checksum is written: valid gzip, at least five `CREATE TABLE`s,
+  and an `Accounts` table. A dump of the wrong database passes everything weaker than that.
+- A rejected dump is deleted and the run exits non-zero, so a bad night can never prune a good
+  history — pruning happens only after the new dump has been verified.
+- If the NAS is not mounted, it **refuses**. An unmounted mountpoint is still a directory: writing
+  there fills the root disk and looks exactly like success until somebody goes looking on the NAS.
+
+### Installing (on wolf-prime, by hand — this is a host change)
+
+```sh
+mkdir -p ~/.config/systemd/user
+cp deploy/wolf-prime/systemd/*.service deploy/wolf-prime/systemd/*.timer ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now blufor-planning-backup.timer
+systemctl --user enable --now blufor-planning-restore-test.timer
+systemctl --user list-timers 'blufor-planning-*'
+```
+
+Set `PLANNING_BACKUP_ALERT_CMD` to whatever the fleet uses to shout; the scripts call it with one
+argument, the failure message. Unset, a failure is a failed unit and a journal line, which
+`OnFailure=` can act on. The scripts do not pick a notifier for you — a wrong guess there is an
+alert nobody receives.
+
+Run one by hand first, and read what it says:
+
+```sh
+deploy/wolf-prime/backup.sh            # take one now
+deploy/wolf-prime/backup.sh --check    # verify the latest, change nothing
+deploy/wolf-prime/restore-test.sh      # prove the latest actually restores
+```

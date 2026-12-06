@@ -1,0 +1,13 @@
+[Unit]
+Description=BLUFOR Planning: nightly backup
+Documentation=https://github.com/erichexter/milsim-planning/issues/1108
+
+[Timer]
+# 03:20 local, off peak. The offset keeps it clear of everything that fires on the hour.
+OnCalendar=*-*-* 03:20:00
+RandomizedDelaySec=10m
+# If wolf-prime was off at 03:20, run it when it comes back rather than skipping a night.
+Persistent=true
+
+[Install]
+WantedBy=timers.target
