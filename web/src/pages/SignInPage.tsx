@@ -35,17 +35,17 @@ export function SignInPage() {
   async function submit(e: FormEvent) {
     e.preventDefault()
 
-    /* The same rule Tracking enforces, checked before asking. Creating an account with a short
-     * password is refused server-side either way; saying so immediately saves a round trip, and on
-     * the loaded network these people are on, that round trip is the difference between a form that
-     * feels broken and one that answers.
+    /* NO CLIENT-SIDE REFUSAL HERE, deliberately (Wolf, review of #1115).
      *
-     * Safe on the sign-in path too, because no account can exist with fewer than ten characters:
-     * the same rule made it. */
-    if (password.length < MIN_PASSWORD_LENGTH) {
-      setNotice(passwordTooShort)
-      return
-    }
+     * I had this block submission when the password was under ten characters, reasoning that no
+     * account can exist with fewer because the same rule made it. That reasoning is unproven: this
+     * form signs in as well as creates, Tracking owns the accounts, and an account older than the
+     * rule — or made by a path that did not run Identity's validation — would be locked out of a
+     * product it can legitimately use, by a check that is only trying to be helpful.
+     *
+     * Refusing to send is a stronger claim than I can support, so the rule is shown as a HINT
+     * beside the field instead and the server stays the one that decides. The hint costs nothing
+     * if I am wrong about the premise; the refusal costs somebody their account. */
 
     setBusy(true)
     setNotice(null)
@@ -103,6 +103,14 @@ export function SignInPage() {
                   required
                 />
               </Field>
+              {/* The rule, shown rather than enforced: this form signs in as well as creates, so
+                * refusing to send would lock out any account that predates the rule. It appears only
+                * once they have started typing, so an empty form is not nagging them. */}
+              {password.length > 0 && password.length < MIN_PASSWORD_LENGTH && (
+                <p className="m-0 text-[13px] text-muted" data-testid="password-length-hint">
+                  {passwordTooShort.text}
+                </p>
+              )}
               <Link to={`/reset-password${email ? `?email=${encodeURIComponent(email.trim())}` : ''}`} className="self-start text-[14px] font-semibold no-underline">
                 Forgot password?
               </Link>

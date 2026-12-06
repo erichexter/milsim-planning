@@ -16,9 +16,14 @@ export interface Notice {
  * and /auth/enter answers `invalidPassword` when it is broken. The client checks the same number
  * before asking, so somebody typing a short password is told at once rather than after a round trip.
  *
- * ONE STRING FOR BOTH PATHS. The pre-flight check and the server's answer must say the same thing,
- * or a person who sees both wonders whether they are two different problems. That is why the notice
- * is exported rather than written twice.
+ * SHOWN, NOT ENFORCED, on the sign-in form. That page signs in as well as creates, and refusing to
+ * send would lock out any account that predates the rule or was made by a path that skipped
+ * Identity's validation. The hint costs nothing if that never happens; the refusal costs somebody
+ * their account if it ever did. The server stays the one that decides.
+ *
+ * ONE STRING FOR BOTH PATHS. The hint and the server's answer must say the same thing, or a person
+ * who sees both wonders whether they are two different problems. That is why it is exported rather
+ * than written twice.
  */
 export const MIN_PASSWORD_LENGTH = 10
 

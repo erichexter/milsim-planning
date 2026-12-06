@@ -154,6 +154,15 @@ test('A04: a wrong password is named, and the account is not revealed as missing
   await expect(page.getByLabel('Email')).toHaveValue(BARON.email)
 })
 
+/* A SEPARATE ACCOUNT, because locking one out lasts five minutes (Wolf, review of #1115).
+ *
+ * This test deliberately locks the account it uses. Using BARON would leave every later test in this
+ * file signing in as a locked-out person, and the failure would appear in whichever test happened to
+ * run next -- a mess to diagnose and nothing to do with that test.
+ *
+ * ATLAS exists in the fake Tracking and is used nowhere else here. */
+const ATLAS = { email: 'jo.park@example.com', password: 'raven-atlas-2026' }
+
 test('A04: too many wrong passwords says how long the pause is', async ({ page }) => {
   /* Tracking locks after five. The copy has to say the number and the duration, because "try again
    * later" is what makes somebody keep trying and get locked out again. */
@@ -162,7 +171,7 @@ test('A04: too many wrong passwords says how long the pause is', async ({ page }
    * first time because "wrong-1" is seven characters, so the new length check swallowed every
    * attempt and nothing ever locked. The two halves of this issue meet here. */
   for (let attempt = 1; attempt <= 6; attempt++) {
-    await signIn(page, BARON.email, `wrong-password-${attempt}`)
+    await signIn(page, ATLAS.email, `wrong-password-${attempt}`)
     await expect(page.getByText(/does not match|Sign-in is paused/)).toBeVisible()
   }
 
@@ -170,15 +179,25 @@ test('A04: too many wrong passwords says how long the pause is', async ({ page }
   await expect(page.getByText('Reset your password to get in now.')).toBeVisible()
 })
 
-test('A04: a password under ten characters is refused before anything is sent', async ({ page }) => {
-  /* The client checks Tracking's own rule (RequiredLength = 10) rather than waiting for the answer.
-   * The test that it never reaches the network is the point: on the connection these people are on,
-   * a round trip to be told "too short" is what makes a form feel broken. */
+test('A04: a short password is hinted at, but the server still decides', async ({ page }) => {
+  /* The hint shows the rule Tracking enforces (RequiredLength = 10) while they type.
+   *
+   * It does NOT refuse to send, and that is the point of this test. The same form signs in and
+   * creates, so a client-side refusal would lock out any account that predates the rule. I had it
+   * refusing until Wolf's review; the assertion that the request still goes is what stops somebody
+   * reinstating the refusal as a "fix". */
   let asked = false
   await page.route('**/auth/enter', (route) => { asked = true; return route.continue() })
 
-  await signIn(page, 'new.person@example.com', 'short')
+  await page.goto('/plan/sign-in')
+  await page.getByLabel('Email').fill('new.person@example.com')
+  await page.getByLabel('Password', { exact: true }).fill('short')
 
-  await expect(page.getByText('Choose a longer password (at least 10 characters).')).toBeVisible()
-  expect(asked, '/auth/enter should not be called for a password the client can already refuse').toBe(false)
+  await expect(page.getByTestId('password-length-hint')).toHaveText(
+    'Choose a longer password (at least 10 characters).')
+
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect
+    .poll(() => asked, { message: 'the client must still ask: it is not the one that decides' })
+    .toBe(true)
 })
