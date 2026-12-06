@@ -3,8 +3,9 @@ Description=BLUFOR Planning: monthly restore test
 Documentation=https://github.com/erichexter/milsim-planning/issues/1108
 
 [Timer]
-# First Sunday-ish of the month, well after the nightly backup has finished.
-OnCalendar=*-*-01..07 05:40:00
+# First week of the month, well after the nightly backup. Central, for the same reason as the
+# backup timer: systemd reads this in the system clock's zone, and wolf-prime runs UTC.
+OnCalendar=*-*-01..07 05:40:00 America/Chicago
 RandomizedDelaySec=20m
 Persistent=true
 

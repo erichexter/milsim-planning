@@ -143,21 +143,47 @@ The units carry no `ConditionPathIsMountPoint`, on purpose: a failed condition m
 would never trigger, and the backups would quietly stop for as long as the mount was away. The
 mount check lives in the script, where it is a loud non-zero exit that reaches the alert.
 
-### Installing (on wolf-prime, by hand — this is a host change)
+### Installing (on wolf-prime — installed 2026-12-06; this is a host change)
+
+**System units, run by root. Not user units**, and that is not a preference:
+
+1. **eric cannot reach the NAS.** The cifs mount lives under `/data/docker`, which is root-owned
+   and `0710`, so a user unit cannot traverse to it at all. A backup that cannot see its
+   destination is not a backup.
+2. **`ExecStart` points at a root-owned copy**, not at the checkout. A script that root executes
+   and a normal account can edit is a way to run anything as root. Keeping the running copy out of
+   a writable home is the difference between a backup job and a back door.
+
+The cost of (2) is that the repo and the installed copy can drift:
+
+> **After changing either script, re-copy it. Merging is not installing.**
+> ```sh
+> sudo install -m 0755 -o root -g root \
+>   deploy/wolf-prime/backup.sh deploy/wolf-prime/restore-test.sh \
+>   /usr/local/lib/blufor-planning/
+> ```
+
+First install:
 
 ```sh
-mkdir -p ~/.config/systemd/user
-cp deploy/wolf-prime/systemd/*.service deploy/wolf-prime/systemd/*.timer ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now blufor-planning-backup.timer
-systemctl --user enable --now blufor-planning-restore-test.timer
-systemctl --user list-timers 'blufor-planning-*'
+sudo install -d -m 0755 /usr/local/lib/blufor-planning
+sudo install -m 0755 deploy/wolf-prime/backup.sh deploy/wolf-prime/restore-test.sh \
+  /usr/local/lib/blufor-planning/
+sudo cp deploy/wolf-prime/systemd/*.service deploy/wolf-prime/systemd/*.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now blufor-planning-backup.timer blufor-planning-restore-test.timer
+systemctl list-timers 'blufor-planning-*'
 ```
 
-Set `PLANNING_BACKUP_ALERT_CMD` to whatever the fleet uses to shout; the scripts call it with one
-argument, the failure message. Unset, a failure is a failed unit and a journal line, which
-`OnFailure=` can act on. The scripts do not pick a notifier for you — a wrong guess there is an
-alert nobody receives.
+`PLANNING_BACKUP_ALERT_CMD` is set in the units to `/usr/local/lib/blufor-planning/alert.sh`, which
+posts to Discord **#wolf**. It takes one argument, the failure message.
+
+**The timers name their zone.** systemd reads `OnCalendar` in the *system* clock's zone and
+wolf-prime runs UTC, so a bare `03:20:00` meant **21:20 Central** — a weekday evening, when the box
+is busiest and a field event is most likely to be mid-plan. It ran, it worked, and it was at the
+wrong time, which is the kind of wrong a green unit never shows you. Both lines end in
+`America/Chicago`; `systemd-analyze calendar '*-*-* 03:20:00 America/Chicago'` prints the next
+elapse in both zones if you want to check.
 
 Run one by hand first, and read what it says:
 

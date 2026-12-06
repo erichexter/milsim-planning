@@ -1,4 +1,6 @@
 # Monthly proof that the backups restore (#1108). A backup you have never restored is not a backup.
+# A SYSTEM unit, for the same reasons as the backup service: eric cannot traverse /data/docker to
+# reach the NAS, and root must not execute a script a normal account can edit.
 [Unit]
 Description=BLUFOR Planning: restore the latest backup into a scratch container and check it
 Documentation=https://github.com/erichexter/milsim-planning/issues/1108
@@ -13,5 +15,6 @@ Documentation=https://github.com/erichexter/milsim-planning/issues/1108
 Type=oneshot
 Nice=19
 IOSchedulingClass=idle
-ExecStart=%h/projects/milsim-planning/deploy/wolf-prime/restore-test.sh
+ExecStart=/usr/local/lib/blufor-planning/restore-test.sh
+Environment=PLANNING_BACKUP_ALERT_CMD=/usr/local/lib/blufor-planning/alert.sh
 TimeoutStartSec=1h
