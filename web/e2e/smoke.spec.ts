@@ -116,7 +116,29 @@ test('a new account: name, then the 6-digit email code', async ({ page, request 
   await page.getByRole('button', { name: 'Confirm' }).click()
   await expect(page.getByRole('heading', { name: 'Email confirmed' })).toBeVisible()
   await page.getByRole('button', { name: 'Continue' }).click()
+
+  /* A BRAND-NEW ACCOUNT LANDS ON O02, not on the list (#992).
+   *
+   * This asserted the "My plans" heading and passed for months. It was passing by accident. The
+   * first-run check needs the plans query to have RESOLVED -- `data !== undefined` -- so while it
+   * is still loading the page shows the list chrome, heading and all. The old assertion was
+   * racing that window, and it won on master and lost on a branch that shifted the timing by a
+   * few milliseconds.
+   *
+   * O02 is the right screen here: no plans, so nothing to title and nothing to filter. */
+  await expect(page.getByTestId('first-run')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Run your side like a unit' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'My plans' })).toHaveCount(0)
+})
+
+/* The control for the test above. Without it, "a new account sees O02" is satisfied by a page that
+ * shows O02 to EVERYBODY, and the list would be gone for every faction leader. */
+test('an account with a plan still lands on My plans, not on the first run', async ({ page }) => {
+  await signIn(page, BARON.email, BARON.password)
+
   await expect(page.getByRole('heading', { name: 'My plans' })).toBeVisible()
+  await expect(page.getByTestId('first-run')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: /^Sides I lead · \d+$/ })).toBeVisible()
 })
 
 test('offline: the banner shows and Save turns off', async ({ page, context }) => {
