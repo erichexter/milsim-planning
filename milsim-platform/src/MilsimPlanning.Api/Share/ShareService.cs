@@ -33,10 +33,15 @@ public sealed class ShareService(AppDbContext db)
         /* "BLUFOR" is the product's own name for the side a leader plans. The opposing side is
          * OPFOR, and it is not named here at all: a preview is public, and who the other side is
          * can be a thing a leader has not announced. */
-        string title = $"Join {plan.SideName} · BLUFOR";
+        // The C04 board's exact format. Parentheses, not a middle dot.
+        string title = $"Join {plan.SideName} (BLUFOR)";
 
         /* The date a player needs in order to decide, and the field so they know how far it is.
-         * No counts: "3 places left" in a Facebook preview is stale the moment it is cached. */
+         *
+         * NO COUNT, and the C04 board shows one ("36 places left"). A scraper caches the card,
+         * so the number is wrong by the time most people read the post. A stale count under a
+         * Facebook post is worse than no number: somebody drives to a field believing there is
+         * a place for them. Wolf agreed on 2026-12-06 and the board carries a note now. */
         var parts = new List<string>();
         if (!string.IsNullOrWhiteSpace(plan.EventName)) parts.Add(plan.EventName);
         if (plan.StartsOn is DateOnly on) parts.Add(on.ToString("d MMMM yyyy"));

@@ -49,6 +49,8 @@ public sealed class PlanningApiFactory(string connectionString, IDictionary<stri
             {
                 ["ConnectionStrings:DefaultConnection"] = connectionString,
                 ["Tracking:BaseUrl"] = "http://127.0.0.1:1",
+                // The link preview builds absolute URLs from this, as production does.
+                ["Planning:PublicBaseUrl"] = "https://blufor.example.invalid/plan",
                 ["Resend:ApiKey"] = "re_test_not_used",
                 ["Email:From"] = "BLUFOR <test@example.invalid>",
                 ["EmailCodes:HmacKey"] = Convert.ToBase64String(new byte[32]),

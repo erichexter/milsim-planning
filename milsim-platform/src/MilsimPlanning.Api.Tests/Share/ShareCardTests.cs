@@ -44,10 +44,37 @@ public class ShareCardTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
     }
 
     [Fact]
-    public async Task The_title_names_the_side()
+    public async Task The_title_is_the_format_the_C04_board_shows()
     {
+        /* The board is exact about this: "Join Task Force Raven (BLUFOR)". Parentheses, not a
+         * middle dot. Without this test the format drifts and nothing notices. */
+        string side = await _f.DbAsync(async db =>
+            (await db.FactionPlans.AsNoTracking().FirstAsync(p => p.Id == _planId)).SideName);
+
         string html = await Scraper().GetStringAsync($"join/{_slug}");
-        html.Should().Contain("Join ", "the card tells a player what they are joining");
+        html.Should().Contain($"Join {side} (BLUFOR)");
+    }
+
+    [Fact]
+    public async Task The_preview_carries_no_count_of_places()
+    {
+        /* The C04 board shows "36 places left" and this leaves it out, on purpose.
+         *
+         * A scraper caches the card, so the number is wrong by the time most people read the
+         * post. Somebody drives to a field believing there is a place for them. Wolf agreed on
+         * 2026-12-06 and the board carries a note. */
+        await _f.DbAsync(async db =>
+        {
+            var plan = await db.FactionPlans.FirstAsync(p => p.Id == _planId);
+            plan.Cap = 40;
+            return await db.SaveChangesAsync();
+        });
+
+        string html = await Scraper().GetStringAsync($"join/{_slug}");
+
+        html.Should().Contain("og:description", "the description must be here to be checked");
+        html.Should().NotContain("places left");
+        html.Should().NotContain("40 places");
     }
 
     [Fact]
@@ -77,6 +104,28 @@ public class ShareCardTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
         html.Should().NotContain("opfor.leader@example.com", "the opposing leader's address is not public");
         html.Should().NotContain("Red Talon", "who the opposing side is may not be announced yet");
         html.Should().NotContain(_planId.ToString(), "the plan id is not for a Facebook post");
+    }
+
+    [Fact]
+    public async Task The_image_url_is_absolute_and_not_a_loopback_address()
+    {
+        /* FACEBOOK FETCHES og:image FROM ITS OWN SERVERS. A relative path, a loopback address or
+         * a missing port all mean the card never loads, and the post shows a bare link.
+         *
+         * Building this from the request Host gave "http://127.0.0.1/..." behind the edge proxy,
+         * because the proxy drops the port. The configured public URL is the only reliable
+         * source, and the rest of the app already reads it. */
+        string html = await Scraper().GetStringAsync($"join/{_slug}");
+
+        var m = System.Text.RegularExpressions.Regex.Match(
+            html, "<meta property=\"og:image\" content=\"([^\"]+)\"");
+        m.Success.Should().BeTrue("there must be an og:image to check");
+
+        string image = m.Groups[1].Value;
+        image.Should().StartWith("http", "a scraper cannot follow a relative path");
+        image.Should().EndWith("/card.png");
+        Uri.TryCreate(image, UriKind.Absolute, out Uri? parsed).Should().BeTrue();
+        parsed!.IsLoopback.Should().BeFalse("Facebook cannot reach your loopback address");
     }
 
     [Fact]

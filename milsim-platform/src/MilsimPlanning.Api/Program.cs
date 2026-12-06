@@ -167,6 +167,7 @@ app.MapGet("/join/{slug}", async (
     string slug,
     MilsimPlanning.Api.Share.ShareService share,
     IWebHostEnvironment env,
+    IConfiguration cfg,
     HttpContext http,
     CancellationToken ct) =>
 {
@@ -179,7 +180,14 @@ app.MapGet("/join/{slug}", async (
      * in the product's own words. A 404 here would show the browser's error page instead. */
     if (card is not null)
     {
-        string origin = $"{http.Request.Scheme}://{http.Request.Host}";
+        /* THE CONFIGURED PUBLIC URL, not the request's own host.
+         *
+         * Facebook fetches og:image from whatever this says, from its own servers. Behind the
+         * edge proxy the request Host arrives without its port and the scheme can arrive as
+         * http, so building the URL from the request gave "http://127.0.0.1/..." and the card
+         * would never load. The rest of the app already reads this setting. */
+        string origin = (cfg["Planning:PublicBaseUrl"]
+            ?? $"{http.Request.Scheme}://{http.Request.Host}{http.Request.PathBase}").TrimEnd('/');
         html = MilsimPlanning.Api.Share.ShareService.Inject(
             html, card, $"{origin}/plan/join/{slug}", $"{origin}/plan/join/{slug}/card.png");
     }
