@@ -139,6 +139,14 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
       - run: $PNPM install --frozen-lockfile
       - run: $PNPM lint
+
+      # Hex: the opposing side is OPFOR, nothing requires a promoter, and our own words for
+      # screens do not reach a reader (#1014). It runs BEFORE the tests, because this one is
+      # about what a faction leader reads and it takes under a second.
+      - name: Copy check (OPFOR, no promoter, no internal labels)
+        working-directory: .
+        run: node tools/copy-check.mjs
+
       - run: $PNPM test
       - run: $PNPM build
       # BUILD-PLAN risk 3: one XSS exposes both products, so known-vulnerable runtime dependencies fail CI.
