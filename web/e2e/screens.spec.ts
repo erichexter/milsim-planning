@@ -157,6 +157,23 @@ for (const { w, h } of WIDTHS) {
       await signIn(page)
       await page.goto('/plan/plans')
 
+      const planId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
+      })
+      if (!planId) throw new Error('this account leads no side, so there are no faction settings to shoot')
+
+      await page.goto(`/plan/plans/${planId}/settings`)
+      await expect(page.getByTestId('faction-settings')).toBeVisible()
+
+      /* REAL rows, not an empty table. A loaded page whose staff never arrived looks like a side
+       * with no leaders rather than a broken fetch. */
+      await expect(page.getByTestId('staff-rows').locator('tr')).not.toHaveCount(0)
+      await shot(page, 'S03', w)
+    })
+
     /* E04 recruiting (#1003). BARON leads Raven, so this signs in as him and walks to the side's
      * Recruiting page the way a leader does. The plan sidebar is #1009's, so this shoots the
      * panel. */
