@@ -178,6 +178,22 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         // and a refusal must happen before the body is read.
         ["POST api/plans/{planId:guid}/import/preview"] = _ => new { },
         ["POST api/plans/{planId:guid}/import/preview-text"] = _ => new { text = "Dana Ruiz dana@example.com" },
+
+        /* A commit takes a preview back. The shape matters more than the content here: the matrix
+         * asks whether the route REFUSES the wrong caller, and a body the model binder rejects
+         * would answer 400 for everyone and look like a refusal. */
+        ["POST api/plans/{planId:guid}/import/commit"] = _ => new
+        {
+            sourceKind = 1,
+            columns = Array.Empty<object>(),
+            players = Array.Empty<object>(),
+            issues = Array.Empty<object>(),
+            summary = new
+            {
+                newPlayers = 0, updatesAndMergedRepeats = 0, callsignsToFix = 0, errors = 0,
+                sourceRowCount = 0, afterSideFilter = 0, withEmail = 0, placesToClaim = 0,
+            },
+        },
         ["PUT api/plans/{planId:guid}/files/{resourceId:guid}/{uploadId:guid}/{fileName}"] = _ => new { },
     };
 
