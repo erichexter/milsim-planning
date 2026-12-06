@@ -35,6 +35,23 @@ public static class Middleware
             await next();
         });
 
+    /// <summary>A refusal the caller can act on, as the REST API and the MCP tools both answer it.</summary>
+    public sealed record RefusalAnswer(int Status, string Reason, string Error, TimeSpan? RetryAfter);
+
+    /// <summary>
+    /// The service exceptions that are answers, not faults. ONE MAPPING for the REST API and the MCP
+    /// tools, so an assistant and the browser get the same reason for the same refusal (BUILD-PLAN 3.3).
+    /// Null for anything else, which stays a 500.
+    /// </summary>
+    public static RefusalAnswer? Refusal(Exception ex) => ex switch
+    {
+        PlanNotFoundException => new(404, "notFound", "That plan does not exist, or you do not have access to it.", null),
+        InteractiveSessionRequiredException => new(403, "interactiveOnly", ex.Message, null),
+        ForbiddenException => new(403, "forbidden", ex.Message, null),
+        ApiProblemException p => new(p.Status, p.Reason, p.Message, p.RetryAfter),
+        _ => null,
+    };
+
     /// <summary>Turns the service exceptions into <c>{ error, reason }</c> answers. Anything else is a 500 with an error id (O05).</summary>
     public static IApplicationBuilder UseProblemAnswers(this IApplicationBuilder app) =>
         app.Use(async (ctx, next) =>
@@ -47,10 +64,7 @@ public static class Middleware
             {
                 (int status, string reason, string error, TimeSpan? retry) = ex switch
                 {
-                    PlanNotFoundException => (404, "notFound", "That plan does not exist, or you do not have access to it.", (TimeSpan?)null),
-                    InteractiveSessionRequiredException => (403, "interactiveOnly", ex.Message, null),
-                    ForbiddenException => (403, "forbidden", ex.Message, null),
-                    ApiProblemException p => (p.Status, p.Reason, p.Message, p.RetryAfter),
+                    _ when Refusal(ex) is { } known => (known.Status, known.Reason, known.Error, known.RetryAfter),
                     /* Tracking answered and is simply too old. No Retry-After and no "try again":
                      * retrying cannot fix a missing endpoint, and saying so sent people round the
                      * same loop for as long as that version stayed deployed (#972). */

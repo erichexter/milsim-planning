@@ -75,6 +75,44 @@ public sealed class PlanningMcpTools(IHttpContextAccessor accessor)
         Content = [new TextContentBlock { Text = JsonSerializer.Serialize(value, Json) }],
     };
 
+    /// <summary>
+    /// A refusal as the tool's answer: <c>{ error, reason, status }</c>, the same reason the REST API
+    /// gives for the same request. IsError is set, so the audit row records the call as refused.
+    /// </summary>
+    private static CallToolResult Refused(Infrastructure.Middleware.RefusalAnswer r) => new()
+    {
+        IsError = true,
+        Content = [new TextContentBlock { Text = JsonSerializer.Serialize(new { error = r.Error, reason = r.Reason, status = r.Status }, Json) }],
+    };
+
+    /// <summary>
+    /// Runs a tool body. The services throw their refusals (no access, bad input, a spent confirm
+    /// token), and this turns each into the answer the REST API would give. Anything else is a fault
+    /// and is left to throw.
+    /// </summary>
+    private static async Task<CallToolResult> Run(Func<Task<object>> body)
+    {
+        try
+        {
+            return Ok(await body());
+        }
+        catch (Exception ex) when (Infrastructure.Middleware.Refusal(ex) is { } r)
+        {
+            return Refused(r);
+        }
+    }
+
+    /// <summary>
+    /// Every write tool calls this first. A <c>read</c> token is refused (BUILD-PLAN 3.3). The REST
+    /// API refuses it by HTTP method, but every MCP call is a POST, so the tool has to ask.
+    /// </summary>
+    private void RequireWrite()
+    {
+        var me = Service<ICurrentUser>();
+        if (me.IsApiToken && me.TokenScope != "write")
+            throw new ApiProblemException(403, "readOnlyToken", "This API token can only read. Use a token with write access.");
+    }
+
     public const string Instructions =
         "BLUFOR Planning: plan one side (a faction) of an airsoft or milsim event. A faction plan holds the " +
         "event facts, the side, its roster, units, briefing, map and radio nets. You act as the signed-in " +
