@@ -13,7 +13,7 @@ namespace MilsimPlanning.Api.Maps;
 /// Map links and map files for the side (old MapResourceService; MP1 adapts it in M1). Staff edit,
 /// anyone on the side reads. Resources are always looked up inside the plan named by the route.
 /// </summary>
-public sealed class MapResourceService(AppDbContext db, IPlanAccess access, IActivityLog activity, LocalFileService files)
+public sealed class MapResourceService(AppDbContext db, IPlanAccess access, IActivityLog activity, LocalFileService files, UploadSlotService slots)
 {
     public async Task<List<MapResourceDto>> ListAsync(Guid planId, CancellationToken ct = default)
     {
@@ -57,7 +57,9 @@ public sealed class MapResourceService(AppDbContext db, IPlanAccess access, IAct
     public async Task<UploadUrlResponse> GetUploadUrlAsync(Guid planId, Guid mapResourceId, CreateMapFileRequest request, CancellationToken ct = default)
     {
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
-        UploadUrlResponse upload = files.NewUpload(planId, mapResourceId, request.FileName, request.ContentType, request.FileSizeBytes);
+        // Recorded, so the PUT can be checked against it and the quota can count it (M0 review B2).
+        UploadUrlResponse upload = await slots.IssueAsync(
+            planId, mapResourceId, request.FileName, request.ContentType, request.FileSizeBytes, ct);
         string? friendlyName = Problems.Optional(request.FriendlyName, "friendlyName", 200) ?? Path.GetFileName(upload.R2Key);
         string? instructions = Problems.Optional(request.Instructions, "instructions", 2000);
 

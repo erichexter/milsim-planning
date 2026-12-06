@@ -38,6 +38,14 @@ env:
 jobs:
   api:
     name: API tests (.NET, Testcontainers Postgres)
+    # This repository is PUBLIC and the runner is self-hosted on wolf-prime, which also runs live
+    # services and holds planning.env and Tracking's secrets. The repository setting
+    # "require approval for all outside contributors" is the other half of this, but a setting can be
+    # changed without review and an approval is one click; the guard belongs in the workflow, where it
+    # shows up in a diff (M0 review M3).
+    if: >
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, wolf-prime]
     timeout-minutes: 30
     steps:
@@ -67,6 +75,9 @@ jobs:
 
   web:
     name: Web (lint, vitest, build, audit)
+    if: >
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, wolf-prime]
     timeout-minutes: 15
     defaults:
@@ -87,6 +98,9 @@ jobs:
 
   e2e:
     name: Playwright smoke (compose stack, fake Tracking)
+    if: >
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, wolf-prime]
     needs: [api, web]
     timeout-minutes: 25

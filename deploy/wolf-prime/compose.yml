@@ -43,7 +43,10 @@ services:
       Files__Root: /data/files
       Database__MigrateOnStartup: "false"
     volumes:
-      - /home/eric/deploy/planning/state/files:/data/files
+      # Where uploaded briefing attachments and map files live. Overridable so the bytes can be moved
+      # onto their own filesystem without editing this file: a full root disk would take live Tracking
+      # down with it (M0 review B2). The API also caps each plan and each account.
+      - ${PLANNING_FILES_DIR:-/home/eric/deploy/planning/state/files}:/data/files
     depends_on:
       planning-pg:
         condition: service_healthy

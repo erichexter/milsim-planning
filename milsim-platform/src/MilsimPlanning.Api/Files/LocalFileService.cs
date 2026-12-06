@@ -135,11 +135,75 @@ public sealed class LocalFileService
         }
     }
 
+    /// <summary>
+    /// Writes a small temporary file into the storage root and reads it back, so the health check can tell
+    /// a working release from one where every upload will fail with a 500 (M0 review M4).
+    ///
+    /// This is the check that was missing: in production the folder is a volume created by the host user
+    /// while the container runs as uid 1654, so it can be mounted, present, and not writable. Looking only
+    /// at whether the directory exists would have reported a healthy release with uploads entirely broken.
+    ///
+    /// Returns "ok", or a short reason that names no path.
+    /// </summary>
+    public string ProbeWritable()
+    {
+        string probe = Path.Combine(_root, ".health", $"probe-{Guid.NewGuid():N}");
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(probe)!);
+            File.WriteAllBytes(probe, [1]);
+            if (new FileInfo(probe).Length != 1) return "unreadable";
+            return "ok";
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return "notWritable";
+        }
+        catch (IOException)
+        {
+            return "notWritable";
+        }
+        catch (Exception)
+        {
+            return "error";
+        }
+        finally
+        {
+            try { File.Delete(probe); } catch { /* best effort */ }
+        }
+    }
+
     /// <summary>The size of a stored file, or null when nothing was uploaded under the key.</summary>
     public long? SizeOf(string key)
     {
         var info = new FileInfo(PathFor(key));
         return info.Exists ? info.Length : null;
+    }
+
+    /// <summary>
+    /// Removes a stored file, and prunes the now-empty folders of its upload slot. Used by the orphan
+    /// sweeper; a missing file is not an error, because the point is that it should not be there.
+    /// </summary>
+    public void Delete(string key)
+    {
+        string path = PathFor(key);
+        try
+        {
+            File.Delete(path);
+
+            // plans/{plan}/{resource}/{upload}/file -> drop the upload folder, and the resource folder if
+            // it was the last one. The plan folder stays: the plan still exists.
+            DirectoryInfo? uploadDir = new FileInfo(path).Directory;
+            if (uploadDir is { Exists: true } && uploadDir.GetFileSystemInfos().Length == 0)
+            {
+                DirectoryInfo? resourceDir = uploadDir.Parent;
+                uploadDir.Delete();
+                if (resourceDir is { Exists: true } && resourceDir.GetFileSystemInfos().Length == 0)
+                    resourceDir.Delete();
+            }
+        }
+        catch (DirectoryNotFoundException) { /* already gone */ }
+        catch (FileNotFoundException) { /* already gone */ }
     }
 
     public Stream? OpenRead(string key)

@@ -14,7 +14,7 @@ namespace MilsimPlanning.Api.Briefing;
 /// route. The old attachment download checked only that the attachment belonged to the section id it was
 /// given, not that the section was in the event, so any member of one event could fetch another event's files.
 /// </summary>
-public sealed class ContentService(AppDbContext db, IPlanAccess access, IActivityLog activity, LocalFileService files)
+public sealed class ContentService(AppDbContext db, IPlanAccess access, IActivityLog activity, LocalFileService files, UploadSlotService slots)
 {
     public const int MaxBodyLength = 100_000;
 
@@ -82,7 +82,9 @@ public sealed class ContentService(AppDbContext db, IPlanAccess access, IActivit
     {
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
         await SectionAsync(planId, sectionId, ct);
-        return files.NewUpload(planId, sectionId, request.FileName, request.ContentType, request.FileSizeBytes);
+        // The slot is RECORDED, not just minted, so the PUT has something to be checked against and the
+        // plan's byte quota has something to count (M0 review B2).
+        return await slots.IssueAsync(planId, sectionId, request.FileName, request.ContentType, request.FileSizeBytes, ct);
     }
 
     /// <summary>

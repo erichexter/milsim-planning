@@ -493,6 +493,53 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.ToTable("Squads");
                 });
 
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.UploadSlot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<long?>("Bytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<long>("DeclaredBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("FactionPlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<DateTimeOffset>("IssuedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("IssuedToAccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ResourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("UsedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IssuedAt");
+
+                    b.HasIndex("FactionPlanId", "UsedAt");
+
+                    b.HasIndex("IssuedToAccountId", "UsedAt");
+
+                    b.ToTable("UploadSlots");
+                });
+
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.EmailConfirmationCode", b =>
                 {
                     b.HasOne("MilsimPlanning.Api.Data.Entities.Account", "Account")
@@ -642,6 +689,17 @@ namespace MilsimPlanning.Api.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Platoon");
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.UploadSlot", b =>
+                {
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.FactionPlan", "FactionPlan")
+                        .WithMany()
+                        .HasForeignKey("FactionPlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("FactionPlan");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.FactionPlan", b =>

@@ -18,7 +18,10 @@ public sealed class FilesController(FileUploadService uploads) : ControllerBase
     [RequestSizeLimit(LocalFileService.MaxFileBytes + 64 * 1024)]
     public async Task<IActionResult> Upload(Guid planId, Guid resourceId, Guid uploadId, string fileName, CancellationToken ct)
     {
-        long size = await uploads.UploadAsync(planId, resourceId, uploadId, fileName, Request.Body, ct);
+        // Content-Length is the client's claim, and the service treats it as such: it is used only to
+        // refuse an upload that obviously will not fit, before any bytes are written.
+        long size = await uploads.UploadAsync(
+            planId, resourceId, uploadId, fileName, Request.Body, Request.ContentLength, ct);
         return Ok(new { size });
     }
 }

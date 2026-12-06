@@ -20,7 +20,16 @@ export const KEYS = { token: 'fc_token', refresh: 'fc_refresh', expires: 'fc_exp
 const LAST_EMAIL = 'blufor_last_email'
 const LOCK = 'blufor-session-refresh'
 const REFRESH_LEAD_MS = 12 * 60 * 1000
-const TRACKING_API = '/airsoft-api'
+
+/**
+ * Where Tracking's auth routes live. Planning reaches them at /airsoft-api; Tracking web talks to its own
+ * API base. Set once at start-up so this file can stay byte-identical in both apps rather than forking.
+ */
+let trackingApi = '/airsoft-api'
+
+export function setApiBase(base: string): void {
+  trackingApi = base.replace(/\/$/, '')
+}
 
 export interface Session {
   token: string
@@ -47,6 +56,15 @@ const listeners = new Set<Listener>()
 let cached: { raw: string; value: Session | null } | null = null
 
 function store(): Storage | null {
+  // globalThis first: in a browser this IS window.localStorage, and under a plain Node test runner a
+  // fake can be assigned to it, so the module needs no DOM to be tested. Private mode and blocked site
+  // data make the accessor itself throw, so it stays inside try/catch.
+  try {
+    const g = (globalThis as { localStorage?: Storage }).localStorage
+    if (g) return g
+  } catch {
+    /* fall through */
+  }
   try {
     return window.localStorage
   } catch {
@@ -146,11 +164,14 @@ export async function refreshSession(seenToken?: string): Promise<Session | null
       clearSession(true)
       return null
     }
-    const res = await fetch(`${TRACKING_API}/auth/refresh`, {
+    const res = await fetch(`${trackingApi}/auth/refresh`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ refreshToken: current.refresh }),
       credentials: 'omit',
+      // A hung request on a captive portal or a satellite field link would otherwise hold the cross-tab
+      // lock open and stall every tab's refresh, in both apps.
+      signal: AbortSignal.timeout(15_000),
     })
     if (res.status === 401 || res.status === 400 || res.status === 403) {
       clearSession(true)
@@ -159,6 +180,16 @@ export async function refreshSession(seenToken?: string): Promise<Session | null
     if (!res.ok) throw new Error(`Refresh failed (${res.status})`)
     const answer = (await res.json()) as TokenAnswer
     if (!answer?.accessToken) throw new Error('Refresh answer had no token')
+
+    // Re-read storage before writing. The session can have changed while the request was in flight, and
+    // clearSession does not take this lock: if the person signed out in ANY tab of EITHER app during
+    // those few seconds, writing the answer would hand them back a 14-day session on a shared laptop --
+    // undoing the very thing the shared sign-out exists for. Dropping the answer is safe: the next call
+    // that needs a token will refresh again.
+    const after = readSession()
+    if (!after) return null
+    if (after.refresh !== current.refresh) return after
+
     return saveTokens(answer)
   })
 }
@@ -190,12 +221,15 @@ export function startSessionKeeper(): () => void {
     }
   }
 
-  window.addEventListener('storage', onStorage)
+  const target = (globalThis as { addEventListener?: typeof window.addEventListener }).addEventListener
+    ? (globalThis as unknown as Window)
+    : undefined
+  target?.addEventListener('storage', onStorage)
   const unsubscribe = subscribe(schedule)
   schedule()
   return () => {
     if (timer) clearTimeout(timer)
-    window.removeEventListener('storage', onStorage)
+    target?.removeEventListener('storage', onStorage)
     unsubscribe()
   }
 }

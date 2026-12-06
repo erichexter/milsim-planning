@@ -38,6 +38,34 @@ fi
 [ "$(stat -c %a "$ENV_FILE")" = 600 ] || { echo "$ENV_FILE must be chmod 600" >&2; exit 4; }
 mkdir -p "$STATE/files" "$BACKUPS"
 
+# ── Uploads folder: ownership and where it lives (M0 review M4 and B2) ────────────────────────────
+#
+# M4. The container runs as uid 1654 (`USER app` in the Dockerfile; confirmed with
+#   docker run --rm --entrypoint id mcr.microsoft.com/dotnet/aspnet:10.0 app  ->  uid=1654(app)
+# ). This directory is created by eric (uid 1000, mode 755), so without the chown below the API can
+# read it and cannot write to it: every upload returns 500 while the release goes green, because the
+# health check used not to touch the folder at all. It does now, so a missed chown fails the publish
+# rather than shipping broken uploads.
+FILES_UID="${PLANNING_FILES_UID:-1654}"
+if [ "$(stat -c '%u' "$STATE/files")" != "$FILES_UID" ]; then
+  echo "Giving $STATE/files to uid $FILES_UID (the container's user)."
+  chown -R "$FILES_UID:$FILES_UID" "$STATE/files"
+fi
+
+# B2. Where the bytes land. The app caps each plan and each account, but a cap inside the app is not a
+# disk limit: these files must not share a filesystem with the OS, /home, the journal and Tracking's own
+# photos, because filling that takes live Tracking down with it. Set PLANNING_FILES_DIR to a path on a
+# separate filesystem (the md0 array) and bind that in compose.yml.
+#
+# This WARNS rather than refuses: the quotas are in force either way, and refusing to deploy over a disk
+# layout decision is not this script's call. Silence would be worse than either.
+files_fs="$(df -P "$STATE/files" | awk 'NR==2 {print $6}')"
+if [ "$files_fs" = "/" ]; then
+  echo "NOTE: uploads at $STATE/files are on the ROOT filesystem ($files_fs)." >&2
+  echo "      Per-plan and per-account quotas are enforced by the API, but a full root disk takes" >&2
+  echo "      live Tracking down with it. See deploy/wolf-prime/README.md, 'Where uploads live'." >&2
+fi
+
 healthy() {
   for _ in $(seq 1 45); do
     if curl -fsS --max-time 2 "$HEALTH" >/dev/null 2>&1; then return 0; fi

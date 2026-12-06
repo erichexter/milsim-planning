@@ -81,6 +81,12 @@ builder.Services.AddScoped<FileUploadService>();
 builder.Services.AddSingleton<INotificationQueue, NotificationQueue>();
 builder.Services.AddHostedService<NotificationWorker>();
 
+// Upload slots, their byte quotas, and the sweeper that keeps an abandoned slot from holding a plan's
+// quota hostage (M0 review B2).
+builder.Services.Configure<UploadQuotaOptions>(builder.Configuration.GetSection(UploadQuotaOptions.Section));
+builder.Services.AddScoped<UploadSlotService>();
+builder.Services.AddHostedService<OrphanUploadSweeper>();
+
 // ── MCP, rate limits, MVC ────────────────────────────────────────────────────
 PlanningMcpTools.AddPlanningMcp(builder.Services);
 builder.Services.AddPlanningRateLimits();

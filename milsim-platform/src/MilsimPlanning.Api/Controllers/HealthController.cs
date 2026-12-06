@@ -13,7 +13,11 @@ namespace MilsimPlanning.Api.Controllers;
 [ApiController]
 [Route("api/health")]
 [AllowAnonymous]
-public sealed class HealthController(AppDbContext db, IHttpClientFactory httpFactory, IConfiguration config) : ControllerBase
+public sealed class HealthController(
+    AppDbContext db,
+    IHttpClientFactory httpFactory,
+    IConfiguration config,
+    Files.LocalFileService files) : ControllerBase
 {
     public static string Version => typeof(HealthController).Assembly.GetName().Version?.ToString() ?? "0";
 
@@ -36,7 +40,21 @@ public sealed class HealthController(AppDbContext db, IHttpClientFactory httpFac
         }
         catch { tracking = "unreachable"; }
 
-        var body = new { status = database ? "ok" : "error", database = database ? "ok" : "error", tracking, version = Version };
-        return database ? Ok(body) : StatusCode(StatusCodes.Status503ServiceUnavailable, body);
+        // The files folder is WRITTEN to, not just looked at. In production it is a volume owned by the
+        // host user while the container runs as uid 1654, so it can be mounted, present and unwritable --
+        // and every upload then fails with a 500 while this check reports a healthy release
+        // (M0 review M4). A release that cannot store a briefing attachment is not healthy.
+        string filesState = files.ProbeWritable();
+
+        bool ok = database && filesState == "ok";
+        var body = new
+        {
+            status = ok ? "ok" : "error",
+            database = database ? "ok" : "error",
+            files = filesState,
+            tracking,
+            version = Version,
+        };
+        return ok ? Ok(body) : StatusCode(StatusCodes.Status503ServiceUnavailable, body);
     }
 }

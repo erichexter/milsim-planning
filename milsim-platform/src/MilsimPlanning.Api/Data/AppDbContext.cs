@@ -23,6 +23,7 @@ public class AppDbContext : DbContext
     public DbSet<InfoSection> InfoSections => Set<InfoSection>();
     public DbSet<InfoSectionAttachment> InfoSectionAttachments => Set<InfoSectionAttachment>();
     public DbSet<MapResource> MapResources => Set<MapResource>();
+    public DbSet<UploadSlot> UploadSlots => Set<UploadSlot>();
     public DbSet<NotificationBlast> NotificationBlasts => Set<NotificationBlast>();
     public DbSet<RosterChangeRequest> RosterChangeRequests => Set<RosterChangeRequest>();
 
@@ -68,6 +69,21 @@ public class AppDbContext : DbContext
             e.HasIndex(s => s.AccountId);
             e.HasOne(s => s.FactionPlan).WithMany(p => p.Staff).HasForeignKey(s => s.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(s => s.Account).WithMany().HasForeignKey(s => s.AccountId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // ── Upload slots (M0 review B2) ──────────────────────────────────────
+        builder.Entity<UploadSlot>(e =>
+        {
+            e.Property(u => u.Id).ValueGeneratedNever();          // the server picks the upload id
+            e.Property(u => u.FileName).HasMaxLength(120);
+            e.Property(u => u.ContentType).HasMaxLength(255);
+            e.HasOne(u => u.FactionPlan).WithMany().HasForeignKey(u => u.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
+
+            // Quotas are summed per plan and per account on every upload, and the sweeper looks for old
+            // unused slots, so those are the three reads worth indexing.
+            e.HasIndex(u => new { u.FactionPlanId, u.UsedAt });
+            e.HasIndex(u => new { u.IssuedToAccountId, u.UsedAt });
+            e.HasIndex(u => u.IssuedAt);
         });
 
         builder.Entity<PlanActivity>(e =>
