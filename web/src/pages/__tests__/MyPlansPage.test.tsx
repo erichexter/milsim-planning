@@ -54,8 +54,10 @@ describe('My plans: O04 loading, O05 error, the list', () => {
       }),
     )
     renderAt('/plans')
-    expect(await screen.findByText('Sides I lead')).toBeInTheDocument()
-    expect(screen.getByText('Sides I help plan')).toBeInTheDocument()
+    /* The count is part of the heading on O01 and O03 ("SIDES I LEAD · 2"), so it is asserted
+     * rather than matched around. A heading that lost its count would otherwise still pass. */
+    expect(await screen.findByRole('heading', { name: 'Sides I lead · 1' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Sides I help plan · 1' })).toBeInTheDocument()
     expect(screen.queryByText('I play in')).not.toBeInTheDocument()
     expect(screen.getAllByText(/OP: KESTREL RIDGE · Dec 12–13, 2099 · Kestrel Ranch/)).toHaveLength(2)
   })
