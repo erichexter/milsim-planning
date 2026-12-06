@@ -170,6 +170,19 @@ for (const { w, h } of WIDTHS) {
       await page.goto(`/plan/plans/${planId}/settings`)
       await expect(page.getByTestId('faction-settings')).toBeVisible()
 
+      /* WITHDRAW ANY PENDING INVITATION FIRST. The A05 shot invites somebody on every run and the
+       * dev database keeps them, so S03 filled with rows of test debris that are not on the board.
+       * A shot filed against a board has to be comparable to it. */
+      for (;;) {
+        const all = page.getByRole('button', { name: 'Withdraw' })
+        const before = await all.count()
+        if (before === 0) break
+        /* Wait on the COUNT, not on the button. After a click the list re-renders and .first()
+         * resolves to the NEXT row, which is visible, so toBeHidden never passes. */
+        await all.first().click()
+        await expect(all).toHaveCount(before - 1)
+      }
+
       /* REAL rows, not an empty table. A loaded page whose staff never arrived looks like a side
        * with no leaders rather than a broken fetch. */
       await expect(page.getByTestId('staff-rows').locator('tr')).not.toHaveCount(0)
@@ -196,13 +209,6 @@ for (const { w, h } of WIDTHS) {
       })
       if (!planId) throw new Error('this account leads no side, so there are no faction settings to shoot')
 
-      await page.goto(`/plan/plans/${planId}/settings`)
-      await expect(page.getByTestId('faction-settings')).toBeVisible()
-
-      /* REAL rows, not an empty table. A loaded page whose staff never arrived looks like a side
-       * with no leaders rather than a broken fetch. */
-      await expect(page.getByTestId('staff-rows').locator('tr')).not.toHaveCount(0)
-      await shot(page, 'S03', w)
       if (!planId) throw new Error('this account leads no side, so there is no Recruiting page to shoot')
 
       await page.goto(`/plan/plans/${planId}/recruiting`)
