@@ -35,6 +35,4 @@ public sealed class PlansController(FactionPlanService plans) : ControllerBase
         return CreatedAtAction(nameof(Get), new { planId = dto.Id }, dto);
     }
 
-    [HttpGet("{planId:guid}/staff")]
-    public Task<IReadOnlyList<StaffDto>> Staff(Guid planId, CancellationToken ct) => plans.StaffAsync(planId, ct);
 }
