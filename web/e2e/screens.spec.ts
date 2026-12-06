@@ -54,6 +54,9 @@ const BOARDS: Record<string, string> = {
   A05: 'a05-co-leader-invite-confirm-email-accept',
   S03: 's03-raven-co-leaders-and-permissions',
   E04: 'e04-recruiting-raven-link-imports-cap',
+  R01: 'r01-roster-raven-desktop-1440',
+  R02: 'r02-roster-empty-desktop-1440',
+  R06: 'r06-roster-mobile-390',
 }
 
 for (const id of ONLY) {
@@ -430,6 +433,72 @@ for (const { w, h } of WIDTHS) {
 
         await shot(page, 'X01', w)
         await context.setOffline(false)
+      }
+    })
+
+    test('R01 R02 R06 roster', async ({ page }) => {
+      test.skip(!wanted('R01') && !wanted('R02') && !wanted('R06'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      /* Land on the app before asking its API anything. Without this the fetch below runs
+         before the session is on the page and comes back with an empty body. */
+      await page.goto('/plan/plans')
+
+      const planId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
+      })
+      if (!planId) throw new Error('this account leads no side, so there is no roster to shoot')
+
+      if (wanted('R01') || wanted('R06')) {
+        await page.goto(`/plan/plans/${planId}/roster`)
+
+        /* COUNT THE ROWS. An empty roster renders the same chrome as a full one, and a shot of
+         * an empty table would pass every check here while showing none of the board. */
+        const rows = w > 600 ? page.getByTestId('roster-rows') : page.getByTestId('roster-rows-mobile')
+        await expect(rows).toBeVisible()
+        const n = await rows.locator(w > 600 ? 'tr' : 'li').count()
+        if (n < 3) throw new Error(`the roster shows ${n} players, so this is not the R01 board`)
+
+        if (wanted('R01')) await shot(page, 'R01', w)
+        /* R06 IS THE PHONE BOARD. At 1440 this page is the R01 table, so a file called R06-1440
+         * would be the desktop screen under a mobile board's name. */
+        if (wanted('R06') && w <= 600) await shot(page, 'R06', w)
+      }
+
+      if (wanted('R02')) {
+        /* A side with nobody on it. The seeded plan has players, so the empty state cannot be
+         * reached by navigating; this makes a plan that has never had an import. */
+        const emptyId = await page.evaluate(async () => {
+          const token = window.localStorage.getItem('fc_token')
+          /* Reuse the side if a previous run already made it. Shooting twice must not leave
+             two identical empty plans behind in the development database. */
+          const mine = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+          if (mine.ok) {
+            const body = (await mine.json()) as { lead: { id: string; sideName: string }[] }
+            const found = body.lead.find((x) => x.sideName === 'Task Force Osprey')
+            if (found) return found.id
+          }
+          const res = await fetch('/plan/api/plans', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              eventName: 'OP: KESTREL RIDGE',
+              sideName: 'Task Force Osprey',
+              startsOn: '2099-04-18',
+            }),
+          })
+          if (!res.ok) return null
+          const body = (await res.json()) as { id: string }
+          return body.id
+        })
+        if (!emptyId) throw new Error('could not make a plan with no players, so R02 cannot be shot')
+
+        await page.goto(`/plan/plans/${emptyId}/roster`)
+        await expect(page.getByTestId('roster-empty')).toBeVisible()
+        await expect(page.getByText('No players yet')).toBeVisible()
+        await shot(page, 'R02', w)
       }
     })
   })

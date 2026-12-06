@@ -73,9 +73,29 @@ public class LibraryFormatsEndToEndTests(PostgreSqlFixture pg) : IClassFixture<P
             .Where(p => p.FactionPlanId == _planId).ToListAsync());
         rows.Should().NotBeEmpty();
 
-        /* THE WHOLE ROSTER AS TEXT must not contain a price, a card or a billing address. The
-         * fixture carries all three, so this can actually fail. */
-        string everything = JsonSerializer.Serialize(rows);
+        /* SCAN THE TEXT THAT CAME FROM THE FILE, not a dump of the whole row.
+         *
+         * This used to serialize every row, GUID keys included, and assert the text did not
+         * contain "4242". A GUID is hexadecimal, so a key can hold those four characters by
+         * chance and the test then failed for a reason with nothing to do with payment data.
+         * Measured on clean master: 2 failures in 20 runs, about one in ten.
+         *
+         * Note which string gave it away. Of the four, only "4242" can occur in a GUID; the
+         * other three contain characters that are not hexadecimal. That is why a random key
+         * read as a payment leak.
+         *
+         * The fixture carries a price, a card and a billing address, so this can still fail
+         * for the real reason. */
+        string everything = string.Join('\n', rows
+            .SelectMany(r => new[] { r.Name, r.Email, r.Callsign, r.TeamAffiliation, r.Role })
+            .Where(v => v is not null));
+        /* A COMPLETENESS GUARD, and this fix needs one badly. Four "does not contain" checks
+         * all pass against an empty string, so narrowing what is scanned could make the test
+         * pass by scanning nothing at all. Prove real imported text is in here first. */
+        everything.Should().Contain("@example.com", "the scan must hold the addresses that were imported");
+        everything.Length.Should().BeGreaterThan(1000, "300 rows of names and addresses is not a short string");
+        everything.Should().NotContain("\"Id\":", "a row dump would put GUID keys back in the scan");
+
         everything.Should().NotContain("95.00", "a price is not on the roster");
         everything.Should().NotContain("4242", "a card number is not on the roster, even masked");
         everything.Should().NotContain("Example Road", "a billing address is not on the roster");

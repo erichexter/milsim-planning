@@ -242,6 +242,11 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         "GET api/plans/{planId:guid}/map-resources",
         "GET api/plans/{planId:guid}/my-assignment",
         "GET api/plans/{planId:guid}/units",
+
+        /* S03's table: a player may "view roster" (#1007). The list itself is theirs to read; the
+         * ADDRESSES are not, and RosterListTests covers that. The CSV export is staff only and
+         * stays out of this list. */
+        "GET api/plans/{planId:guid}/roster",
         "GET api/plans/{planId:guid}/change-requests/mine",
         "POST api/plans/{planId:guid}/change-requests",
 
