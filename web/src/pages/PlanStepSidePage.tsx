@@ -80,9 +80,12 @@ export function PlanStepSidePage() {
         opforLeaderEmail: side.inviteOpforLeader ? side.opforLeaderEmail.trim() || null : null,
         coLeaderEmails: splitEmails(side.coLeaderEmails),
       }),
-    onSuccess: () => {
+    onSuccess: (made) => {
       saveSide(null)
-      navigate('/plans/new/people')
+      /* STEP 3 NEEDS THE PLAN. It previews an import against this side's roster, so it is reached
+       * by id rather than by /plans/new/people, which carried nothing and could only have guessed
+       * which plan had just been made. */
+      navigate(`/plans/${made.id}/people`)
     },
     onError: (e: Error) => setFailed(e instanceof ApiError ? e.message : 'That did not save. Try again.'),
   })

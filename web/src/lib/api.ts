@@ -51,7 +51,10 @@ async function send(path: string, init: RequestInit, token: string): Promise<Res
       credentials: 'omit',
       headers: {
         Accept: 'application/json',
-        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+        /* FormData sets its OWN Content-Type, with the multipart boundary in it. Naming
+         * application/json here made the server read an upload as JSON and refuse it, and the
+         * boundary is generated per request, so it cannot be written out by hand. */
+        ...(init.body && !(init.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
         ...init.headers,
         Authorization: `Bearer ${token}`,
       },
@@ -95,6 +98,9 @@ export const post = <T>(path: string, body?: unknown) =>
 export const patch = <T>(path: string, body: unknown) =>
   api<T>(path, { method: 'PATCH', body: JSON.stringify(body) })
 export const del = <T>(path: string) => api<T>(path, { method: 'DELETE' })
+
+/** A multipart upload. The browser sets Content-Type, so `api` must not. */
+export const upload = <T>(path: string, form: FormData) => api<T>(path, { method: 'POST', body: form })
 
 // ── Planning API shapes ──────────────────────────────────────────────────────
 

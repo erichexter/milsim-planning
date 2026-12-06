@@ -3,6 +3,8 @@ using MilsimPlanning.Api.Auth;
 using MilsimPlanning.Api.Data;
 using MilsimPlanning.Api.Data.Entities;
 using MilsimPlanning.Api.Infrastructure;
+using MilsimPlanning.Api.Notifications;
+using MilsimPlanning.Api.Recruiting;
 using MilsimPlanning.Import;
 
 namespace MilsimPlanning.Api.Import;
@@ -11,8 +13,25 @@ namespace MilsimPlanning.Api.Import;
 /// Writes an import to the roster (#1000). The preview half decides what WOULD happen; this half
 /// does it.
 /// </summary>
-public sealed class ImportCommitService(AppDbContext db, IPlanAccess access, TimeProvider clock)
+public sealed class ImportCommitService(
+    AppDbContext db,
+    IPlanAccess access,
+    TimeProvider clock,
+    RecruitingService recruiting,
+    INotificationQueue notifications,
+    IConfiguration config,
+    IHttpContextAccessor http)
 {
+    /// <summary>
+    /// The most addresses one import may email in a single commit.
+    ///
+    /// <para>A leader who ticks the box is asking for a mail-out to people who have not heard of
+    /// us, and a ticket export is the biggest list they will ever hold. A cap means a wrong file or
+    /// a wrong tick costs a few hundred emails rather than every row in it. Above the cap the
+    /// import still happens and the leader is told nothing was sent.</para>
+    /// </summary>
+    public const int MaxInvitesPerImport = 500;
+
     /// <summary>
     /// THE FIELDS A ROSTER IS ALLOWED TO HOLD, and the reason this is a list rather than a habit.
     ///
@@ -28,7 +47,12 @@ public sealed class ImportCommitService(AppDbContext db, IPlanAccess access, Tim
     public static readonly string[] PersistedFields =
         ["Name", "Email", "Callsign", "TeamAffiliation", "UnitRole", "SquadId", "PlatoonId"];
 
-    public async Task<ImportResult> CommitAsync(Guid planId, ImportPreview preview, CancellationToken ct)
+    /// <param name="emailInvites">
+    /// Send the side's link to every player this import ADDS with an address of their own. False
+    /// unless the leader ticked the box on C03 or R04, which are both drawn unticked.
+    /// </param>
+    public async Task<ImportResult> CommitAsync(Guid planId, ImportPreview preview, bool emailInvites,
+        CancellationToken ct)
     {
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
 
@@ -44,6 +68,7 @@ public sealed class ImportCommitService(AppDbContext db, IPlanAccess access, Tim
             .ToDictionaryAsync(p => p.Email!, StringComparer.OrdinalIgnoreCase, ct);
 
         List<ClaimLink> links = [];
+        List<string> addedAddresses = [];
         int added = 0, updated = 0, places = 0;
 
         foreach (PlayerRow row in preview.Players)
@@ -104,14 +129,74 @@ public sealed class ImportCommitService(AppDbContext db, IPlanAccess access, Tim
             };
             db.EventPlayers.Add(player);
             byEmail[email] = player;
+            addedAddresses.Add(email);
             added++;
         }
 
         await db.SaveChangesAsync(ct);
 
+        int emailed = emailInvites ? await InviteAsync(planId, addedAddresses, ct) : 0;
+
         /* The tokens are returned ONCE, here, and never stored. After this response nobody can
          * recover them, which is the point: the database holds hashes. */
-        return new ImportResult(added, updated, places, links);
+        return new ImportResult(added, updated, places, links, emailed);
+    }
+
+    /// <summary>
+    /// Mails the side's link to the people this import just added.
+    ///
+    /// <para>ONLY the rows that were ADDED, and only the ones with an address of their own. A row
+    /// that updated somebody already on the side has had the link before, and a place to claim has
+    /// no address to send to: its link is handed over by the leader. That is what makes the count
+    /// on the box ("Email the 6 new players") the same number as the mail-out.</para>
+    ///
+    /// <para>Returns how many addresses were queued, which is what the screen reports back.</para>
+    /// </summary>
+    private async Task<int> InviteAsync(Guid planId, List<string> addresses, CancellationToken ct)
+    {
+        if (addresses.Count == 0) return 0;
+        if (addresses.Count > MaxInvitesPerImport)
+            throw new ApiProblemException(400, "tooManyInvites",
+                $"That would email {addresses.Count} people at once. Import the file first, then send the link "
+                + $"from Recruiting. At most {MaxInvitesPerImport} can be emailed by an import.");
+
+        /* The link has to EXIST before it can be sent. A leader who imports before opening
+         * recruiting would otherwise be told the mail went out with nothing in it to click. This is
+         * the same call the Recruiting screen makes, and it is idempotent. */
+        await recruiting.OpenLinkAsync(planId, ct);
+
+        var plan = await db.FactionPlans.AsNoTracking()
+            .Where(p => p.Id == planId)
+            .Select(p => new { p.SideName, p.ShortName, p.EventName, p.JoinSlug })
+            .FirstAsync(ct);
+
+        if (plan.JoinSlug is null) return 0;
+
+        await notifications.EnqueueAsync(new ImportInviteJob(
+            plan.ShortName ?? plan.SideName,
+            plan.EventName,
+            $"{PublicBase()}/plan/join/{plan.JoinSlug}",
+            addresses), ct);
+
+        return addresses.Count;
+    }
+
+    /// <summary>
+    /// Where this Planning lives, for a link somebody opens from their inbox.
+    ///
+    /// <para>Configuration wins, because an email outlives the request that made it and a link built
+    /// from a proxied host header is a link to the proxy. The request is the fallback so a developer
+    /// running this on a laptop still gets a link that works.</para>
+    /// </summary>
+    private string PublicBase()
+    {
+        string? configured = config["Planning:PublicBaseUrl"];
+        if (!string.IsNullOrWhiteSpace(configured)) return configured.TrimEnd('/');
+
+        HttpRequest? request = http.HttpContext?.Request;
+        return request is null
+            ? string.Empty
+            : $"{request.Scheme}://{request.Host}{request.PathBase}".TrimEnd('/');
     }
 
     /// <summary>
@@ -136,4 +221,6 @@ public sealed class ImportCommitService(AppDbContext db, IPlanAccess access, Tim
 /// <summary>A claim link to hand to one person. The token appears here and nowhere else.</summary>
 public sealed record ClaimLink(string Name, string Token);
 
-public sealed record ImportResult(int Added, int Updated, int PlacesToClaim, IReadOnlyList<ClaimLink> Links);
+/// <summary><paramref name="Emailed"/> is 0 unless the leader ticked the box; see <see cref="ImportCommitService"/>.</summary>
+public sealed record ImportResult(
+    int Added, int Updated, int PlacesToClaim, IReadOnlyList<ClaimLink> Links, int Emailed);

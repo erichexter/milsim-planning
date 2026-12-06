@@ -77,6 +77,20 @@ public sealed class NotificationWorker(INotificationQueue queue, IServiceProvide
             case TakeoverRequestedJob takeover:
                 await email.SendAsync(BuildTakeoverRequested(takeover), ct);
                 break;
+            case ImportInviteJob invite:
+            {
+                EmailBatchResult result = await email.SendBatchAsync(
+                    [.. invite.RecipientEmails.Select(to => BuildImportInvite(to, invite))], ct);
+
+                /* SAY WHO MISSED OUT. A batch that half failed is the case a leader has to know
+                 * about: the people who did not get the link are waiting for one, and nothing else
+                 * in the product would ever mention them. */
+                if (result.Failed > 0)
+                    sp.GetRequiredService<ILogger<NotificationWorker>>().LogWarning(
+                        "Import invite for {Side}: {Failed} of {Total} recipients failed",
+                        invite.SideName, result.Failed, result.Outcomes.Count);
+                break;
+            }
         }
     }
 
@@ -97,6 +111,27 @@ public sealed class NotificationWorker(INotificationQueue queue, IServiceProvide
             job.OwnerEmail,
             HeaderSafe(subject),
             EmailHtml.Paragraphs(subject, $"{line1}\n\n{line2}\n\n{line3}", "BLUFOR Planning."),
+            $"{line1}\n\n{line2}\n\n{line3}\n\nBLUFOR Planning.");
+    }
+
+    /// <summary>
+    /// The link email an import sends (C03, R04).
+    ///
+    /// <para>It says who is asking and for which game before it asks for anything, because the
+    /// person reading it gave their address to a ticket seller, not to us. "Confirm your email,
+    /// then you are in" is R04's own sentence for what happens next.</para>
+    /// </summary>
+    internal static OutgoingEmail BuildImportInvite(string to, ImportInviteJob job)
+    {
+        string subject = $"{job.SideName} at {job.EventName}";
+        string line1 = $"You are on the list for {job.SideName} at {job.EventName}.";
+        string line2 = "Open the link to take your place. You confirm your email, pick a callsign, then you are in.";
+        string line3 = job.JoinUrl;
+
+        return new OutgoingEmail(
+            to,
+            HeaderSafe(subject),
+            EmailHtml.Paragraphs(subject, $"{line1}\n\n{line2}", line3, "BLUFOR Planning."),
             $"{line1}\n\n{line2}\n\n{line3}\n\nBLUFOR Planning.");
     }
 

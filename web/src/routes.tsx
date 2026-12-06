@@ -21,6 +21,8 @@ import { CoLeaderInvitePage } from '@/pages/CoLeaderInvitePage'
 import { FactionSettingsPage } from '@/pages/FactionSettingsPage'
 import { RecruitingPage } from '@/pages/RecruitingPage'
 import { RosterPage } from '@/pages/RosterPage'
+import { RosterImportPage } from '@/pages/RosterImportPage'
+import { PlanStepPeoplePage } from '@/pages/PlanStepPeoplePage'
 
 export const makeQueryClient = () =>
   new QueryClient({
@@ -72,6 +74,14 @@ export const routes: RouteObject[] = [
           /* C03b (#1002). The plan sidebar around it is #1009's. */
           { path: '/plans/:planId/recruiting/places', element: <PlacesToClaimPage /> },
           { path: '/plans/:planId/roster', element: <RosterPage /> },
+          /* R03 and R04 (#1001): upload, match columns, check rows, import. The plan sidebar
+           * around it is #1009's. */
+          { path: '/plans/:planId/roster/import', element: <RosterImportPage /> },
+          /* C03 and C03c (#1001), step 3 of Plan my side. The plan already exists by now -- step 2
+           * makes it, because the API needs a side name -- so this step carries its id. A leader
+           * who lands on /plans/new/people after the draft was cleared matches here with the id
+           * "new" and is sent back to step 1 rather than shown a broken screen. */
+          { path: '/plans/:planId/people', element: <PlanStepPeoplePage /> },
           { path: '/confirm-email', element: <ConfirmEmailPage /> },
           { path: '/settings', element: <Navigate to="/settings/account" replace /> },
           { path: '/settings/account', element: <AccountSettingsPage /> },

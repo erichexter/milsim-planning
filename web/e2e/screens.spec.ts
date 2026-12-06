@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { fileURLToPath } from 'node:url'
 import { BARON } from './fixture'
 
 /* THE SCREENSHOT HARNESS (#985).
@@ -51,6 +52,10 @@ const BOARDS: Record<string, string> = {
   C05: 'c05-plan-my-side-1-of-3-the-event',
   C02: 'c02-plan-my-side-2-of-3-your-side',
   C03B: 'c03b-names-only-places-to-claim-facebook-list',
+  C03: 'c03-plan-my-side-3-of-3-your-people-ticket-export',
+  C03C: 'c03c-plan-my-side-3-of-3-paste-names-facebook-going-list',
+  R03: 'r03-import-csv-match-columns',
+  R04: 'r04-import-csv-check-rows',
   A05: 'a05-co-leader-invite-confirm-email-accept',
   S03: 's03-raven-co-leaders-and-permissions',
   E04: 'e04-recruiting-raven-link-imports-cap',
@@ -75,11 +80,49 @@ async function shot(page: Page, id: string, w: number) {
   await page.screenshot({ path: `${DIR}/${id}-${w}.png`, fullPage: true })
 }
 
+/** The import fixtures, the same files e2e/import.spec.ts runs against. */
+const TICKETS = fileURLToPath(new URL('./fixtures/kestrel-ridge-tickets.csv', import.meta.url))
+const SIGNUPS = fileURLToPath(new URL('./fixtures/raven-signups-dec3.csv', import.meta.url))
+
+/** A Facebook "Going" list, pasted whole: the status lines and the buttons come with it. */
+const GOING_LIST = [
+  'Going',
+  '64 Going',
+  'Dana Ruiz',
+  'Going · 2 mutual friends',
+  'Message',
+  'Sam Patel',
+  'Going',
+  'Kai Lund',
+  'Going · Bravo-6 Airsoft',
+  'Add friend',
+  'Rae Lin',
+].join('\n')
+
 async function signIn(page: Page, email = BARON.email, password = BARON.password) {
   await page.goto('/plan/sign-in')
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Password', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Continue' }).click()
+}
+
+/** Signs in and returns Task Force Raven's id. A hard-coded id shoots an error panel the day it drifts. */
+async function ravenPlan(page: Page): Promise<string> {
+  await signIn(page)
+  await page.goto('/plan/plans')
+  await expect(page.getByRole('heading', { name: 'My plans' })).toBeVisible()
+  const planId = await page.evaluate(async () => {
+    const token = window.localStorage.getItem('fc_token')
+    const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+    const body = (await res.json()) as { lead: { id: string; sideName: string; eventName: string }[] }
+    /* KESTREL RIDGE, the side with the seeded roster on it. Two plans carry the Raven side name,
+     * and the other one is empty: importing into it shows every row as new and no updates at all,
+     * which is a different screen from the board. */
+    return body.lead.find((x) => x.eventName.includes('KESTREL RIDGE'))?.id
+      ?? body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
+  })
+  if (!planId) throw new Error('this account leads no side, so there is nothing to import into')
+  return planId
 }
 
 for (const { w, h } of WIDTHS) {
@@ -167,7 +210,7 @@ for (const { w, h } of WIDTHS) {
       const planId = await page.evaluate(async () => {
         const token = window.localStorage.getItem('fc_token')
         const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
-        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        const body = (await res.json()) as { lead: { id: string; sideName: string; eventName: string }[] }
         return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
       })
       if (!planId) throw new Error('this account leads no side, so there are no faction settings to shoot')
@@ -209,7 +252,7 @@ for (const { w, h } of WIDTHS) {
       const planId = await page.evaluate(async () => {
         const token = window.localStorage.getItem('fc_token')
         const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
-        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        const body = (await res.json()) as { lead: { id: string; sideName: string; eventName: string }[] }
         return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
       })
       if (!planId) throw new Error('this account leads no side, so there are no faction settings to shoot')
@@ -355,6 +398,70 @@ for (const { w, h } of WIDTHS) {
       await shot(page, 'C03B', w)
     })
 
+    /* C03 and C03c (#1001), step 3 of Plan my side. It opens TASK FORCE RAVEN's own third step
+     * rather than walking the wizard, which would make a new plan on every run and fill My plans
+     * with debris that shows up on the O01 shot.
+     *
+     * Nothing here is stored: a preview has no write path, and neither shot presses the button
+     * that would commit one. That is what makes these two idempotent. */
+    test('C03 your people, ticket export', async ({ page }) => {
+      test.skip(!wanted('C03'), 'not in SHOTS_BOARDS')
+      const planId = await ravenPlan(page)
+      await page.goto(`/plan/plans/${planId}/people`)
+      await expect(page.getByTestId('plan-step-people')).toBeVisible()
+
+      await page.getByLabel('Ticket export file').setInputFiles(TICKETS)
+
+      /* REAL COUNTS, not a loaded page whose preview never arrived. An empty summary photographs
+       * as a feature that does nothing. */
+      await expect(page.getByTestId('people-counts')).toContainText(/\d+ Raven rows/)
+      await expect(page.getByTestId('buyer-example')).toContainText('3 players')
+      await shot(page, 'C03', w)
+    })
+
+    test('C03c your people, pasted names', async ({ page }) => {
+      test.skip(!wanted('C03C'), 'not in SHOTS_BOARDS')
+      const planId = await ravenPlan(page)
+      await page.goto(`/plan/plans/${planId}/people`)
+      await expect(page.getByTestId('plan-step-people')).toBeVisible()
+
+      await page.getByTestId('source-paste').click()
+      await page.getByLabel(/Going/).fill(GOING_LIST)
+
+      await expect(page.getByTestId('kept-names')).toContainText('Dana Ruiz')
+      await expect(page.getByTestId('people-counts')).toContainText(/\d+ lines/)
+      await shot(page, 'C03C', w)
+    })
+
+    /* R03 and R04 (#1001). The plan sidebar around them is #1009's, so these shoot the panel, as
+     * the E04 and S03 shots do. Neither step writes anything. */
+    test('R03 match columns', async ({ page }) => {
+      test.skip(!wanted('R03'), 'not in SHOTS_BOARDS')
+      const planId = await ravenPlan(page)
+      await page.goto(`/plan/plans/${planId}/roster/import`)
+      await expect(page.getByTestId('roster-import')).toBeVisible()
+
+      await page.getByLabel('Roster file').setInputFiles(SIGNUPS)
+      // REAL rows. A table with no columns in it is a different screen from the board.
+      await expect(page.getByTestId('column-rows').locator('tr')).toHaveCount(7)
+      await shot(page, 'R03', w)
+    })
+
+    test('R04 check rows', async ({ page }) => {
+      test.skip(!wanted('R04'), 'not in SHOTS_BOARDS')
+      const planId = await ravenPlan(page)
+      await page.goto(`/plan/plans/${planId}/roster/import`)
+      await expect(page.getByTestId('roster-import')).toBeVisible()
+
+      await page.getByLabel('Roster file').setInputFiles(SIGNUPS)
+      await expect(page.getByTestId('column-rows').locator('tr')).toHaveCount(7)
+      await page.getByRole('button', { name: /^Check 40 rows$/ }).click()
+
+      await expect(page.getByTestId('check-counts')).toBeVisible()
+      await expect(page.getByTestId('check-rows').locator('tr')).not.toHaveCount(0)
+      await shot(page, 'R04', w)
+    })
+
     test('DS1 tokens', async ({ page }) => {
       test.skip(!wanted('DS1'), 'not in SHOTS_BOARDS')
       await page.goto('/plan/gallery/tokens')
@@ -471,7 +578,7 @@ for (const { w, h } of WIDTHS) {
       const planId = await page.evaluate(async () => {
         const token = window.localStorage.getItem('fc_token')
         const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
-        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        const body = (await res.json()) as { lead: { id: string; sideName: string; eventName: string }[] }
         return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
       })
       if (!planId) throw new Error('this account leads no side, so there is no roster to shoot')
@@ -501,7 +608,7 @@ for (const { w, h } of WIDTHS) {
              two identical empty plans behind in the development database. */
           const mine = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
           if (mine.ok) {
-            const body = (await mine.json()) as { lead: { id: string; sideName: string }[] }
+            const body = (await mine.json()) as { lead: { id: string; sideName: string; eventName: string }[] }
             const found = body.lead.find((x) => x.sideName === 'Task Force Osprey')
             if (found) return found.id
           }

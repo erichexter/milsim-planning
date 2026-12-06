@@ -32,7 +32,12 @@ public sealed class ImportService(AppDbContext db, IPlanAccess access)
     private static readonly string[] AllowedExtensions = [".csv", ".tsv", ".txt", ".xlsx", ".xls"];
 
     /// <summary>What a preview reads from the plan: what is already taken, and which side to keep.</summary>
-    private async Task<ImportOptions> OptionsAsync(Guid planId, CancellationToken ct)
+    /// <param name="allSides">
+    /// True to keep every row. A ticket export holds both sides and is filtered down to ours (board
+    /// C03). A file the leader picked FOR this side is not: its "team" column names a club, not a
+    /// side, and filtering on it matches nothing and quietly imports an empty roster.
+    /// </param>
+    private async Task<ImportOptions> OptionsAsync(Guid planId, bool allSides, CancellationToken ct)
     {
         var plan = await db.FactionPlans
             .AsNoTracking()
@@ -49,14 +54,23 @@ public sealed class ImportService(AppDbContext db, IPlanAccess access)
             .Select(p => p.Email!)
             .ToListAsync(ct);
 
-        List<string> callsigns = await db.EventPlayers.AsNoTracking()
+        var held = await db.EventPlayers.AsNoTracking()
             .Where(p => p.FactionPlanId == planId && p.Callsign != null)
-            .Select(p => p.Callsign!)
+            .Select(p => new { p.Callsign, p.Email })
             .ToListAsync(ct);
+
+        List<string> callsigns = held.Select(p => p.Callsign!).ToList();
+
+        /* WHO HOLDS EACH ONE. A re-import brings the same people back with the same callsigns, and
+         * without an owner every returning player is told their own callsign is taken. */
+        Dictionary<string, string> owners = held
+            .Where(p => p.Email is not null)
+            .GroupBy(p => p.Callsign!, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().Email!, StringComparer.OrdinalIgnoreCase);
 
         return new ImportOptions
         {
-            SideFilter = plan.ShortName,
+            SideFilter = allSides ? null : plan.ShortName,
             /* OfType<string>() rather than a cast: it drops the nulls instead of promising there
               * are none. A plan with no short name is ordinary, and the library must not be handed
               * a null synonym to match sides against. */
@@ -67,21 +81,24 @@ public sealed class ImportService(AppDbContext db, IPlanAccess access)
                 .ToList(),
             ExistingEmails = emails,
             ExistingCallsigns = callsigns,
+            CallsignOwners = owners,
             MaxBytes = MaxBytes,
             MaxRows = MaxRows,
         };
     }
 
     /// <summary>A preview from an uploaded file. Writes nothing.</summary>
-    public async Task<ImportPreview> PreviewFileAsync(Guid planId, Stream data, string fileName, CancellationToken ct)
+    public async Task<ImportPreview> PreviewFileAsync(Guid planId, Stream data, string fileName,
+        IReadOnlyDictionary<int, RosterField>? overrides, bool allSides, CancellationToken ct)
     {
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
         RefuseUnreadableFile(fileName);
-        return ImportEngine.Parse(data, fileName, await OptionsAsync(planId, ct));
+        return WithOverrides(ImportEngine.Parse(data, fileName, await OptionsAsync(planId, allSides, ct)), overrides);
     }
 
     /// <summary>A preview from pasted text. Writes nothing.</summary>
-    public async Task<ImportPreview> PreviewTextAsync(Guid planId, string text, CancellationToken ct)
+    public async Task<ImportPreview> PreviewTextAsync(Guid planId, string text,
+        IReadOnlyDictionary<int, RosterField>? overrides, bool allSides, CancellationToken ct)
     {
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
 
@@ -94,7 +111,33 @@ public sealed class ImportService(AppDbContext db, IPlanAccess access)
         if (System.Text.Encoding.UTF8.GetByteCount(text) > MaxBytes)
             throw new ApiProblemException(413, "tooBig", $"That is over {MaxBytes / (1024 * 1024)} MB. Upload the file instead.");
 
-        return ImportEngine.ParseText(text, "pasted.txt", await OptionsAsync(planId, ct));
+        /* A PASTE IS NEVER SIDE-FILTERED, whatever the caller asked for.
+         *
+         * A pasted list has no side column. The reader synthesises a Team one, and a single line
+         * like "Going · Bravo-6 Airsoft" puts a club name in it. That is enough to make the filter
+         * look possible, so every row is compared against "Raven", every row fails, and the leader
+         * gets an empty import: 222 lines in, 0 names out, with the only hint a filter line nobody
+         * asked for. The library already guards the case where the column is entirely empty; one
+         * value is all it takes to get past that guard.
+         *
+         * A leader pasting their own group's names is not sorting two sides apart. The side filter
+         * belongs to a ticket export, which really does hold both. */
+        return WithOverrides(
+            ImportEngine.ParseText(text, "pasted.txt", await OptionsAsync(planId, allSides: true, ct)), overrides);
+    }
+
+    /// <summary>
+    /// Applies the leader's column choices from "Match columns" (board R03).
+    ///
+    /// <para>The preview is REBUILT by the library rather than patched here, so the counts, the
+    /// merged repeats and the row numbers on the next screen are the ones the corrected mapping
+    /// really produces. A locked column is still refused by the library, whatever was asked
+    /// for.</para>
+    /// </summary>
+    private static ImportPreview WithOverrides(ImportPreview preview, IReadOnlyDictionary<int, RosterField>? overrides)
+    {
+        if (overrides is null || overrides.Count == 0) return preview;
+        return ImportEngine.Apply(preview, new MappingOverrides { ByIndex = overrides.ToDictionary() });
     }
 
     /// <summary>
