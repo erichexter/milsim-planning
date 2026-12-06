@@ -50,7 +50,7 @@ export function LeaveDialog({ blocker, what }: { blocker: ReturnType<typeof useB
           <p className="mt-3 text-[15px] leading-relaxed">Your changes to “{what}” are not saved. If you leave, they are lost.</p>
           {!online && (
             <p className="mt-3 text-[14px] leading-relaxed text-muted">
-              You are offline: Save is off until you reconnect. Your text is kept on this device, even if the tab closes.
+              You are offline: Save draft is off until you reconnect. Your text is kept on this device, even if the tab closes.
             </p>
           )}
           <div className="mt-8 flex flex-wrap justify-end gap-3">
