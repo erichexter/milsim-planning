@@ -32,6 +32,8 @@ const WIDTHS = [
 
 /** id -> the exported board PNG slug it answers. */
 const BOARDS: Record<string, string> = {
+  M01: 'm01-family-landing',
+  M02: 'm02-family-landing',
   DS1: 'ds1-tokens-family',
   DS2: 'ds2-components',
   A01: 'a01-sign-in-or-create-account',
@@ -75,6 +77,18 @@ for (const { w, h } of WIDTHS) {
     /* DS1 and DS2 first. Neither needs an account, so when sign-in is broken these are still the
      * shots that come out -- and a token or contrast regression is exactly the kind of fault that
      * breaks sign-in and the design boards together. */
+    /* M01/M02, the landing page. Signed OUT -- that is the whole point of it, and a signed-in
+     * session would redirect to My plans and photograph the wrong screen entirely. */
+    test('M01/M02 landing', async ({ page }) => {
+      test.skip(!wanted('M01') && !wanted('M02'), 'not in SHOTS_BOARDS')
+      await page.goto('/plan/')
+      await expect(page.getByTestId('landing')).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Run your side like a unit.' })).toBeVisible()
+      // M01 is the desktop board, M02 the mobile one, and they carry DIFFERENT copy.
+      if (wanted('M01')) await shot(page, 'M01', w)
+      if (wanted('M02')) await shot(page, 'M02', w)
+    })
+
     test('DS1 tokens', async ({ page }) => {
       test.skip(!wanted('DS1'), 'not in SHOTS_BOARDS')
       await page.goto('/plan/gallery/tokens')

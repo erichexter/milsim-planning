@@ -1,7 +1,7 @@
 import { Navigate, type RouteObject } from 'react-router'
 import { QueryClient } from '@tanstack/react-query'
 import { AppShell } from '@/components/AppShell'
-import { Root, SessionOnly } from '@/components/RouteShells'
+import { HomeOrLanding, Root, SessionOnly } from '@/components/RouteShells'
 import { SessionExpiredError } from '@/lib/session'
 import { ApiError } from '@/lib/api'
 import { SignInPage } from '@/pages/SignInPage'
@@ -26,11 +26,18 @@ export const makeQueryClient = () =>
   },
 })
 
+
 export const routes: RouteObject[] = [
   {
     element: <Root />,
     children: [
-      { path: '/', element: <Navigate to="/plans" replace /> },
+      /* M01/M02 for a visitor, My plans for somebody already signed in (#991).
+        *
+        * The landing page sells Planning to a faction leader who has not decided yet. Showing it
+        * to a leader who signed in this morning wastes the one screen they came for, and
+        * redirecting a VISITOR to /plans sent them to a sign-in page with no idea what they were
+        * signing in to. */
+      { path: '/', element: <HomeOrLanding /> },
       { path: '/sign-in', element: <SignInPage /> },
       /* The DS2 component gallery (#976), outside the session on purpose: the screenshot harness
        * must be able to shoot it even when sign-in is broken, which is when a token regression is
