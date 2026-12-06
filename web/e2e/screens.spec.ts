@@ -160,6 +160,17 @@ for (const { w, h } of WIDTHS) {
         await page.getByLabel('Name').fill(`${BARON.displayName} (${BARON.callsign})`)
         await context.setOffline(true)
         await expect(page.getByText(/You are offline/)).toBeVisible()
+
+        /* The board draws X01 with the LEAVE DIALOG OPEN, not just the banner -- it is the one
+         * screen where being offline and being about to lose work meet, and the dialog carries
+         * the sentence explaining why nothing saved. A screenshot of the banner alone is a
+         * different screen from the board it is filed against. */
+        await page.evaluate(() => window.scrollTo(0, 0))
+        if (w > 600) await page.getByRole('link', { name: 'My plans' }).click()
+        else await page.getByRole('link', { name: 'BLUFOR Planning home' }).click()
+        await expect(page.getByText('Leave without saving?')).toBeVisible()
+        await expect(page.getByText(/Save draft is off until you reconnect/)).toBeVisible()
+
         await shot(page, 'X01', w)
         await context.setOffline(false)
       }
