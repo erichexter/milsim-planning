@@ -157,11 +157,18 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Property<DateTimeOffset?>("ClaimedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("ClaimedByName")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Email")
                         .HasColumnType("text");
 
                     b.Property<Guid>("FactionPlanId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("ImportSource")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<DateTimeOffset?>("InvitationDeclinedAt")
                         .HasColumnType("timestamp with time zone");

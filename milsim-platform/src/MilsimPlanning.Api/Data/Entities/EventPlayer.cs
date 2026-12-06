@@ -123,6 +123,25 @@ public class EventPlayer
     /// <summary>Set when the leader withdraws the place. A revoked place cannot be claimed.</summary>
     public DateTimeOffset? ClaimRevokedAt { get; set; }
 
+    /// <summary>
+    /// Where this name came from, for C03b's FROM column (#1002): "Facebook event", "Group text",
+    /// "Group post", "Ticket export".
+    ///
+    /// <para>A leader pasting a Going list and then a group text cannot tell the two apart a week
+    /// later, and "who have I already asked" is the question this column answers.</para>
+    /// </summary>
+    public string? ImportSource { get; set; }
+
+    /// <summary>
+    /// Set when somebody picked this NAME off the shared list rather than opening their own claim
+    /// link (#1002, C03b).
+    ///
+    /// <para>The board separates the two: "a name picked from the list waits for you or a
+    /// co-leader; a player who opens their own claim link is in at once". Only the leader knows
+    /// which name belongs to whom, so a stranger picking "Sam Patel" has to be checked.</para>
+    /// </summary>
+    public bool ClaimedByName { get; set; }
+
     /// <summary>A place nobody has taken yet: no email, and a live token.</summary>
     public bool IsPlaceToClaim => Email is null;
 

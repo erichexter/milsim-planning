@@ -3,6 +3,7 @@ using MilsimPlanning.Api.Auth;
 using MilsimPlanning.Api.Data;
 using MilsimPlanning.Api.Data.Entities;
 using MilsimPlanning.Api.Infrastructure;
+using MilsimPlanning.Api.Plans;
 
 namespace MilsimPlanning.Api.Recruiting;
 
@@ -14,7 +15,8 @@ namespace MilsimPlanning.Api.Recruiting;
 /// already on the side.</para>
 /// </summary>
 public sealed class RecruitingService(
-    AppDbContext db, IPlanAccess access, ConfirmedEmailGate gate, ICurrentUser me, TimeProvider clock)
+    AppDbContext db, IPlanAccess access, ConfirmedEmailGate gate, ICurrentUser me,
+    IActivityLog activity, TimeProvider clock)
 {
     /// <summary>
     /// How long a held place lasts. The board: "An offer lasts 48 hours, or until the link closes
@@ -360,6 +362,71 @@ public sealed class RecruitingService(
         return new JoinOutcome(planId, RosterStatus.OnTheSide, AlreadyOnTheList: true);
     }
 
+    // ── Places to claim, C03b (#1002) ─────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Every place to claim on a side, for the leader's C03b list.
+    ///
+    /// <para>Staff only, and it carries the addresses, because the point of the screen is deciding
+    /// whether the person who picked "Sam Patel" really is Sam Patel.</para>
+    /// </summary>
+    public async Task<PlacesView> PlacesAsync(Guid planId, CancellationToken ct)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        FactionPlan plan = await PlanAsync(planId, ct);
+        DateTimeOffset now = clock.GetUtcNow();
+
+        var rows = await db.EventPlayers.AsNoTracking()
+            .Where(p => p.FactionPlanId == planId && p.ClaimTokenHash != null)
+            .OrderBy(p => p.Name)
+            .Select(p => new PlaceRow(
+                p.Id,
+                p.Name,
+                p.ImportSource,
+                p.ClaimedAt == null
+                    ? (p.ClaimRevokedAt != null || p.ClaimTokenExpiresAt <= now ? "closed" : "open")
+                    : p.ClaimedByName ? "needsApproval" : "claimedByOwnLink",
+                p.Email,
+                p.Callsign,
+                p.AccountId != null))
+            .ToListAsync(ct);
+
+        return new PlacesView(
+            plan.ShortName ?? plan.SideName,
+            plan.JoinSlug,
+            rows,
+            rows.Count(r => r.Status == "open"),
+            rows.Count(r => r.Status is "needsApproval" or "claimedByOwnLink"),
+            rows.Count(r => r.Status == "needsApproval"));
+    }
+
+    /// <summary>
+    /// "Not him": the leader says the claimer is not the person on their list.
+    ///
+    /// <para>The place goes back to OPEN rather than being deleted, with its name intact. The
+    /// person on the leader's list has not stopped existing because a stranger guessed their
+    /// name.</para>
+    /// </summary>
+    public async Task ReopenPlaceAsync(Guid planId, Guid placeId, CancellationToken ct)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+
+        EventPlayer place = await db.EventPlayers
+            .FirstOrDefaultAsync(p => p.Id == placeId && p.FactionPlanId == planId, ct)
+            ?? throw new ApiProblemException(404, "noSuchPlace", "That place is not on this side.");
+
+        if (!place.ClaimedByName || place.Status != RosterStatus.WaitingForApproval)
+            throw new ApiProblemException(409, "notWaiting", "That place is not waiting for you.");
+
+        place.Email = null;
+        place.AccountId = null;
+        place.ClaimedAt = null;
+        place.ClaimedByName = false;
+        place.Status = RosterStatus.OnTheSide;
+        activity.Record(planId, "roster.placeReopened", place.Name);
+        await db.SaveChangesAsync(ct);
+    }
+
     // ── Shared rules ──────────────────────────────────────────────────────────────────────────
 
     /// <summary>
@@ -425,3 +492,11 @@ public sealed record JoinPageView(
     bool IsOpen, int? PlacesLeft, bool WaitlistWhenFull);
 
 public sealed record JoinOutcome(Guid PlanId, RosterStatus Status, bool AlreadyOnTheList);
+
+/// <summary>One row of C03b (#1002).</summary>
+public sealed record PlaceRow(
+    Guid Id, string Name, string? From, string Status, string? Email, string? Callsign, bool HasAccount);
+
+public sealed record PlacesView(
+    string SideName, string? Slug, IReadOnlyList<PlaceRow> Places,
+    int Open, int Claimed, int NeedApproval);
