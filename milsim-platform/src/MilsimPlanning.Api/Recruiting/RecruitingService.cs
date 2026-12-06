@@ -146,6 +146,17 @@ public sealed class RecruitingService(
         DateTimeOffset now = clock.GetUtcNow();
         int taken = await PlacesTakenAsync(plan.Id, ct);
 
+        /* P01's hero says who is inviting you: "BARON invites you to join BLUFOR". That is the
+         * owner's CALLSIGN, which is what a player in a Facebook group recognises. Their name
+         * and address stay out of it. */
+        string? invitedBy = await db.FactionStaff.AsNoTracking()
+            .Where(f => f.FactionPlanId == plan.Id && f.Role == StaffRole.Owner)
+            .Join(db.EventPlayers.AsNoTracking(),
+                f => new { f.FactionPlanId, f.AccountId },
+                e => new { e.FactionPlanId, AccountId = e.AccountId ?? Guid.Empty },
+                (f, e) => e.Callsign)
+            .FirstOrDefaultAsync(ct);
+
         return new JoinPageView(
             SideName: plan.SideName,
             EventName: plan.EventName,
@@ -153,7 +164,15 @@ public sealed class RecruitingService(
             EndsOn: plan.EndsOn,
             IsOpen: IsLinkOpen(plan, now),
             PlacesLeft: plan.Cap is { } cap ? Math.Max(0, cap - taken) : null,
-            WaitlistWhenFull: plan.WaitlistWhenFull);
+            WaitlistWhenFull: plan.WaitlistWhenFull,
+            InvitedBy: invitedBy,
+            About: plan.Description,
+            FieldName: plan.FieldName,
+            TicketUrl: plan.EventSiteUrl,
+            Cap: plan.Cap,
+            Taken: taken,
+            ClosesAt: plan.JoinLinkClosesAt,
+            ApproveOffListJoins: plan.ApproveOffListJoins);
     }
 
     /// <summary>
@@ -492,9 +511,23 @@ public sealed record RecruitingView(
      * dozen posts a day and "we are recruiting" tells nobody which game. */
     string? EventName = null, DateOnly? StartsOn = null);
 
+/// <summary>
+/// The public join page, P01 (#1005).
+///
+/// <para>EVERY FIELD HERE IS PUBLIC. The page sits behind a link in a Facebook group, so anybody
+/// who has the link sees all of it, signed in or not. The roster, the addresses on it and the
+/// opposing side's details are not here and must never be added.</para>
+///
+/// <para>The counts ARE here, unlike the shared link's preview card. This page is fetched live
+/// every time, so a count on it is right; a count baked into a cached preview is not.</para>
+/// </summary>
 public sealed record JoinPageView(
     string SideName, string EventName, DateOnly? StartsOn, DateOnly? EndsOn,
-    bool IsOpen, int? PlacesLeft, bool WaitlistWhenFull);
+    bool IsOpen, int? PlacesLeft, bool WaitlistWhenFull,
+    /* P01's own blocks, in the order the board draws them. */
+    string? InvitedBy = null, string? About = null, string? FieldName = null,
+    string? TicketUrl = null, int? Cap = null, int Taken = 0,
+    DateTimeOffset? ClosesAt = null, bool ApproveOffListJoins = true);
 
 public sealed record JoinOutcome(Guid PlanId, RosterStatus Status, bool AlreadyOnTheList);
 
