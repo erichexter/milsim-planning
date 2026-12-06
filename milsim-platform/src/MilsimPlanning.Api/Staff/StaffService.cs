@@ -3,6 +3,7 @@ using MilsimPlanning.Api.Auth;
 using MilsimPlanning.Api.Data;
 using MilsimPlanning.Api.Data.Entities;
 using MilsimPlanning.Api.Infrastructure;
+using MilsimPlanning.Api.Notifications;
 using MilsimPlanning.Api.Plans;
 
 namespace MilsimPlanning.Api.Staff;
@@ -12,7 +13,7 @@ namespace MilsimPlanning.Api.Staff;
 /// </summary>
 public sealed class StaffService(
     AppDbContext db, IPlanAccess access, ConfirmedEmailGate gate, ICurrentUser me,
-    IActivityLog activity, TimeProvider clock)
+    IActivityLog activity, INotificationQueue notifications, TimeProvider clock)
 {
     // ── The leader's side ─────────────────────────────────────────────────────────────────────
 
@@ -272,6 +273,161 @@ public sealed class StaffService(
         await db.SaveChangesAsync(ct);
     }
 
+    // ── Taking a side over (#1011, Q21) ───────────────────────────────────────────────────────
+
+    /// <summary>
+    /// A co-leader asks to take the side over.
+    ///
+    /// <para>S03: "A co-leader can ask to take over Raven. BARON is emailed; with no answer in 72
+    /// hours, the co-leader becomes owner." Asking does not move anything. Silence does.</para>
+    /// </summary>
+    public async Task<TakeoverView> RequestTakeoverAsync(Guid planId, CancellationToken ct)
+    {
+        PlanRole role = await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        if (role == PlanRole.Owner)
+            throw new ApiProblemException(409, "alreadyOwner", "You already lead this side.");
+
+        await SettleTakeoversAsync(planId, ct);
+        DateTimeOffset now = clock.GetUtcNow();
+
+        TakeoverRequest? open = await db.TakeoverRequests
+            .FirstOrDefaultAsync(t => t.FactionPlanId == planId
+                                      && t.DeclinedAt == null && t.CompletedAt == null && t.WithdrawnAt == null, ct);
+
+        if (open is not null)
+            throw new ApiProblemException(409, "alreadyAsked",
+                open.RequestedByAccountId == me.AccountId
+                    ? "You have already asked. The faction leader has until the date shown to answer."
+                    : "Another co-leader has already asked to take this side over.");
+
+        FactionStaff owner = await db.FactionStaff
+            .FirstAsync(st => st.FactionPlanId == planId && st.Role == StaffRole.Owner, ct);
+
+        TakeoverRequest request = new()
+        {
+            FactionPlanId = planId,
+            RequestedByAccountId = me.AccountId,
+            OwnerAccountId = owner.AccountId,
+            RequestedAt = now,
+            AutoApproveAt = now + TakeoverRequest.Window,
+        };
+
+        db.TakeoverRequests.Add(request);
+        activity.Record(planId, "staff.takeoverRequested", me.AccountId.ToString());
+        await db.SaveChangesAsync(ct);
+
+        /* The owner is told. This is the whole protection: three days of silence hands the side
+         * over, so the one email that starts the clock has to go. */
+        string ownerEmail = await db.Accounts.Where(a => a.Id == owner.AccountId).Select(a => a.Email).FirstAsync(ct);
+        string asker = await db.Accounts.Where(a => a.Id == me.AccountId)
+            .Select(a => a.DisplayName ?? a.Email).FirstAsync(ct);
+        string side = await db.FactionPlans.Where(p => p.Id == planId)
+            .Select(p => p.ShortName ?? p.SideName).FirstAsync(ct);
+
+        await notifications.EnqueueAsync(
+            new TakeoverRequestedJob(ownerEmail, asker, side, request.AutoApproveAt), ct);
+
+        return await TakeoverAsync(planId, ct);
+    }
+
+    /// <summary>The owner says no. That ends it, and the side does not move.</summary>
+    public async Task<TakeoverView> DeclineTakeoverAsync(Guid planId, CancellationToken ct)
+    {
+        await access.RequireAsync(planId, PlanRole.Owner, ct);
+        await SettleTakeoversAsync(planId, ct);
+
+        TakeoverRequest request = await db.TakeoverRequests
+            .FirstOrDefaultAsync(t => t.FactionPlanId == planId
+                                      && t.DeclinedAt == null && t.CompletedAt == null && t.WithdrawnAt == null, ct)
+            ?? throw new ApiProblemException(404, "noRequest", "Nobody has asked to take this side over.");
+
+        request.DeclinedAt = clock.GetUtcNow();
+        activity.Record(planId, "staff.takeoverDeclined", request.RequestedByAccountId.ToString());
+        await db.SaveChangesAsync(ct);
+        return await TakeoverAsync(planId, ct);
+    }
+
+    /// <summary>The co-leader changes their mind before it is decided.</summary>
+    public async Task<TakeoverView> WithdrawTakeoverAsync(Guid planId, CancellationToken ct)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+
+        TakeoverRequest request = await db.TakeoverRequests
+            .FirstOrDefaultAsync(t => t.FactionPlanId == planId && t.RequestedByAccountId == me.AccountId
+                                      && t.DeclinedAt == null && t.CompletedAt == null && t.WithdrawnAt == null, ct)
+            ?? throw new ApiProblemException(404, "noRequest", "You have not asked to take this side over.");
+
+        request.WithdrawnAt = clock.GetUtcNow();
+        activity.Record(planId, "staff.takeoverWithdrawn", me.AccountId.ToString());
+        await db.SaveChangesAsync(ct);
+        return await TakeoverAsync(planId, ct);
+    }
+
+    /// <summary>What S03 shows about a request, for whoever is looking.</summary>
+    public async Task<TakeoverView> TakeoverAsync(Guid planId, CancellationToken ct)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        await SettleTakeoversAsync(planId, ct);
+
+        TakeoverRequest? open = await db.TakeoverRequests.AsNoTracking()
+            .FirstOrDefaultAsync(t => t.FactionPlanId == planId
+                                      && t.DeclinedAt == null && t.CompletedAt == null && t.WithdrawnAt == null, ct);
+
+        if (open is null) return new TakeoverView(false, null, null, false);
+
+        string asker = await db.Accounts.Where(a => a.Id == open.RequestedByAccountId)
+            .Select(a => a.DisplayName ?? a.Email).FirstAsync(ct);
+
+        return new TakeoverView(true, asker, open.AutoApproveAt, open.RequestedByAccountId == me.AccountId);
+    }
+
+    /// <summary>
+    /// Hand the side to anybody whose 72 hours have run out.
+    ///
+    /// <para>Called at the top of every takeover path, rather than from a timer. The co-leader
+    /// waiting is the person who looks, and the owner answering is the other, so the two people
+    /// who care are exactly the two who settle it.</para>
+    /// </summary>
+    public async Task SettleTakeoversAsync(Guid planId, CancellationToken ct)
+    {
+        DateTimeOffset now = clock.GetUtcNow();
+
+        List<TakeoverRequest> due = await db.TakeoverRequests
+            .Where(t => t.FactionPlanId == planId
+                        && t.DeclinedAt == null && t.CompletedAt == null && t.WithdrawnAt == null
+                        && t.AutoApproveAt <= now)
+            .ToListAsync(ct);
+
+        foreach (TakeoverRequest request in due)
+        {
+            FactionStaff? next = await db.FactionStaff
+                .FirstOrDefaultAsync(st => st.FactionPlanId == planId
+                                           && st.AccountId == request.RequestedByAccountId, ct);
+
+            /* They may have been removed while the clock ran. The request simply ends: handing a
+             * side to somebody who no longer leads it would be worse than doing nothing. */
+            if (next is null)
+            {
+                request.WithdrawnAt = now;
+                continue;
+            }
+
+            FactionStaff current = await db.FactionStaff
+                .FirstAsync(st => st.FactionPlanId == planId && st.Role == StaffRole.Owner, ct);
+
+            /* BOTH ROWS TOGETHER, as in TransferOwnershipAsync: a unique index allows one owner
+             * per plan, so two saves would hit it halfway. */
+            current.Role = StaffRole.CoLeader;
+            next.Role = StaffRole.Owner;
+            request.CompletedAt = now;
+
+            activity.Record(planId, "staff.takeoverCompleted",
+                $"{request.RequestedByAccountId} took over after 72 hours of silence");
+        }
+
+        if (due.Count > 0) await db.SaveChangesAsync(ct);
+    }
+
     // ── Shared ────────────────────────────────────────────────────────────────────────────────
 
     /// <summary>
@@ -313,3 +469,6 @@ public sealed record InvitePageView(
     DateOnly? StartsOn, DateOnly? EndsOn, string? FieldName, string Email, DateTimeOffset ExpiresAt);
 
 public sealed record AcceptOutcome(Guid PlanId);
+
+/// <summary>What S03 shows about a takeover (#1011).</summary>
+public sealed record TakeoverView(bool IsOpen, string? RequestedBy, DateTimeOffset? AutoApproveAt, bool IsMine);

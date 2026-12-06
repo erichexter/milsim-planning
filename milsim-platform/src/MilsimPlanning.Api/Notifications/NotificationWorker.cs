@@ -74,7 +74,30 @@ public sealed class NotificationWorker(INotificationQueue queue, IServiceProvide
             case RosterChangeDecisionJob decision:
                 await email.SendAsync(BuildRosterDecision(decision), ct);
                 break;
+            case TakeoverRequestedJob takeover:
+                await email.SendAsync(BuildTakeoverRequested(takeover), ct);
+                break;
         }
+    }
+
+    /// <summary>
+    /// The one email that starts the 72 hour clock (#1011). It says what was asked, by whom, when
+    /// it happens, and how to stop it, because the owner may be reading it on a phone between other
+    /// things and has three days to act.
+    /// </summary>
+    internal static OutgoingEmail BuildTakeoverRequested(TakeoverRequestedJob job)
+    {
+        string when = job.AutoApproveAt.UtcDateTime.ToString("dddd d MMMM, HH:mm 'UTC'");
+        string subject = $"{job.RequestedBy} asked to take over {job.SideName}";
+        string line1 = $"{job.RequestedBy} asked to become the faction leader of {job.SideName}.";
+        string line2 = $"If you do not answer by {when}, they become the leader and you become a co-leader.";
+        string line3 = "Open Faction settings to say no, or to hand it over now.";
+
+        return new OutgoingEmail(
+            job.OwnerEmail,
+            HeaderSafe(subject),
+            EmailHtml.Paragraphs(subject, $"{line1}\n\n{line2}\n\n{line3}", "BLUFOR Planning."),
+            $"{line1}\n\n{line2}\n\n{line3}\n\nBLUFOR Planning.");
     }
 
     internal static OutgoingEmail BuildBlast(string to, BlastNotificationJob job) =>

@@ -117,3 +117,67 @@ describe('S03: Faction settings, Staff (#1010)', () => {
     expect(await screen.findByText(/could not be loaded/i, undefined, { timeout: 5000 })).toBeInTheDocument()
   })
 })
+
+describe('S03: taking the side over (#1011)', () => {
+  const NO_REQUEST = { isOpen: false, requestedBy: null, autoApproveAt: null, isMine: false }
+  const OPEN = {
+    isOpen: true, requestedBy: 'Jo Park',
+    autoApproveAt: '2099-12-09T18:00:00Z', isMine: false,
+  }
+
+  const mountWith = (
+    takeover: object,
+    me = 'jo.park@example.com',
+    extra: Record<string, (init?: RequestInit) => Response> = {},
+  ) => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({
+        'GET /plan/api/account': () => json({ ...ACCOUNT, email: me }),
+        [API]: () => json(VIEW),
+        'GET /plan/api/plans/p1/staff/takeover': () => json(takeover),
+        ...extra,
+      }),
+    )
+    renderAt(ROUTE)
+  }
+
+  it('states the rule whether or not anybody has asked', async () => {
+    // It is the rule. A leader should read it before it matters, not only once it does.
+    mountWith(NO_REQUEST)
+    expect(await screen.findByText(/with no answer in\s+72 hours/)).toBeInTheDocument()
+  })
+
+  it('offers a co-leader the ask', async () => {
+    mountWith(NO_REQUEST, 'jo.park@example.com')   // Jo is the co-leader in VIEW
+    expect(await screen.findByRole('button', { name: 'Ask to take over' })).toBeInTheDocument()
+  })
+
+  it('does not offer the ask to the leader, who already has the side', async () => {
+    /* A separate test, not a second render in the one above: rendering twice leaves both trees
+     * in the document, and the assertion then reads the first one. */
+    mountWith(NO_REQUEST, 'ctan@example.com')      // Chris is the owner
+    await screen.findByTestId('takeover')
+    expect(screen.queryByRole('button', { name: 'Ask to take over' })).not.toBeInTheDocument()
+  })
+
+  it('tells the leader who asked and when it happens', async () => {
+    mountWith(OPEN, 'ctan@example.com')
+    const line = await screen.findByTestId('takeover-open')
+    expect(line).toHaveTextContent('Jo Park')
+    expect(line).toHaveTextContent(/Without an answer it happens on/)
+    expect(screen.getByRole('button', { name: 'No, I am still here' })).toBeInTheDocument()
+  })
+
+  it('lets the co-leader who asked withdraw', async () => {
+    mountWith({ ...OPEN, isMine: true }, 'jo.park@example.com')
+    expect(await screen.findByRole('button', { name: 'Withdraw my request' })).toBeInTheDocument()
+    // And they are not offered the ask twice.
+    expect(screen.queryByRole('button', { name: 'Ask to take over' })).not.toBeInTheDocument()
+  })
+
+  it('does not offer the leader a withdraw for somebody else\'s request', async () => {
+    mountWith(OPEN, 'ctan@example.com')
+    await screen.findByTestId('takeover-open')
+    expect(screen.queryByRole('button', { name: 'Withdraw my request' })).not.toBeInTheDocument()
+  })
+})
