@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { AlertTriangle, Plus, RotateCw } from 'lucide-react'
+import { AlertTriangle, Check, Flag, Plus, RotateCw } from 'lucide-react'
 import { Invitations } from '@/components/Invitations'
 import { Button, Card, Chip, Note } from '@/components/ui'
 import { useAccount } from '@/hooks/useAccount'
@@ -28,25 +28,122 @@ function isPast(p: PlanSummary, today: string) {
   return !!last && last < today
 }
 
+/** O01's date block: the month over the day, in its own tile. Desktop only; O03 has no tile. */
+function DateTile({ on }: { on: string | null }) {
+  if (!on) return null
+  const d = new Date(`${on}T00:00:00`)
+  return (
+    <span
+      className="hidden h-[72px] w-[72px] shrink-0 flex-col items-center justify-center rounded-[10px] bg-raised md:flex"
+      aria-hidden
+    >
+      <span className="text-[11.5px] font-bold uppercase tracking-wider text-muted">
+        {d.toLocaleString('en-US', { month: 'short' })}
+      </span>
+      <span className="text-[26px] font-bold leading-none">{d.getDate()}</span>
+    </span>
+  )
+}
+
 function PlanCard({ plan }: { plan: PlanSummary }) {
   const status = STATUS[plan.status]
   return (
     <li>
       <Card className="flex items-center gap-4 p-4 md:p-5">
+        <DateTile on={plan.startsOn} />
         <span className="h-14 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: plan.sideColor }} aria-hidden />
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[17px] font-semibold">{plan.sideName}</div>
+          <div className="flex items-center gap-3">
+            <span className="truncate text-[17px] font-semibold">{plan.sideName}</span>
+            <Chip tone={status.tone}>{status.label}</Chip>
+          </div>
           <div className="truncate text-[14px] text-muted">
             {plan.eventName} · {formatDates(plan.startsOn, plan.endsOn)}
             {plan.fieldName ? ` · ${plan.fieldName}` : ''}
           </div>
+          <div className="truncate text-[14px]">you are {ROLE_LABEL[plan.myRole]}</div>
         </div>
-        <div className="hidden flex-col items-end gap-1.5 sm:flex">
-          <Chip tone={status.tone}>{status.label}</Chip>
-          <span className="text-[13px] text-muted">{ROLE_LABEL[plan.myRole]}</span>
-        </div>
+        {/* O01 puts an Open button on each row. O03 does not: there the whole card is the target,
+          * so the button is desktop-only rather than shrunk down. */}
+        <Button variant="ghost" className="hidden md:inline-flex" disabled title="Opens in the next release">
+          Open
+        </Button>
       </Card>
     </li>
+  )
+}
+
+/**
+ * O02: what somebody sees before they have any plans.
+ *
+ * Every word is read off the board. This screen is where a faction leader decides whether the
+ * product is for them, so a sentence that promises something M1 does not ship costs more here
+ * than anywhere else.
+ */
+function FirstRun() {
+  return (
+    <div data-testid="first-run" className="mt-10 flex flex-col gap-8">
+      <div className="flex flex-col gap-3">
+        <h2 className="m-0 text-[32px] font-bold leading-tight">Run your side like a unit</h2>
+        <p className="m-0 max-w-[68ch] text-[15.5px] text-muted">
+          You lead a faction at an event. Recruit your people, build platoons and squads, write the
+          OPORD, draw your map, and send it to BLUFOR Tracking for game day. Nobody else has to use
+          BLUFOR.
+        </p>
+      </div>
+
+      <Card className="flex flex-col gap-4 border-button p-6">
+        <div className="flex items-start gap-4">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] bg-raised" aria-hidden>
+            <Flag size={20} className="text-link" />
+          </span>
+          <div className="flex flex-col gap-1">
+            <h3 className="m-0 text-[21px] font-bold">Plan my side for an event</h3>
+            <p className="m-0 max-w-[62ch] text-[14.5px] text-muted">
+              Event name, date and field, your side&rsquo;s name, your people. About two minutes,
+              then your recruiting link is ready.
+            </p>
+          </div>
+        </div>
+        <ul className="m-0 flex list-none flex-col gap-2 p-0 md:flex-row md:gap-10">
+          {['Paste names from Facebook', 'Your own cap and waitlist', 'Private to your side'].map((t) => (
+            <li key={t} className="flex items-center gap-2 text-[14.5px]">
+              <Check size={16} aria-hidden className="shrink-0 text-ok" />
+              {t}
+            </li>
+          ))}
+        </ul>
+        {/* #993 builds the wizard this opens. Disabled rather than linked to a page that does not
+          * exist: a first-run screen whose one button 404s is worse than one that says "not yet". */}
+        <Button className="self-start" disabled title="Plan my side opens in the next release">
+          Plan my side
+        </Button>
+      </Card>
+
+      <div className="flex flex-col gap-6 border-t border-line pt-7">
+        <div className="flex flex-col gap-1">
+          <h3 className="m-0 text-[15.5px] font-bold">Joining someone&rsquo;s side?</h3>
+          <p className="m-0 max-w-[68ch] text-[14.5px] text-muted">
+            Open the link your faction leader sent you (Facebook group, group text or email). It
+            brings you straight to their side.
+          </p>
+        </div>
+        <div className="flex flex-col gap-1">
+          <h3 className="m-0 text-[15.5px] font-bold">Running the whole event at your field?</h3>
+          <p className="m-0 max-w-[68ch] text-[14.5px] text-muted">
+            For a small field&rsquo;s once-a-year event: copy last year&rsquo;s event, two sides,
+            sign-up and gate check-in.
+          </p>
+          {/* A mailto, not a link: M1 ships no path B screen. Same reasoning as #991. */}
+          <a
+            href="mailto:support@hexception.com?subject=Running%20my%20field%27s%20annual%20event"
+            className="font-semibold no-underline"
+          >
+            Run your field&rsquo;s annual event →
+          </a>
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -54,7 +151,10 @@ function Group({ title, plans }: { title: string; plans: PlanSummary[] }) {
   if (plans.length === 0) return null
   return (
     <section className="mt-8 first:mt-6">
-      <h2 className="mb-3 text-[12px] font-bold uppercase tracking-wider text-muted">{title}</h2>
+      {/* "SIDES I LEAD · 2": the count is part of the heading on both boards. */}
+      <h2 className="mb-3 text-[12px] font-bold uppercase tracking-wider text-muted">
+        {title} · {plans.length}
+      </h2>
       <ul className="m-0 flex list-none flex-col gap-3 p-0">
         {plans.map((p) => (
           <PlanCard key={p.id} plan={p} />
@@ -127,19 +227,59 @@ export function MyPlansPage() {
 
   const pick = (list: PlanSummary[]) => list.filter((p) => (tab === 'past' ? isPast(p, today) : !isPast(p, today)))
   const data = plans.data
+  /* One place that decides which tab a plan belongs to, so the tab count and the list below it
+   * can never disagree. They are the same question asked twice. */
+  const count = (t: 'upcoming' | 'past') =>
+    data
+      ? [data.lead, data.helpPlan, data.playIn]
+          .flat()
+          .filter((p) => (t === 'past' ? isPast(p, today) : !isPast(p, today))).length
+      : 0
+
+  /* FIRST RUN is "no plans at all", not "this tab is empty".
+   *
+   * O02 drops the heading, the tabs and the corner button: somebody with nothing has no list to
+   * title and nothing to filter, and the page's whole job is to explain the product. A person
+   * whose Upcoming tab is empty but who has past plans is NOT on their first run -- they get the
+   * list chrome and an empty-tab message. */
+  const firstRun =
+    data !== undefined &&
+    data.lead.length + data.helpPlan.length + data.playIn.length === 0
+
   const empty = data && pick(data.lead).length + pick(data.helpPlan).length + pick(data.playIn).length === 0
 
   return (
     <main className="mx-auto w-full max-w-[1120px] px-4 pb-16 pt-8 md:px-6 md:pt-10">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="m-0 text-[30px] font-bold">My plans</h1>
-        <Button disabled title="Plan my side opens in the next release" aria-describedby="plan-side-later">
-          <Plus size={18} aria-hidden /> Plan my side for an event
-        </Button>
-      </div>
-      <p id="plan-side-later" className="sr-only">
-        Plan my side opens in the next release.
-      </p>
+      {/* O02 has no title and no corner button: nothing to title, nothing to add to. */}
+      {!firstRun && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <h1 className="m-0 text-[30px] font-bold">My plans</h1>
+            {/* O01 labels this button. O03 draws it as a round +, because the label would take
+              * most of the width on a phone. Same action, same disabled reason. */}
+            <Button
+              disabled
+              title="Plan my side opens in the next release"
+              aria-describedby="plan-side-later"
+              className="hidden md:inline-flex"
+            >
+              <Plus size={18} aria-hidden /> Plan my side for an event
+            </Button>
+            <Button
+              disabled
+              title="Plan my side opens in the next release"
+              aria-label="Plan my side for an event"
+              aria-describedby="plan-side-later"
+              className="h-11 w-11 rounded-full p-0 md:hidden"
+            >
+              <Plus size={20} aria-hidden />
+            </Button>
+          </div>
+          <p id="plan-side-later" className="sr-only">
+            Plan my side opens in the next release.
+          </p>
+        </>
+      )}
 
       {account.data && !account.data.emailConfirmed && (
         <Note tone="info" className="mt-5">
@@ -147,7 +287,17 @@ export function MyPlansPage() {
         </Note>
       )}
 
-      <div role="tablist" aria-label="When" className="mt-6 flex gap-7 border-b border-line">
+      {/* No tabs on the first run: there is nothing to filter.
+        *
+        * O01 underlines the active tab. O03 uses a segmented control, which is why the classes
+        * change at md rather than the markup: one tablist, two looks, so the keyboard and the
+        * screen reader see the same thing at both widths. */}
+      {!firstRun && (
+      <div
+        role="tablist"
+        aria-label="When"
+        className="mt-6 flex gap-1 rounded-[10px] bg-raised p-1 md:gap-7 md:rounded-none md:border-b md:border-line md:bg-transparent md:p-0"
+      >
         {(['upcoming', 'past'] as const).map((t) => (
           <button
             key={t}
@@ -155,14 +305,23 @@ export function MyPlansPage() {
             aria-selected={tab === t}
             onClick={() => setTab(t)}
             className={cn(
-              'relative -mb-px pb-3 text-[15.5px]',
-              tab === t ? 'font-semibold text-fg after:absolute after:inset-x-0 after:bottom-0 after:h-[3px] after:rounded-full after:bg-button' : 'text-muted hover:text-fg',
+              'relative flex-1 rounded-[8px] py-2 text-[15.5px] md:-mb-px md:flex-none md:rounded-none md:py-0 md:pb-3',
+              tab === t
+                ? 'bg-panel font-semibold text-fg md:bg-transparent md:after:absolute md:after:inset-x-0 md:after:bottom-0 md:after:h-[3px] md:after:rounded-full md:after:bg-button'
+                : 'text-muted hover:text-fg',
             )}
           >
             {t === 'upcoming' ? 'Upcoming' : 'Past'}
+            {/* O01 puts a count beside each tab. O03 does not, so it is desktop only. */}
+            {data && (
+              <span className="ml-2 hidden rounded-full bg-raised px-2 py-0.5 text-[12px] font-semibold text-muted md:inline">
+                {count(t)}
+              </span>
+            )}
           </button>
         ))}
       </div>
+      )}
 
       {/*
         Invitations sit above the lists and draw nothing when there are none, so the page is unchanged
@@ -180,15 +339,30 @@ export function MyPlansPage() {
           <Group title="I play in" plans={pick(data.playIn)} />
         </>
       )}
-      {data && empty && (
+      {data && empty && tab === 'past' && (
         <Card className="mt-6 p-8 text-center">
-          <h2 className="m-0 text-[19px] font-bold">{tab === 'past' ? 'No past plans' : 'No plans yet'}</h2>
+          <h2 className="m-0 text-[19px] font-bold">No past plans</h2>
           <p className="mx-auto mb-0 mt-2 max-w-md text-[15px] text-muted">
-            {tab === 'past'
-              ? 'Sides you led or played in show up here after the event.'
-              : 'Sides you lead, help plan or play in show up here. A faction leader’s join link brings you in.'}
+            Sides you led or played in show up here after the event.
           </p>
         </Card>
+      )}
+
+      {/* O02, the first run. An account with nothing gets the explanation, not an empty list. */}
+      {data && empty && tab === 'upcoming' && <FirstRun />}
+
+      {/* O01 carries the small-field line below the lists as well, not only on the first run.
+        * A mailto, not a link: M1 ships no path B screen (#991 took the same decision). */}
+      {data && !empty && (
+        <p className="mt-10 text-[14px]">
+          <span className="text-muted">Running the whole event at your field? </span>
+          <a
+            href="mailto:support@hexception.com?subject=Running%20my%20field%27s%20annual%20event"
+            className="font-semibold no-underline"
+          >
+            Run your field&rsquo;s annual event →
+          </a>
+        </p>
       )}
     </main>
   )

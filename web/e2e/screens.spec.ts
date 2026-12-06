@@ -40,7 +40,9 @@ const BOARDS: Record<string, string> = {
   A02: 'a02-new-account-confirm-and-name',
   A03: 'a03-sign-in-or-create-account',
   A04: 'a04-sign-in-errors-and-notices',
-  O01: 'o01-my-plans-m0-list',
+  O01: 'o01-my-plans',
+  O02: 'o02-first-run-plan-your-side',
+  O03: 'o03-my-plans',
   O04: 'o04-my-plans-loading',
   O05: 'o05-my-plans-could-not-load',
   S01: 's01-account-settings',
@@ -89,6 +91,21 @@ for (const { w, h } of WIDTHS) {
       if (wanted('M02')) await shot(page, 'M02', w)
     })
 
+    /* O02 needs an account with NO plans, so it makes a fresh one rather than signing in as
+     * BARON, who leads Raven. Shooting O02 as a leader with plans would photograph O01. */
+    test('O02 first run', async ({ page }) => {
+      test.skip(!wanted('O02'), 'not in SHOTS_BOARDS')
+      const email = `first.run${w}.${Date.now() % 100000}@example.com`
+      await signIn(page, email, 'first-run-password')
+      await expect(page.getByRole('heading', { name: 'Account made' })).toBeVisible()
+      await page.getByLabel('Name').fill('Sam Reed')
+      await page.getByRole('button', { name: 'Continue' }).click()
+      await page.goto('/plan/plans')
+      await expect(page.getByTestId('first-run')).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Run your side like a unit' })).toBeVisible()
+      await shot(page, 'O02', w)
+    })
+
     test('DS1 tokens', async ({ page }) => {
       test.skip(!wanted('DS1'), 'not in SHOTS_BOARDS')
       await page.goto('/plan/gallery/tokens')
@@ -133,11 +150,16 @@ for (const { w, h } of WIDTHS) {
       await shot(page, 'A02', w)
     })
 
-    test('O01 list, O04 loading, O05 could not load', async ({ page }) => {
-      test.skip(!wanted('O01') && !wanted('O04') && !wanted('O05'), 'not in SHOTS_BOARDS')
+    test('O01/O03 list, O04 loading, O05 could not load', async ({ page }) => {
+      test.skip(
+        !wanted('O01') && !wanted('O03') && !wanted('O04') && !wanted('O05'),
+        'not in SHOTS_BOARDS',
+      )
       await signIn(page)
-      await expect(page.getByText('Sides I lead')).toBeVisible()
+      await expect(page.getByRole('heading', { name: /^Sides I lead · \d+$/ })).toBeVisible()
+      // O01 is the desktop board, O03 the mobile one. They are different compositions.
       if (wanted('O01')) await shot(page, 'O01', w)
+      if (wanted('O03')) await shot(page, 'O03', w)
 
       if (wanted('O04')) {
         await page.route('**/plan/api/plans', () => new Promise(() => {}))
