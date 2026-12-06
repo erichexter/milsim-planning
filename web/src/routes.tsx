@@ -14,6 +14,7 @@ import { HelpPage } from '@/pages/HelpPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { GalleryPage } from '@/pages/GalleryPage'
 import { TokensPage } from '@/pages/TokensPage'
+import { RecruitingPage } from '@/pages/RecruitingPage'
 
 export const makeQueryClient = () =>
   new QueryClient({
@@ -50,6 +51,9 @@ export const routes: RouteObject[] = [
         element: <AppShell />,
         children: [
           { path: '/plans', element: <MyPlansPage /> },
+          /* Recruiting E04 (#1003). The plan sidebar around it is #1009's, so this is the panel
+           * on its own until that lands. */
+          { path: '/plans/:planId/recruiting', element: <RecruitingPage /> },
           { path: '/confirm-email', element: <ConfirmEmailPage /> },
           { path: '/settings', element: <Navigate to="/settings/account" replace /> },
           { path: '/settings/account', element: <AccountSettingsPage /> },

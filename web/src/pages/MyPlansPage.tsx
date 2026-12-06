@@ -61,7 +61,19 @@ function PlanCard({ plan }: { plan: PlanSummary }) {
             {plan.eventName} · {formatDates(plan.startsOn, plan.endsOn)}
             {plan.fieldName ? ` · ${plan.fieldName}` : ''}
           </div>
-          <div className="truncate text-[14px]">you are {ROLE_LABEL[plan.myRole]}</div>
+          <div className="truncate text-[14px]">
+            you are {ROLE_LABEL[plan.myRole]}
+            {/* O01 draws the cap on a row the person LEADS: "164 / 200 on Raven" (#1003). A
+              * player does not set the cap and cannot act on it, so it is not on their row.
+              * A side with no cap shows nothing rather than "164 / —", which reads as a
+              * missing number instead of a deliberate one. */}
+            {plan.cap !== null && (plan.myRole === 'owner' || plan.myRole === 'coLeader') && (
+              <span data-testid="plan-cap" className="text-muted">
+                {' · '}
+                {plan.onTheSide} / {plan.cap} on {plan.shortName}
+              </span>
+            )}
+          </div>
         </div>
         {/* O01 puts an Open button on each row. O03 does not: there the whole card is the target,
           * so the button is desktop-only rather than shrunk down. */}

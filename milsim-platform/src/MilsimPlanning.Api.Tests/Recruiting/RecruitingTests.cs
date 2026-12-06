@@ -216,6 +216,34 @@ public class RecruitingTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
     }
 
     [Fact]
+    public async Task My_plans_counts_the_same_places_the_cap_counts()
+    {
+        /* O01 draws "164 / 200 on Raven" (#1003). The number must be the one the cap rule uses: if
+         * My plans counted everybody on the roster, a leader would read 200/200 and wonder why the
+         * link still takes joins. */
+        await SettingsAsync(new { cap = 200 });
+        string slug = await OpenLinkAsync();
+
+        Person onTheSide = await ConfirmedPersonAsync();
+        await _f.AddRosterRowAsync(_planId, onTheSide.Email, "On the side");
+
+        Person waiting = await ConfirmedPersonAsync();
+        await waiting.Client.PostAsJsonAsync($"api/join/{slug}", new { name = "Waiting" });
+
+        JsonElement mine = await _owner.Client.GetFromJsonAsync<JsonElement>("api/plans");
+        JsonElement row = mine.GetProperty("lead").EnumerateArray()
+            .First(p => p.GetProperty("id").GetGuid() == _planId);
+
+        row.GetProperty("cap").GetInt32().Should().Be(200);
+        row.GetProperty("onTheSide").GetInt32().Should().Be(1,
+            "the person waiting for approval does not hold a place");
+
+        JsonElement view = await _owner.Client.GetFromJsonAsync<JsonElement>($"api/plans/{_planId}/recruiting");
+        row.GetProperty("onTheSide").GetInt32().Should().Be(view.GetProperty("onTheSide").GetInt32(),
+            "the two screens must never disagree about how full the side is");
+    }
+
+    [Fact]
     public async Task A_closed_link_does_not_take_joins()
     {
         string slug = await OpenLinkAsync();

@@ -46,6 +46,10 @@ public sealed class RecruitingService(
                  && p.ClaimRevokedAt == null, ct);
 
         return new RecruitingView(
+            /* The SHORT name if there is one. The board writes "164 on Raven" and "Raven link",
+             * not the full "Task Force Raven": the page is already inside one side, so the long
+             * form is noise in a line a leader reads twenty times a day. */
+            SideName: plan.ShortName ?? plan.SideName,
             Slug: plan.JoinSlug,
             IsOpen: IsLinkOpen(plan, clock.GetUtcNow()),
             ClosesAt: plan.JoinLinkClosesAt,
@@ -293,7 +297,14 @@ public sealed class RecruitingService(
         }
 
         DateTime localClose = start.AddDays(-2).ToDateTime(new TimeOnly(23, 59));
-        return new DateTimeOffset(localClose, zone.GetUtcOffset(localClose));
+
+        /* RETURNED IN UTC. The zone is used to work out WHICH instant 23:59 local is, and then the
+         * offset is dropped: Npgsql refuses a DateTimeOffset whose offset is not zero for a
+         * `timestamp with time zone` column, so a plan in America/Chicago threw on save.
+         *
+         * Every test plan had no start date, so this method returned null and the whole line was
+         * never reached. It failed the first time a real plan with dates opened a link. */
+        return new DateTimeOffset(localClose, zone.GetUtcOffset(localClose)).ToUniversalTime();
     }
 
     private async Task<FactionPlan> PlanAsync(Guid planId, CancellationToken ct) =>
@@ -304,7 +315,7 @@ public sealed class RecruitingService(
 }
 
 public sealed record RecruitingView(
-    string? Slug, bool IsOpen, DateTimeOffset? ClosesAt, int OpenCount,
+    string SideName, string? Slug, bool IsOpen, DateTimeOffset? ClosesAt, int OpenCount,
     int OnTheSide, int WaitingForApproval, int Waitlisted, int PlacesToClaim,
     int? Cap, bool WaitlistWhenFull, bool ApproveOffListJoins);
 
