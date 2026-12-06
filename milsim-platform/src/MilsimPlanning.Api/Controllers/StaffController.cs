@@ -34,6 +34,26 @@ public sealed class StaffController(StaffService staff) : ControllerBase
         return NoContent();
     }
 
+    // ── Taking a side over when the leader goes quiet (#1011) ─────────────────────────────────
+
+    [HttpGet("takeover")]
+    public Task<TakeoverView> Takeover(Guid planId, CancellationToken ct) => staff.TakeoverAsync(planId, ct);
+
+    /// <summary>A co-leader asks. The owner is emailed and has 72 hours.</summary>
+    [HttpPost("takeover")]
+    public Task<TakeoverView> RequestTakeover(Guid planId, CancellationToken ct) =>
+        staff.RequestTakeoverAsync(planId, ct);
+
+    /// <summary>The owner says no. Owner only: it is their side to keep.</summary>
+    [HttpPost("takeover/decline")]
+    public Task<TakeoverView> DeclineTakeover(Guid planId, CancellationToken ct) =>
+        staff.DeclineTakeoverAsync(planId, ct);
+
+    /// <summary>The co-leader changes their mind.</summary>
+    [HttpDelete("takeover")]
+    public Task<TakeoverView> WithdrawTakeover(Guid planId, CancellationToken ct) =>
+        staff.WithdrawTakeoverAsync(planId, ct);
+
     /// <summary>Hand the side over. Owner only, as S03 says.</summary>
     [HttpPost("{accountId:guid}/ownership")]
     public async Task<IActionResult> Transfer(Guid planId, Guid accountId, CancellationToken ct)

@@ -31,6 +31,18 @@ public sealed record RosterChangeDecisionJob(
     string RequestedChangeSummary,
     string? CommanderNote) : NotificationJob;
 
+/// <summary>
+/// The owner is told that a co-leader asked to take their side over (#1011).
+///
+/// <para>This email IS the protection. Three days of silence hands the side to somebody else, so
+/// if it does not arrive the owner loses their side without ever being asked.</para>
+/// </summary>
+public sealed record TakeoverRequestedJob(
+    string OwnerEmail,
+    string RequestedBy,
+    string SideName,
+    DateTimeOffset AutoApproveAt) : NotificationJob;
+
 public interface INotificationQueue
 {
     ValueTask EnqueueAsync(NotificationJob job, CancellationToken ct = default);

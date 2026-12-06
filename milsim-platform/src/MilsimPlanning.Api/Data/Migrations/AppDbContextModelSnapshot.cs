@@ -680,6 +680,46 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.ToTable("StaffInvites");
                 });
 
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.TakeoverRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("AutoApproveAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("DeclinedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("FactionPlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OwnerAccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("RequestedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RequestedByAccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("WithdrawnAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FactionPlanId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_TakeoverRequests_OneOpenPerPlan")
+                        .HasFilter("\"DeclinedAt\" IS NULL AND \"CompletedAt\" IS NULL AND \"WithdrawnAt\" IS NULL");
+
+                    b.ToTable("TakeoverRequests");
+                });
+
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.UploadSlot", b =>
                 {
                     b.Property<Guid>("Id")
@@ -890,6 +930,17 @@ namespace MilsimPlanning.Api.Data.Migrations
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.StaffInvite", b =>
+                {
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.FactionPlan", "FactionPlan")
+                        .WithMany()
+                        .HasForeignKey("FactionPlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("FactionPlan");
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.TakeoverRequest", b =>
                 {
                     b.HasOne("MilsimPlanning.Api.Data.Entities.FactionPlan", "FactionPlan")
                         .WithMany()
