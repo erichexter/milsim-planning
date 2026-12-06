@@ -23,7 +23,13 @@ services:
     volumes:
       - planning-pg-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U planning -d planning"]
+      # Over TCP, not the UNIX socket. The official image starts a TEMPORARY server with
+      # listen_addresses empty to run initdb, then stops it and starts the real one, and a
+      # socket check answers "accepting" from that temporary server. The container is then
+      # reported healthy while the real server is still coming up, so whatever waited on
+      # service_healthy can get its first connection refused. The temporary server does not
+      # listen on TCP, so a TCP check can only succeed against the real one.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -U planning -d planning"]
       interval: 5s
       timeout: 3s
       retries: 20
