@@ -26,6 +26,25 @@ public sealed class FakeResendEndpoint : HttpMessageHandler
     /// <summary>Every request this endpoint received, in order, with its body.</summary>
     public List<string> Requests { get; } = [];
 
+    /// <summary>
+    /// The Idempotency-Key header on each request, in order. A retry that carries a DIFFERENT key is
+    /// a second send as far as Resend is concerned, so this is what a double-send test looks at.
+    /// </summary>
+    public List<string?> IdempotencyKeys { get; } = [];
+
+    /// <summary>Statuses that should be delivered as a transport failure rather than a response.</summary>
+    private readonly HashSet<HttpStatusCode> _throwAsTimeout = [];
+
+    /// <summary>
+    /// Makes the NEXT reply of this status arrive as a timeout instead: the request is still counted
+    /// and its key recorded, which is the accept-then-lose-the-answer case.
+    /// </summary>
+    public FakeResendEndpoint TimeOutOn(HttpStatusCode status)
+    {
+        _throwAsTimeout.Add(status);
+        return this;
+    }
+
     public int CallCount => Requests.Count;
 
     /// <summary>Queue the statuses the endpoint will answer with, in order.</summary>
@@ -39,9 +58,16 @@ public sealed class FakeResendEndpoint : HttpMessageHandler
         HttpRequestMessage request, CancellationToken cancellationToken)
     {
         Requests.Add(request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken));
+        IdempotencyKeys.Add(request.Headers.TryGetValues("Idempotency-Key", out var keys)
+            ? keys.FirstOrDefault() : null);
 
         HttpStatusCode status = _replies.Count > 0 ? _replies.Dequeue() : _last;
         _last = status;
+
+        /* The dangerous case: Resend ACCEPTED the batch and the answer never arrived. The request is
+         * already counted above, which is the point -- the send happened. */
+        if (_throwAsTimeout.Remove(status))
+            throw new TaskCanceledException("the answer never arrived", new TimeoutException());
 
         /* Resend answers JSON either way, and the ERROR SHAPE MATTERS. The client parses the body to
          * decide what kind of failure this is; my first version put "name":"fake" in it, which the

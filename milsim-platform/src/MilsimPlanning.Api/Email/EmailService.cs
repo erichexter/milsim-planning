@@ -112,16 +112,35 @@ public sealed class ResendEmailService(
     private async Task SendChunkWithRetryAsync(
         OutgoingEmail[] chunk, int alreadySent, int total, CancellationToken ct)
     {
+        /* ONE KEY PER CHUNK, THE SAME ON EVERY ATTEMPT (Wolf, review of #1114).
+         *
+         * A retry is only safe if a failure means "not sent". It does not. Resend can accept a batch
+         * and then the answer can be lost -- a timeout, a 502 from something in front of it -- and my
+         * first version sent the whole chunk again. A hundred people get the announcement twice, and
+         * the only sign is the complaints.
+         *
+         * The key is generated once, outside the attempt loop, so every attempt carries the same one
+         * and Resend answers the second with what it did the first time. Generated per chunk rather
+         * than per blast, because a blast is several independent requests and sharing one key across
+         * them would make the second chunk look like a repeat of the first. */
+        string idempotencyKey = Guid.NewGuid().ToString("N");
+
         for (int attempt = 1; ; attempt++)
         {
             try
             {
-                await resend.EmailBatchAsync(chunk.Select(ToMessage).ToList(), ct);
+                await resend.EmailBatchAsync(idempotencyKey, chunk.Select(ToMessage).ToList(), ct);
                 if (attempt > 1)
                     log.LogInformation("Email batch of {Count} sent on attempt {Attempt}", chunk.Length, attempt);
                 return;
             }
-            catch (OperationCanceledException) { throw; }
+            /* ONLY the caller's cancellation. HttpClient reports its OWN timeout as a
+             * TaskCanceledException, which derives from this — so catching the type alone treats a
+             * lost answer as "the caller asked us to stop" and never retries it. That is precisely
+             * the accept-then-timeout case, and it slipped through until a test went looking for it.
+             *
+             * The token is what tells them apart: if nobody asked us to stop, this is the transport. */
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
                 /* Whether this is worth retrying is the CLIENT's answer, not ours. Re-deciding which
@@ -164,6 +183,9 @@ public sealed class ResendEmailService(
         ResendException r => (int)r.StatusCode is 408 or 429 or >= 500,
         HttpRequestException => true,   // the connection itself failed
         TimeoutException => true,
+        /* HttpClient's own timeout. By the time it fires, the request may already have been
+         * ACCEPTED — which is why every attempt carries the same idempotency key. */
+        TaskCanceledException => true,
         _ => false,
     };
 

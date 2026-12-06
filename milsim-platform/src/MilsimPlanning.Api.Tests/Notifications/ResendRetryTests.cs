@@ -141,6 +141,69 @@ public class ResendRetryTests
         ResendEmailService.IsWorthRetrying(new HttpRequestException("connection reset")).Should().BeTrue();
     }
 
+    /// <summary>
+    /// The case Wolf's review named, and the reason retrying a send is not free.
+    ///
+    /// Resend ACCEPTS the batch and then the answer is lost — a timeout, or something in front of it
+    /// returning a 502. The send happened. A retry that looks like a NEW request sends it all again
+    /// and a hundred people get the announcement twice, with nothing to show for it but complaints.
+    ///
+    /// So every attempt for a chunk carries the same Idempotency-Key, and this asserts exactly that:
+    /// two requests reached the endpoint, and both carried one key.
+    /// </summary>
+    [Fact]
+    public async Task A_retry_after_a_lost_answer_carries_the_same_idempotency_key()
+    {
+        (ResendEmailService service, FakeResendEndpoint endpoint, FakeTimeProvider clock) =
+            Build(HttpStatusCode.OK, HttpStatusCode.OK);
+        endpoint.TimeOutOn(HttpStatusCode.OK);   // the first accept, with its answer lost
+
+        EmailBatchResult result = await RunAdvancingAsync(clock, service.SendBatchAsync(Mails(3)));
+
+        endpoint.CallCount.Should().Be(2, "the lost answer is retried");
+        endpoint.IdempotencyKeys.Should().HaveCount(2);
+        endpoint.IdempotencyKeys[0].Should().NotBeNullOrEmpty("every send must carry a key");
+        endpoint.IdempotencyKeys[1].Should().Be(endpoint.IdempotencyKeys[0],
+            "a retry of the same chunk must be the SAME request to Resend, or the recipients get it twice");
+
+        result.Sent.Should().Be(3);
+    }
+
+    /// <summary>
+    /// The other side of telling a transport timeout from a cancel: when the CALLER really does ask
+    /// us to stop — the worker shutting down — it must stop, not retry four times through it.
+    /// </summary>
+    [Fact]
+    public async Task A_cancelled_send_stops_instead_of_retrying()
+    {
+        (ResendEmailService service, FakeResendEndpoint endpoint, _) = Build(HttpStatusCode.ServiceUnavailable);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        Func<Task> send = () => service.SendBatchAsync(Mails(1), cts.Token);
+
+        await send.Should().ThrowAsync<OperationCanceledException>(
+            "a cancelled send must stop, not keep trying while the process is shutting down");
+        endpoint.CallCount.Should().BeLessThan(ResendEmailService.MaxAttempts,
+            "it must not have worked through the whole retry schedule after being cancelled");
+    }
+
+    /// <summary>
+    /// And the keys must differ BETWEEN chunks: a blast is several independent requests, so sharing
+    /// one key would make the second chunk look like a repeat of the first and never be sent.
+    /// </summary>
+    [Fact]
+    public async Task Each_chunk_gets_its_own_key()
+    {
+        (ResendEmailService service, FakeResendEndpoint endpoint, FakeTimeProvider clock) = Build();
+
+        await RunAdvancingAsync(clock, service.SendBatchAsync(Mails(250)));
+
+        endpoint.IdempotencyKeys.Should().HaveCount(3);
+        endpoint.IdempotencyKeys.Distinct().Should().HaveCount(3,
+            "three different chunks are three different sends, not one repeated");
+    }
+
     [Fact]
     public async Task Recipients_are_sent_in_chunks_of_a_hundred()
     {
