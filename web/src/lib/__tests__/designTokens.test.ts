@@ -59,7 +59,10 @@ describe('design tokens', () => {
     expect(files.length).toBeGreaterThan(10) // the walk found something
 
     const unknown: string[] = []
-    const pattern = new RegExp(`\\b(?:${COLOUR_PREFIXES.join('|')})-([a-z][a-z0-9-]*)\\b`, 'g')
+    /* The lookbehind stops a prefix matching INSIDE an identifier. `places-to-claim` is a testid,
+     * not a gradient: without it the short `to-` prefix captured "claim". A guard that flags a
+     * testid is a guard people turn off. */
+    const pattern = new RegExp(`(?<![\\w-])(?:${COLOUR_PREFIXES.join('|')})-([a-z][a-z0-9-]*)\\b`, 'g')
 
     for (const file of files) {
       /* Comments are stripped first. A token name written in prose is not a class, and a guard

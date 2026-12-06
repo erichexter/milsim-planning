@@ -50,6 +50,7 @@ const BOARDS: Record<string, string> = {
   C01: 'c01-plan-my-side-1-of-3-the-event',
   C05: 'c05-plan-my-side-1-of-3-the-event',
   C02: 'c02-plan-my-side-2-of-3-your-side',
+  C03B: 'c03b-names-only-places-to-claim-facebook-list',
   A05: 'a05-co-leader-invite-confirm-email-accept',
   S03: 's03-raven-co-leaders-and-permissions',
   E04: 'e04-recruiting-raven-link-imports-cap',
@@ -276,6 +277,54 @@ for (const { w, h } of WIDTHS) {
       // The event name must have carried across, or the shot shows a draft that never loaded.
       await expect(page.getByText('OP: KESTREL RIDGE')).toBeVisible()
       await shot(page, 'C02', w)
+    })
+
+    /* C03b (#1002). The board shows a list with names already on it, so this pastes a few first:
+     * an empty table is a different screen from the one it is filed against. */
+    test('C03b places to claim', async ({ page }) => {
+      test.skip(!wanted('C03B'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await page.goto('/plan/plans')
+      await expect(page.getByRole('heading', { name: 'My plans' })).toBeVisible()
+
+      const planId = await page.evaluate(async () => {
+        const auth = { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}` }
+        const plans = await (await fetch('/plan/api/plans', { headers: auth })).json()
+        const id = plans.lead?.[0]?.id
+        if (!id) return null
+
+        /* Names with no addresses, which is what C03b is about. Pasted through the real routes,
+         * so the shot shows what the product actually stores. */
+        const text = 'Omar Haddad\nTom Reed\nSam Patel\nRae Lin'
+        const pre = await fetch(`/plan/api/plans/${id}/import/preview-text`, {
+          method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text }),
+        })
+    if (!pre.ok) return `preview failed: ${pre.status}`
+        const preview = await pre.json()
+        const res = await fetch(`/plan/api/plans/${id}/import/commit`, {
+          method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' },
+          body: JSON.stringify(preview),
+        })
+        /* CHECK THE COMMIT. Ignoring it is how this shot reported success against an empty
+         * table: the setup failed and the harness never looked. */
+        if (!res.ok) return `commit failed: ${res.status} ${(await res.text()).slice(0, 120)}`
+        const made = await res.json()
+        if (!made.placesToClaim) {
+          return `commit made no places. rows=${preview.summary.sourceRowCount} after side filter=${preview.summary.afterSideFilter}`
+        }
+        return id
+      })
+      if (!planId || !/^[0-9a-f-]{36}$/i.test(planId)) {
+        throw new Error(`could not set up the places to claim: ${planId}`)
+      }
+
+      await page.goto(`/plan/plans/${planId}/recruiting/places`)
+      await expect(page.getByTestId('places-to-claim')).toBeVisible()
+
+      // REAL rows. An empty table is a different screen from the board it answers.
+      await expect(page.getByTestId('place-rows').locator('tr')).not.toHaveCount(0)
+      await shot(page, 'C03B', w)
     })
 
     test('DS1 tokens', async ({ page }) => {
