@@ -30,5 +30,8 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true
   },
-  "include": ["src"]
+  "include": ["src"],
+  /* One Node-side check lives under src so vitest finds it. It reads index.css from disk, which
+     the browser config has no types for, so it is type-checked by tsconfig.node.json instead. */
+  "exclude": ["src/lib/__tests__/designTokens.test.ts"]
 }

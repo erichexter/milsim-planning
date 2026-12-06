@@ -1,0 +1,77 @@
+import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+
+/**
+ * Every colour class must name a token that exists (#993).
+ *
+ * Tailwind does not complain about `bg-accent` when there is no `--color-accent`: it emits
+ * nothing, and the element renders with no background at all. I shipped exactly that twice. The
+ * cap bar on the Recruiting page was invisible in production, and nothing caught it, because a
+ * missing colour breaks no test and throws no error.
+ */
+
+const SRC = join(import.meta.dirname, '..', '..')
+const CSS = join(SRC, 'index.css')
+
+/** Prefixes that take a colour token. */
+const COLOUR_PREFIXES = ['bg', 'text', 'border', 'ring', 'fill', 'stroke', 'from', 'to', 'via', 'outline', 'decoration', 'divide', 'accent', 'caret', 'shadow']
+
+/** Tailwind's own built-in colour words, which need no token of ours. */
+const BUILT_IN = new Set([
+  'white', 'black', 'transparent', 'current', 'inherit', 'none', 'auto',
+  'left', 'right', 'center', 'top', 'bottom', 'start', 'end', 'justify',
+  'wrap', 'nowrap', 'balance', 'pretty', 'clip', 'ellipsis', 'solid', 'dashed',
+  'dotted', 'double', 'hidden', 'sm', 'md', 'lg', 'xl', 'full', 'px', 'screen',
+  'xs', 'base', 'inner', 'line', 'through', 'no', 'underline', 'overline',
+  // Border SIDES and styles: border-b is a width utility, not a colour.
+  'b', 't', 'l', 'r', 'x', 'y', 's', 'e', 'collapse', 'separate',
+  // Text sizing and wrapping, which share the text- prefix with colour.
+  '2xl', '3xl', '4xl', '5xl', '6xl', '7xl', '8xl', '9xl', 'nowrap',
+])
+
+function tokens(): Set<string> {
+  const css = readFileSync(CSS, 'utf8')
+  return new Set([...css.matchAll(/--color-([a-z0-9-]+)\s*:/g)].map((m) => m[1]))
+}
+
+function sourceFiles(dir: string, out: string[] = []): string[] {
+  for (const name of readdirSync(dir)) {
+    if (name === 'node_modules' || name === '__tests__') continue
+    const full = join(dir, name)
+    if (statSync(full).isDirectory()) sourceFiles(full, out)
+    else if (/\.(tsx?|css)$/.test(name) && name !== 'index.css') out.push(full)
+  }
+  return out
+}
+
+describe('design tokens', () => {
+  it('every colour class names a token that exists', () => {
+    const known = tokens()
+    expect(known.size).toBeGreaterThan(10)   // the file was read, not empty
+
+    const files = sourceFiles(SRC)
+    expect(files.length).toBeGreaterThan(10) // the walk found something
+
+    const unknown: string[] = []
+    const pattern = new RegExp(`\\b(?:${COLOUR_PREFIXES.join('|')})-([a-z][a-z0-9-]*)\\b`, 'g')
+
+    for (const file of files) {
+      /* Comments are stripped first. A token name written in prose is not a class, and a guard
+       * that flags one teaches people to ignore it. */
+      const text = readFileSync(file, 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, ' ')
+        .replace(/^\s*\/\/.*$/gm, ' ')
+      for (const m of text.matchAll(pattern)) {
+        const name = m[1]
+        if (BUILT_IN.has(name) || /^\d/.test(name)) continue
+        // A token may be a prefix of a longer one: err matches err-bg.
+        if (known.has(name)) continue
+        if ([...known].some((k) => name.startsWith(`${k}-`) || k.startsWith(`${name}-`))) continue
+        unknown.push(`${file.replace(SRC, 'src')}: ${m[0]}`)
+      }
+    }
+
+    expect(unknown).toEqual([])
+  })
+})

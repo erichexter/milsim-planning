@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, Check, Flag, Plus, RotateCw } from 'lucide-react'
 import { Invitations } from '@/components/Invitations'
@@ -93,6 +93,7 @@ function PlanCard({ plan }: { plan: PlanSummary }) {
  * than anywhere else.
  */
 function FirstRun() {
+  const navigate = useNavigate()
   return (
     <div data-testid="first-run" className="mt-10 flex flex-col gap-8">
       <div className="flex flex-col gap-3">
@@ -127,9 +128,9 @@ function FirstRun() {
         </ul>
         {/* #993 builds the wizard this opens. Disabled rather than linked to a page that does not
           * exist: a first-run screen whose one button 404s is worse than one that says "not yet". */}
-        <Button className="self-start" disabled title="Plan my side opens in the next release">
-          Plan my side
-        </Button>
+        <Button className="self-start" onClick={() => navigate('/plans/new')}>
+            Plan my side
+          </Button>
       </Card>
 
       <div className="flex flex-col gap-6 border-t border-line pt-7">
@@ -232,6 +233,7 @@ export function LoadError({ error, onRetry, what = 'Your plans did not load' }: 
 
 /** My plans (O01 in M1). M0 draws its loading (O04) and error (O05) states and a plain list. */
 export function MyPlansPage() {
+  const navigate = useNavigate()
   const [tab, setTab] = useState<'upcoming' | 'past'>('upcoming')
   const account = useAccount()
   const plans = useQuery({ queryKey: ['plans'], queryFn: () => get<MyPlans>('plans'), retry: 1 })
@@ -268,28 +270,19 @@ export function MyPlansPage() {
           <div className="flex flex-wrap items-center justify-between gap-4">
             <h1 className="m-0 text-[30px] font-bold">My plans</h1>
             {/* O01 labels this button. O03 draws it as a round +, because the label would take
-              * most of the width on a phone. Same action, same disabled reason. */}
-            <Button
-              disabled
-              title="Plan my side opens in the next release"
-              aria-describedby="plan-side-later"
-              className="hidden md:inline-flex"
-            >
+              * most of the width on a phone. Same action. */}
+            <Button onClick={() => navigate('/plans/new')} className="hidden md:inline-flex">
               <Plus size={18} aria-hidden /> Plan my side for an event
             </Button>
             <Button
-              disabled
-              title="Plan my side opens in the next release"
+              onClick={() => navigate('/plans/new')}
               aria-label="Plan my side for an event"
-              aria-describedby="plan-side-later"
               className="h-11 w-11 rounded-full p-0 md:hidden"
             >
               <Plus size={20} aria-hidden />
             </Button>
           </div>
-          <p id="plan-side-later" className="sr-only">
-            Plan my side opens in the next release.
-          </p>
+          
         </>
       )}
 
