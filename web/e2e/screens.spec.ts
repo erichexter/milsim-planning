@@ -299,6 +299,31 @@ for (const { w, h } of WIDTHS) {
         /* Names with no addresses, which is what C03b is about. Pasted through the real routes,
          * so the shot shows what the product actually stores. */
         const text = 'Omar Haddad\nTom Reed\nSam Patel\nRae Lin'
+
+          /* PASTE ONLY IF THEY ARE NOT ALREADY THERE.
+           *
+           * Without this the harness pastes the same four names on EVERY run. Three runs on
+           * 2026-12-06 left each name three times, so the board showed twelve rows where it
+           * should show four. The committed shot was right and every re-run was wrong, which is
+           * the worst way for a screenshot to be wrong: a reviewer who re-runs it sees a screen
+           * that does not match the pull request.
+           *
+           * The duplicates are a product fault too, filed as #1147: the import adds them without
+           * a word. This harness must not depend on that being fixed, and must not hide it. */
+          const seen = await fetch(`/plan/api/plans/${id}/recruiting/places`, { headers: auth })
+          if (seen.ok) {
+            const view = await seen.json()
+            const open = new Set(
+              (view.places ?? [])
+                .filter((x) => String(x.status).toLowerCase() === 'open')
+                .map((x) => String(x.name).trim().toLowerCase()),
+            )
+            const wanted = text.split('\n').map((n) => n.trim().toLowerCase())
+            /* Return the PLAN ID, not null. The caller reads this value as the plan to shoot, and
+               null reads as "setup failed". My first version returned null here and the shot
+               failed with "could not set up the places to claim: null". */
+            if (wanted.every((n) => open.has(n))) return id
+          }
         const pre = await fetch(`/plan/api/plans/${id}/import/preview-text`, {
           method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' },
           body: JSON.stringify({ text }),
