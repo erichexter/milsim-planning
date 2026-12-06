@@ -43,12 +43,29 @@ public sealed record PlanSummary(
     Guid Id,
     string EventName,
     string SideName,
+    /// <summary>
+    /// The short name, or the full one when there is none. O01 writes "164 / 200 on Raven", not
+    /// "on Task Force Raven": the row title already says the long form, so repeating it there is
+    /// noise in the one line that carries a number.
+    /// </summary>
+    string ShortName,
     string SideColor,
     DateOnly? StartsOn,
     DateOnly? EndsOn,
     string? FieldName,
     string Status,
-    string MyRole);
+    string MyRole,
+    /// <summary>
+    /// Places held on this side, and the side's own cap (#1003). O01 draws them as "164 / 200 on
+    /// Raven" on a row the person leads.
+    ///
+    /// <para>Counted with the SAME rule the cap enforces, so the number a leader reads on this
+    /// list is the number that decides whether the next person is waitlisted. A separate count
+    /// would drift from the one in RecruitingService, and the two would disagree on the day it
+    /// matters.</para>
+    /// </summary>
+    int OnTheSide,
+    int? Cap);
 
 /// <summary>O01/O03: "Sides I lead", "Sides I help plan" (co-leader, review 2 M12), "I play in".</summary>
 public sealed record MyPlans(IReadOnlyList<PlanSummary> Lead, IReadOnlyList<PlanSummary> HelpPlan, IReadOnlyList<PlanSummary> PlayIn);
@@ -104,18 +121,30 @@ public sealed class FactionPlanService(AppDbContext db, ICurrentUser me, IPlanAc
             playRows = rows.Where(r => !staffPlanIds.Contains(r.Plan.Id)).Select(r => (r.Plan, r.UnitRole)).ToList();
         }
 
+        /* ONE grouped query for every plan on this page, not one per row. A leader with twenty
+         * sides would otherwise make twenty round trips just to draw a list. */
+        var planIds = staffRows.Select(x => x.Plan.Id).Concat(playRows.Select(r => r.Plan.Id)).Distinct().ToList();
+        Dictionary<Guid, int> held = await db.EventPlayers
+            .Where(p => planIds.Contains(p.FactionPlanId)
+                        && (p.Status == RosterStatus.OnTheSide || p.Status == RosterStatus.Offered))
+            .GroupBy(p => p.FactionPlanId)
+            .Select(g => new { PlanId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.PlanId, x => x.Count, ct);
+
+        int Held(Guid planId) => held.GetValueOrDefault(planId);
+
         static IReadOnlyList<PlanSummary> Sorted(IEnumerable<PlanSummary> s) =>
             s.OrderBy(p => p.StartsOn ?? DateOnly.MaxValue).ThenBy(p => p.EventName).ToList();
 
         return new MyPlans(
-            Sorted(staffRows.Where(s => s.Role == StaffRole.Owner).Select(s => Summary(s.Plan, PlanRole.Owner))),
-            Sorted(staffRows.Where(s => s.Role == StaffRole.CoLeader).Select(s => Summary(s.Plan, PlanRole.CoLeader))),
+            Sorted(staffRows.Where(s => s.Role == StaffRole.Owner).Select(s => Summary(s.Plan, PlanRole.Owner, Held(s.Plan.Id)))),
+            Sorted(staffRows.Where(s => s.Role == StaffRole.CoLeader).Select(s => Summary(s.Plan, PlanRole.CoLeader, Held(s.Plan.Id)))),
             Sorted(playRows.Select(r => Summary(r.Plan, r.Unit switch
             {
                 UnitRole.PlatoonLeader => PlanRole.PlatoonLeader,
                 UnitRole.SquadLeader => PlanRole.SquadLeader,
                 _ => PlanRole.Player,
-            }))));
+            }, Held(r.Plan.Id)))));
     }
 
     public async Task<PlanDto> GetAsync(Guid planId, CancellationToken ct = default)
@@ -286,8 +315,9 @@ public sealed class FactionPlanService(AppDbContext db, ICurrentUser me, IPlanAc
         _ => "none",
     };
 
-    private static PlanSummary Summary(FactionPlan p, PlanRole role) =>
-        new(p.Id, p.EventName, p.SideName, p.SideColor, p.StartsOn, p.EndsOn, p.FieldName, p.Status.ToString(), RoleName(role));
+    private static PlanSummary Summary(FactionPlan p, PlanRole role, int onTheSide) =>
+        new(p.Id, p.EventName, p.SideName, p.ShortName ?? p.SideName, p.SideColor, p.StartsOn, p.EndsOn, p.FieldName, p.Status.ToString(),
+            RoleName(role), onTheSide, p.Cap);
 
     private static PlanDto ToDto(FactionPlan p, PlanRole role) =>
         new(p.Id, p.EventName, p.StartsOn, p.EndsOn, p.TimeZone, p.FieldName, p.EventSiteUrl, p.Description,

@@ -92,6 +92,9 @@ export const get = <T>(path: string) => api<T>(path)
 export const put = <T>(path: string, body: unknown) => api<T>(path, { method: 'PUT', body: JSON.stringify(body) })
 export const post = <T>(path: string, body?: unknown) =>
   api<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
+export const patch = <T>(path: string, body: unknown) =>
+  api<T>(path, { method: 'PATCH', body: JSON.stringify(body) })
+export const del = <T>(path: string) => api<T>(path, { method: 'DELETE' })
 
 // ── Planning API shapes ──────────────────────────────────────────────────────
 
@@ -119,12 +122,33 @@ export interface PlanSummary {
   id: string
   eventName: string
   sideName: string
+  /** The short name, or the full one when there is none. O01 writes "164 / 200 on Raven". */
+  shortName: string
   sideColor: string
   startsOn: string | null
   endsOn: string | null
   fieldName: string | null
   status: 'Draft' | 'Recruiting' | 'InTracking' | 'Ended'
   myRole: PlanRole
+  /** Places held, and the side's own cap (#1003). O01 draws "164 / 200 on Raven". */
+  onTheSide: number
+  cap: number | null
+}
+
+/** The Recruiting page (#1003, board E04). */
+export interface RecruitingView {
+  sideName: string
+  slug: string | null
+  isOpen: boolean
+  closesAt: string | null
+  openCount: number
+  onTheSide: number
+  waitingForApproval: number
+  waitlisted: number
+  placesToClaim: number
+  cap: number | null
+  waitlistWhenFull: boolean
+  approveOffListJoins: boolean
 }
 
 export interface MyPlans {

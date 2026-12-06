@@ -179,6 +179,17 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         ["POST api/plans/{planId:guid}/import/preview"] = _ => new { },
         ["POST api/plans/{planId:guid}/import/preview-text"] = _ => new { text = "Dana Ruiz dana@example.com" },
 
+        // Recruiting (#1003). The link routes take no body; the settings route takes the two switches.
+        ["POST api/plans/{planId:guid}/recruiting/link"] = _ => null,
+        ["DELETE api/plans/{planId:guid}/recruiting/link"] = _ => null,
+        ["PATCH api/plans/{planId:guid}/recruiting/settings"] = _ => new { cap = 200 },
+        ["POST api/plans/{planId:guid}/recruiting/approvals/{rowId:guid}"] = _ => null,
+        ["DELETE api/plans/{planId:guid}/recruiting/approvals/{rowId:guid}"] = _ => null,
+
+        /* Not a staff route: the caller is somebody who was offered a place. A stranger gets 404,
+         * the same as every other plan route, so the matrix can check it the same way. */
+        ["POST api/join/offers/{planId:guid}/accept"] = _ => null,
+
         /* A commit takes a preview back. The shape matters more than the content here: the matrix
          * asks whether the route REFUSES the wrong caller, and a body the model binder rejects
          * would answer 400 for everyone and look like a refusal. */
@@ -214,6 +225,12 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         "GET api/plans/{planId:guid}/change-requests/mine",
         "POST api/plans/{planId:guid}/change-requests",
 
+        /* Taking a place that was offered after a waitlist (#1003). This one is FOR a player: the
+         * caller is on the roster and a place is being held for them, so staff access would be the
+         * wrong rule. Somebody with no offer gets 409, and somebody not on the plan at all gets
+         * 404, identical to a plan that does not exist. */
+        "POST api/join/offers/{planId:guid}/accept",
+
         /* Found by the matrix rather than assumed, and each one is a real player permission backed
          * by RequireAsync(planId, PlanRole.Player) in the service:
          *   - a player withdraws their OWN change request (RosterChangeRequestService);
@@ -233,6 +250,9 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         url = Replace(url, "attachmentId", s.AttachmentId);
         url = Replace(url, "platoonId", s.PlatoonId);
         url = Replace(url, "playerId", s.PlayerRowId);
+        /* A REAL row id, not a random one. With a random id the owner also gets 404, and "404 for
+         * everybody" reads as a refusal while proving nothing about the caller's role (#1003). */
+        url = Replace(url, "rowId", s.PlayerRowId);
         url = Replace(url, "resourceId", s.MapId);
         url = Replace(url, "uploadId", Guid.NewGuid());
         // `{id:guid}` means whatever the controller's own resource is: a map under map-resources,

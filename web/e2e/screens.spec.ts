@@ -47,6 +47,7 @@ const BOARDS: Record<string, string> = {
   O05: 'o05-my-plans-could-not-load',
   S01: 's01-account-settings',
   X01: 'x01-offline-banner-unsaved',
+  E04: 'e04-recruiting-raven-link-imports-cap',
 }
 
 for (const id of ONLY) {
@@ -104,6 +105,41 @@ for (const { w, h } of WIDTHS) {
       await expect(page.getByTestId('first-run')).toBeVisible()
       await expect(page.getByRole('heading', { name: 'Run your side like a unit' })).toBeVisible()
       await shot(page, 'O02', w)
+    })
+
+    /* E04 recruiting (#1003). BARON leads Raven, so this signs in as him and walks to the side's
+     * Recruiting page the way a leader does. The plan sidebar is #1009's, so this shoots the
+     * panel. */
+    test('E04 recruiting', async ({ page }) => {
+      test.skip(!wanted('E04'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await page.goto('/plan/plans')
+
+      /* ASK THE API for the id rather than clicking through. The plan page that would carry a
+       * link is #1009's and does not exist yet, so there is nothing to click. Hard-coding a
+       * fixture id instead would shoot a "could not be loaded" panel the day it drifts, and a
+       * red board reads as a design decision in a pull request. */
+      const planId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
+      })
+      if (!planId) throw new Error('this account leads no side, so there is no Recruiting page to shoot')
+
+      await page.goto(`/plan/plans/${planId}/recruiting`)
+      await expect(page.getByTestId('recruiting')).toBeVisible()
+
+      /* The board shows an OPEN link, so make one if this side has none. Shooting the empty
+       * state against a board that shows a live link would read as a missing feature. */
+      const make = page.getByRole('button', { name: /make the link/i })
+      if (await make.isVisible().catch(() => false)) await make.click()
+      await expect(page.getByTestId('join-link')).toBeVisible()
+
+      /* The panel must have REAL numbers in it. Without this the shot can be a loaded page whose
+       * counts never arrived, which looks like an empty side rather than a broken fetch. */
+      await expect(page.getByTestId('recruiting-counts')).toHaveText(/^\d+ on /)
+      await shot(page, 'E04', w)
     })
 
     test('DS1 tokens', async ({ page }) => {
