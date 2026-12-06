@@ -190,6 +190,12 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         ["DELETE api/plans/{planId:guid}/staff/invites/{inviteId:guid}"] = _ => null,
         ["DELETE api/plans/{planId:guid}/staff/{accountId:guid}"] = _ => null,
         ["POST api/plans/{planId:guid}/staff/{accountId:guid}/ownership"] = _ => null,
+
+        /* Taking a side over (#1011). None takes a body: who is asking is the caller, and the
+         * side is the route. */
+        ["POST api/plans/{planId:guid}/staff/takeover"] = _ => null,
+        ["POST api/plans/{planId:guid}/staff/takeover/decline"] = _ => null,
+        ["DELETE api/plans/{planId:guid}/staff/takeover"] = _ => null,
         // Recruiting (#1003). The link routes take no body; the settings route takes the two switches.
         ["POST api/plans/{planId:guid}/recruiting/link"] = _ => null,
         ["DELETE api/plans/{planId:guid}/recruiting/link"] = _ => null,

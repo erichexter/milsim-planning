@@ -16,6 +16,7 @@ public class AppDbContext : DbContext
     public DbSet<FactionPlan> FactionPlans => Set<FactionPlan>();
     public DbSet<FactionStaff> FactionStaff => Set<FactionStaff>();
     public DbSet<StaffInvite> StaffInvites => Set<StaffInvite>();
+    public DbSet<TakeoverRequest> TakeoverRequests => Set<TakeoverRequest>();
     public DbSet<PlanActivity> PlanActivities => Set<PlanActivity>();
 
     public DbSet<Platoon> Platoons => Set<Platoon>();
@@ -65,6 +66,8 @@ public class AppDbContext : DbContext
             e.Property(p => p.ShortName).HasMaxLength(32);
             e.Property(p => p.SideColor).HasMaxLength(7);
             e.Property(p => p.OpforName).HasMaxLength(120);
+            e.Property(p => p.OpforColor).HasMaxLength(7);
+            e.Property(p => p.OpforLeaderEmail).HasMaxLength(320);
             e.Property(p => p.JoinSlug).HasMaxLength(80);
 
             /* THE SLUG IS GLOBALLY UNIQUE, because it is the whole address: /plan/join/<slug>
@@ -99,6 +102,18 @@ public class AppDbContext : DbContext
                 .IsUnique()
                 .HasFilter("\"AcceptedAt\" IS NULL AND \"DeclinedAt\" IS NULL AND \"RevokedAt\" IS NULL")
                 .HasDatabaseName("IX_StaffInvites_OneOpenPerEmail");
+        });
+
+        builder.Entity<TakeoverRequest>(e =>
+        {
+            e.HasOne(t => t.FactionPlan).WithMany().HasForeignKey(t => t.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
+
+            /* ONE OPEN REQUEST per side. Two co-leaders both asking would race for the same side,
+             * and whichever settled last would win by accident. */
+            e.HasIndex(t => t.FactionPlanId)
+                .IsUnique()
+                .HasFilter("\"DeclinedAt\" IS NULL AND \"CompletedAt\" IS NULL AND \"WithdrawnAt\" IS NULL")
+                .HasDatabaseName("IX_TakeoverRequests_OneOpenPerPlan");
         });
 
         // ── Upload slots (M0 review B2) ──────────────────────────────────────

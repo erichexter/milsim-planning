@@ -18,10 +18,36 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
-/* The (?!:\d) is an ISO TIME, not a board. `new Date(`${on}T00:00:00`)` matched "T00" and
- * reported it as an internal label. #1014 is about to put this check in CI, and a check that
- * fails on a date string would block builds on nothing, which is how a gate gets switched off. */
-const PATTERN = /\b([A-Z]{1,3}\d{2}[a-z]?)\b(?!:\d)|\bpath\s*B\b|\bpromoter requirement\b/g
+/**
+ * What must never reach a reader (#1014). Each entry says WHY, because a rule nobody understands
+ * gets an allow-list entry rather than a fix.
+ */
+const RULES = [
+  {
+    // The (?!:\d) is an ISO TIME, not a board. `new Date(`${on}T00:00:00`)` matched "T00".
+    re: /\b[A-Z]{1,3}\d{2}[a-z]?\b(?!:\d)/g,
+    why: 'a board id is our word for a screen, not a faction leader\'s',
+  },
+  { re: /\bpath\s*B\b/gi, why: 'a plan document term, meaningless to a leader' },
+  { re: /\bpromoter\b/gi, why: 'Hex: nothing in the product may require a promoter' },
+  { re: /\bRed Cell\b/g, why: 'the opposing side is OPFOR' },
+  { re: /\bopponent side\b/gi, why: 'the opposing side is OPFOR' },
+  { re: /\bDiscord export\b/gi, why: 'the import reads a Discord paste, not an export' },
+  { re: /\b8 characters\b/gi, why: 'the password rule is ten, and the old number is still in the plan' },
+]
+
+/**
+ * Copy allowed to contain a word another rule bans, with the reason.
+ *
+ * EMPTY ON PURPOSE. #1014 asks for an allow-list for C02's unticked OPFOR-leader invite. With
+ * these rules that sentence trips nothing: OPFOR is the right name for the opposing side, so
+ * naming their leader is not a violation. I emptied the list and ran the check to be sure.
+ *
+ * An entry for a rule that does not exist is worse than no entry. It tells the next reader that
+ * OPFOR-leader copy is banned, and they write around a rule nobody wrote. The mechanism stays
+ * because the next real exception needs somewhere to go.
+ */
+const ALLOWED = []
 
 /** Everything that reaches a reader: JSX text and string literals, with attributes removed. */
 function copyOnly(source) {
@@ -46,13 +72,31 @@ function* files(dir) {
 
 const root = process.argv[2] ?? 'web/src'
 const hits = []
+let scanned = 0
+
 for (const file of files(root)) {
+  scanned++
   const lines = copyOnly(readFileSync(file, 'utf8')).split('\n')
   lines.forEach((line, i) => {
-    for (const m of line.matchAll(PATTERN)) {
-      hits.push(`${file}:${i + 1}  ${JSON.stringify(m[0])}  |  ${line.trim().slice(0, 80)}`)
+    /* An allowed phrase is removed BEFORE the rules run, rather than filtered after. Filtering
+     * after would also hide a second, real hit on the same line. */
+    let text = line
+    for (const ok of ALLOWED) text = text.split(ok.text).join(' ')
+
+    for (const rule of RULES) {
+      rule.re.lastIndex = 0
+      for (const m of text.matchAll(rule.re)) {
+        hits.push(`${file}:${i + 1}  ${JSON.stringify(m[0])}  ${rule.why}\n      ${line.trim().slice(0, 90)}`)
+      }
     }
   })
+}
+
+/* A WALK THAT FINDS NOTHING PASSES EVERY RULE. The first version of this check reported zero
+ * because its filter removed the thing it was looking for, so the count is asserted. */
+if (scanned < 5) {
+  console.error(`copy-check read only ${scanned} file(s) under ${root}; that is not the web app`)
+  process.exit(2)
 }
 
 console.log(`${hits.length} internal label(s) in copy`)

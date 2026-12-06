@@ -15,6 +15,7 @@ import { NotFoundPage } from '@/pages/NotFoundPage'
 import { GalleryPage } from '@/pages/GalleryPage'
 import { TokensPage } from '@/pages/TokensPage'
 import { PlanStepEventPage } from '@/pages/PlanStepEventPage'
+import { PlanStepSidePage } from '@/pages/PlanStepSidePage'
 import { CoLeaderInvitePage } from '@/pages/CoLeaderInvitePage'
 import { FactionSettingsPage } from '@/pages/FactionSettingsPage'
 import { RecruitingPage } from '@/pages/RecruitingPage'
@@ -59,6 +60,8 @@ export const routes: RouteObject[] = [
           { path: '/plans', element: <MyPlansPage /> },
           /* C01, step 1 of Plan my side (#993). Step 2 is #994 and builds /plans/new/side. */
           { path: '/plans/new', element: <PlanStepEventPage /> },
+          /* C02, step 2 (#994). This is where the plan is made: the API needs a side name. */
+          { path: '/plans/new/side', element: <PlanStepSidePage /> },
           /* S03 (#1010). The plan sidebar around it is #1009's. */
           { path: '/plans/:planId/settings', element: <FactionSettingsPage /> },
           /* Recruiting E04 (#1003). The plan sidebar around it is #1009's, so this is the panel

@@ -15,7 +15,12 @@ const SRC = join(import.meta.dirname, '..', '..')
 const CSS = join(SRC, 'index.css')
 
 /** Prefixes that take a colour token. */
-const COLOUR_PREFIXES = ['bg', 'text', 'border', 'ring', 'fill', 'stroke', 'from', 'to', 'via', 'outline', 'decoration', 'divide', 'accent', 'caret', 'shadow']
+const COLOUR_PREFIXES = [
+  // Longest first, so ring-offset-panel captures `panel` and not `offset-panel`.
+  'ring-offset', 'border-l', 'border-r', 'border-t', 'border-b', 'border-x', 'border-y',
+  'bg', 'text', 'border', 'ring', 'fill', 'stroke', 'from', 'to', 'via', 'outline',
+  'decoration', 'divide', 'accent', 'caret', 'shadow',
+]
 
 /** Tailwind's own built-in colour words, which need no token of ours. */
 const BUILT_IN = new Set([
@@ -64,6 +69,10 @@ describe('design tokens', () => {
         .replace(/^\s*\/\/.*$/gm, ' ')
       for (const m of text.matchAll(pattern)) {
         const name = m[1]
+        /* A capture holding a DIGIT came from a sizing utility, not a colour: border-l-4
+         * captures "l-4" and ring-offset-2 captures "offset-2". No colour token has a digit.
+         * A guard that flags these is one people learn to ignore. */
+        if (/\d/.test(name)) continue
         if (BUILT_IN.has(name) || /^\d/.test(name)) continue
         // A token may be a prefix of a longer one: err matches err-bg.
         if (known.has(name)) continue
