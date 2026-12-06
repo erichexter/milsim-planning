@@ -1,0 +1,17 @@
+# Monthly proof that the backups restore (#1108). A backup you have never restored is not a backup.
+[Unit]
+Description=BLUFOR Planning: restore the latest backup into a scratch container and check it
+Documentation=https://github.com/erichexter/milsim-planning/issues/1108
+# NO ConditionPathIsMountPoint HERE, deliberately.
+#
+# A failed Condition marks the unit SKIPPED and the job result SUCCESS: the timer fires, nothing
+# runs, OnFailure= never triggers, and the backups quietly stop for as long as the mount is away.
+# That is the exact failure this whole script exists to prevent, so the mount check lives in the
+# script, where not being mounted is a loud non-zero exit that reaches the alert.
+
+[Service]
+Type=oneshot
+Nice=19
+IOSchedulingClass=idle
+ExecStart=%h/projects/milsim-planning/deploy/wolf-prime/restore-test.sh
+TimeoutStartSec=1h

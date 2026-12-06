@@ -97,6 +97,31 @@ jobs:
       - name: A first release on a clean box
         run: bash deploy/wolf-prime/tests/publish-state.sh
 
+  backup-script:
+    name: Backup script (backup.sh, restore-test.sh)
+    if: >
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Linux, X64, wolf-prime]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # #1108. The failure these guard against is not a backup that crashes -- that one announces
+      # itself. It is the one that writes a file, sets a fresh timestamp, exits 0 and contains
+      # nothing. The checks cover an empty dump, a dump of the wrong database, an unmounted NAS,
+      # and a bad night pruning a good history.
+      #
+      # It runs against its own scratch containers and its own temp directory, and touches no
+      # backup, no NAS path and nothing live.
+      - name: Syntax
+        run: |
+          bash -n deploy/wolf-prime/backup.sh
+          bash -n deploy/wolf-prime/restore-test.sh
+
+      - name: A backup that refuses to lie
+        run: bash deploy/wolf-prime/tests/backup.sh
+
   web:
     name: Web (lint, vitest, build, audit)
     if: >
