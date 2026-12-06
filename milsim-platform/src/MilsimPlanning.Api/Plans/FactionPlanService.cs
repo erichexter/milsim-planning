@@ -276,6 +276,13 @@ public sealed class FactionPlanService(AppDbContext db, ICurrentUser me, IPlanAc
             throw new ApiProblemException(409, "tooManyPlans", $"An account can own at most {MaxOwnedPlans} plans. Delete old drafts first.");
     }
 
+    /// <summary>
+    /// The wizard's checks, with nothing saved: throws the same refusal a create would. The MCP tool
+    /// runs this before it shows a preview, so an assistant never asks a person to confirm a plan the
+    /// create would then refuse (#1017).
+    /// </summary>
+    public static void Validate(PlanFacts facts) => Apply(new FactionPlan(), facts, creating: true);
+
     private static void Apply(FactionPlan plan, PlanFacts f, bool creating)
     {
         string eventName = Required(f.EventName, "eventName", "Give the event a name.", 200);
