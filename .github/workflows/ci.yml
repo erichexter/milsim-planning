@@ -27,6 +27,8 @@ concurrency:
 
 permissions:
   contents: read
+  # Only so the Playwright job can post one comment naming the board screenshots it took (#985).
+  pull-requests: write
 
 env:
   DOTNET_ROOT: /home/eric/.dotnet
@@ -147,6 +149,55 @@ jobs:
       - name: Smoke test
         working-directory: web
         run: $PNPM exec playwright test e2e/smoke.spec.ts
+
+      # The screenshot harness (#985). One board ID in, <ID>-1440.png and <ID>-390.png out, so a
+      # reviewer can hold them against design/2026-12/boards/ without working out which is which.
+      #
+      # It runs after the smoke test and does NOT fail the job: a screenshot that did not come out
+      # is worth saying out loud, but it is not a reason to block a merge on behaviour that passed.
+      # `shots` itself exits non-zero when Playwright passes and writes nothing, so a run that
+      # quietly photographs an empty set still shows up here as a failed step.
+      - name: Screenshots
+        id: shots
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        working-directory: web
+        env:
+          SHOTS_DIR: ${{ github.workspace }}/shots
+        run: $PNPM shots
+
+      - uses: actions/upload-artifact@v4
+        id: shots-upload
+        if: github.event_name == 'pull_request' && steps.shots.outcome == 'success'
+        with:
+          name: board-screenshots
+          path: shots
+          if-no-files-found: error
+
+      - name: Say where the screenshots are
+        if: github.event_name == 'pull_request' && steps.shots.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ART: ${{ steps.shots-upload.outputs.artifact-url }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          # Name every board that came out, so a missing one is visible in the comment itself
+          # rather than only to somebody who downloads the zip and counts.
+          #
+          # Built with printf rather than a heredoc: a heredoc's terminator has to sit at column 0,
+          # which YAML indentation makes impossible here, and the indentation would be carried into
+          # the comment and render the whole thing as a code block.
+          boards=$(ls shots | sed 's/-\(1440\|390\)\.png$//' | sort -u | tr '\n' ' ')
+          count=$(ls shots | wc -l)
+          {
+            printf '**Board screenshots** — %s files: [download](%s)\n\n' "$count" "$ART"
+            printf 'Boards: `%s`\n\n' "$boards"
+            printf 'Each is `<ID>-1440.png` and `<ID>-390.png`, named to sit beside '
+            printf '`design/2026-12/boards/`. Taken against the one fixture in `fixtures/raven.json`.\n'
+          } > /tmp/shots-comment.md
+          gh pr comment "$PR" --body-file /tmp/shots-comment.md
 
       - name: Logs
         if: failure()

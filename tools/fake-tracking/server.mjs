@@ -24,8 +24,14 @@ const apiTokens = new Map() // bft_ token -> { userId, id, name, scope }
 function addUser(id, email, password, createdAt = Date.now() - 90 * 864e5) {
   users.set(email, { id, email, password, createdAt, failures: 0, lockedUntil: 0 })
 }
-addUser('11111111-1111-4111-8111-111111111111', 'ctan@example.com', 'raven-baron-2026')
-addUser('22222222-2222-4222-8222-222222222222', 'jo.park@example.com', 'raven-atlas-2026')
+/* THE ONE FIXTURE (#985). These accounts are not written here any more: this file, the API seed
+ * and the Playwright specs all read fixtures/raven.json, so a changed password cannot leave the
+ * three disagreeing -- which used to surface as a sign-in test failing for no visible reason. */
+const FIXTURE = JSON.parse(readFileSync(new URL('./fixtures/raven.json', import.meta.url), 'utf8'))
+if (!Array.isArray(FIXTURE.accounts) || FIXTURE.accounts.length === 0) {
+  throw new Error('fixtures/raven.json has no accounts; the fake Tracking would start with nobody able to sign in')
+}
+for (const a of FIXTURE.accounts) addUser(a.id, a.email, a.password)
 // A fixed API token for BARON, so the MCP server can be tried locally.
 apiTokens.set('bft_dev_baron_claude', { userId: '11111111-1111-4111-8111-111111111111', id: randomUUID(), name: 'Claude (dev)', scope: 'write' })
 

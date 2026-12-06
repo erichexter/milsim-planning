@@ -12,10 +12,13 @@ namespace MilsimPlanning.Api.Data;
 /// </summary>
 public static class DevSeed
 {
-    public static readonly Guid Baron = Guid.Parse("11111111-1111-4111-8111-111111111111");
-    public static readonly Guid Atlas = Guid.Parse("22222222-2222-4222-8222-222222222222");
-    public static readonly Guid RavenPlan = Guid.Parse("aaaaaaaa-0000-4000-8000-000000000001");
-    public static readonly Guid ColdSteelPlan = Guid.Parse("aaaaaaaa-0000-4000-8000-000000000002");
+    /* Read from the one fixture (#985) rather than written here. These ids have to match the fake
+     * Tracking server's accounts or signing in lands on nothing, and they used to match only
+     * because two files happened to agree. */
+    public static Guid Baron => RavenFixture.Account("BARON").Id;
+    public static Guid Atlas => RavenFixture.Account("ATLAS").Id;
+    public static Guid RavenPlan => RavenFixture.Plan("RAVEN").Id;
+    public static Guid ColdSteelPlan => RavenFixture.Plan("COLD_STEEL").Id;
 
     public static async Task SeedAsync(IServiceProvider services)
     {
@@ -28,9 +31,12 @@ public static class DevSeed
     {
 
         DateTimeOffset now = DateTimeOffset.UtcNow;
+        RavenFixture.FixtureAccount baron = RavenFixture.Account("BARON");
+        RavenFixture.FixtureAccount atlas = RavenFixture.Account("ATLAS");
+        RavenFixture.FixturePlan ravenSide = RavenFixture.Plan("RAVEN");
         db.Accounts.AddRange(
-            new Account { Id = Baron, Email = "ctan@example.com", DisplayName = "Chris Tan", EmailConfirmedAt = now, EmailConfirmedFor = "ctan@example.com", CreatedAt = now.AddMonths(-8), LastSeenAt = now },
-            new Account { Id = Atlas, Email = "jo.park@example.com", DisplayName = "Jo Park", EmailConfirmedAt = now, EmailConfirmedFor = "jo.park@example.com", CreatedAt = now.AddMonths(-3), LastSeenAt = now });
+            new Account { Id = baron.Id, Email = baron.Email, DisplayName = baron.DisplayName, EmailConfirmedAt = now, EmailConfirmedFor = baron.Email, CreatedAt = now.AddMonths(-8), LastSeenAt = now },
+            new Account { Id = atlas.Id, Email = atlas.Email, DisplayName = atlas.DisplayName, EmailConfirmedAt = now, EmailConfirmedFor = atlas.Email, CreatedAt = now.AddMonths(-3), LastSeenAt = now });
 
         var raven = new FactionPlan
         {
@@ -40,8 +46,8 @@ public static class DevSeed
             EndsOn = new DateOnly(2026, 12, 13),
             TimeZone = "America/Chicago",
             FieldName = "Kestrel Ranch",
-            SideName = "Task Force Raven",
-            ShortName = "Raven",
+            SideName = ravenSide.SideName,
+            ShortName = ravenSide.ShortName,
             SideColor = "#2EC4B6",
             OpforName = "OPFOR",
             Cap = 200,
@@ -60,8 +66,8 @@ public static class DevSeed
             EndsOn = new DateOnly(2027, 2, 21),
             TimeZone = "America/Chicago",
             FieldName = "Cedar Hill Airsoft",
-            SideName = "Task Force Raven",
-            ShortName = "Raven",
+            SideName = ravenSide.SideName,
+            ShortName = ravenSide.ShortName,
             SideColor = "#2EC4B6",
             Status = PlanStatus.Draft,
             CreatedAt = now.AddDays(-2),
@@ -76,6 +82,9 @@ public static class DevSeed
     /// <summary>Raven's units and a small roster (README boards H02/H03/B02), so the unit and roster screens have data.</summary>
     private static async Task SeedRavenUnitsAsync(AppDbContext db)
     {
+        RavenFixture.FixtureAccount baron = RavenFixture.Account("BARON");
+        RavenFixture.FixtureAccount atlas = RavenFixture.Account("ATLAS");
+
         var command = new Platoon { FactionPlanId = RavenPlan, Name = "Command", Order = 1, IsCommandElement = true };
         var hammer = new Platoon { FactionPlanId = RavenPlan, Name = "1st Platoon \u201cHammer\u201d", Order = 2 };
         var viper = new Squad { Platoon = hammer, Name = "1-1 Viper", Order = 1 };
@@ -92,8 +101,8 @@ public static class DevSeed
         };
 
         db.EventPlayers.AddRange(
-            Row("Chris Tan", "ctan@example.com", "BARON", command, role: "Faction leader", accountId: Baron),
-            Row("Jo Park", "jo.park@example.com", "ATLAS", command, role: "Co-leader", accountId: Atlas),
+            Row(baron.DisplayName, baron.Email, baron.Callsign, command, role: baron.Role, accountId: baron.Id),
+            Row(atlas.DisplayName, atlas.Email, atlas.Callsign, command, role: atlas.Role, accountId: atlas.Id),
             Row("Marcus Lee", "marcus.lee@example.com", "KNOX", hammer, unit: UnitRole.PlatoonLeader, role: "Platoon leader"),
             Row("Dana Ruiz", "dana.ruiz@example.com", "VIPER", squad: viper, unit: UnitRole.SquadLeader, role: "Squad leader"),
             Row("Ed Cole", "ed.cole@example.com", "SHADE", squad: viper),

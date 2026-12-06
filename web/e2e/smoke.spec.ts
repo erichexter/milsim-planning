@@ -1,10 +1,11 @@
 import { expect, test, type Page } from '@playwright/test'
+import { ATLAS, BARON } from './fixture'
 
 // M0 smoke test against the real Planning image, an nginx edge playing the tunnel, and a fake Tracking.
 // BUILD-PLAN 6.3 acceptance: one session across /airsoft and /plan, refresh across tabs, CSP blocks
 // an injected inline script.
 
-const BARON = { email: 'ctan@example.com', password: 'raven-baron-2026' }
+
 
 async function signIn(page: Page, email: string, password: string) {
   await page.goto('/plan/sign-in')
@@ -154,14 +155,6 @@ test('A04: a wrong password is named, and the account is not revealed as missing
   await expect(page.getByLabel('Email')).toHaveValue(BARON.email)
 })
 
-/* A SEPARATE ACCOUNT, because locking one out lasts five minutes (Wolf, review of #1115).
- *
- * This test deliberately locks the account it uses. Using BARON would leave every later test in this
- * file signing in as a locked-out person, and the failure would appear in whichever test happened to
- * run next -- a mess to diagnose and nothing to do with that test.
- *
- * ATLAS exists in the fake Tracking and is used nowhere else here. */
-const ATLAS = { email: 'jo.park@example.com', password: 'raven-atlas-2026' }
 
 test('A04: too many wrong passwords says how long the pause is', async ({ page }) => {
   /* Tracking locks after five. The copy has to say the number and the duration, because "try again

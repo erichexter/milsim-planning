@@ -47,7 +47,10 @@ services:
     mem_limit: 256m
 
   fake-tracking:
-    build: ./tools/fake-tracking
+    build:
+      # Root context so fixtures/raven.json is in scope; the Dockerfile stays where it belongs.
+      context: .
+      dockerfile: tools/fake-tracking/Dockerfile
     environment:
       PORT: "7199"
     mem_limit: 96m

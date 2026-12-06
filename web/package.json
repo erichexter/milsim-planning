@@ -10,7 +10,8 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "e2e": "playwright test",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "shots": "node ../tools/shots.mjs"
   },
   "dependencies": {
     "@fontsource/inter": "5.2.5",
