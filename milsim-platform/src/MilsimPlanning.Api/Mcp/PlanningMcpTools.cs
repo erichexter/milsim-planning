@@ -91,6 +91,10 @@ public sealed class PlanningMcpTools(IHttpContextAccessor accessor)
             // Stateless: each POST is self-contained, so a restart or the tunnel cannot strand a session,
             // and each tool call runs inside its own HTTP request (its user, its DbContext).
             .WithHttpTransport(o => o.Stateless = true)
-            .WithTools<PlanningMcpTools>();
+            .WithTools<PlanningMcpTools>()
+            /* #984. One row per tool call, as a FILTER rather than a line inside each tool: a hook
+             * every tool must remember to call is one the fourth tool forgets, silently. M1 adds the
+             * write tools, so the number of places that would have to remember is about to grow. */
+            .WithRequestFilters(f => f.AddCallToolFilter(McpAudit.Wrap));
     }
 }

@@ -344,6 +344,43 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.ToTable("MapResources");
                 });
 
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.McpToolCall", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("FactionPlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Ok")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Tool")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Via")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccountId", "At");
+
+                    b.HasIndex("FactionPlanId", "At");
+
+                    b.ToTable("McpToolCalls");
+                });
+
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.NotificationBlast", b =>
                 {
                     b.Property<Guid>("Id")

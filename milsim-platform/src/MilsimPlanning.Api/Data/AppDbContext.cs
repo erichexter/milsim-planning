@@ -27,6 +27,9 @@ public class AppDbContext : DbContext
     public DbSet<NotificationBlast> NotificationBlasts => Set<NotificationBlast>();
     public DbSet<RosterChangeRequest> RosterChangeRequests => Set<RosterChangeRequest>();
 
+    /// <summary>One row per MCP tool call (#984). Separate from the plan activity log: see McpToolCall.</summary>
+    public DbSet<McpToolCall> McpToolCalls => Set<McpToolCall>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         // ── Accounts ─────────────────────────────────────────────────────────
@@ -85,6 +88,25 @@ public class AppDbContext : DbContext
             e.HasIndex(u => new { u.IssuedToAccountId, u.UsedAt });
             e.HasIndex(u => u.IssuedAt);
         });
+
+        builder.Entity<McpToolCall>(e =>
+
+        {
+
+            // The two questions this table gets asked: what has this account's assistant been doing,
+
+            // and what has happened on this plan. Both are "most recent first".
+
+            e.HasIndex(c => new { c.AccountId, c.At });
+
+            e.HasIndex(c => new { c.FactionPlanId, c.At });
+
+            e.Property(c => c.Tool).HasMaxLength(100);
+
+            e.Property(c => c.Via).HasMaxLength(200);
+
+        });
+
 
         builder.Entity<PlanActivity>(e =>
         {
