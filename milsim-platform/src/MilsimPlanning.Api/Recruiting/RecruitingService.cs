@@ -1,0 +1,427 @@
+using Microsoft.EntityFrameworkCore;
+using MilsimPlanning.Api.Auth;
+using MilsimPlanning.Api.Data;
+using MilsimPlanning.Api.Data.Entities;
+using MilsimPlanning.Api.Infrastructure;
+
+namespace MilsimPlanning.Api.Recruiting;
+
+/// <summary>
+/// The recruiting link, the cap and the waitlist (#1003, board E04).
+///
+/// <para>The board's footer is the rule this whole class follows: "Imports and link joins are one
+/// list: the same email is one player." A join never makes a second row for an address that is
+/// already on the side.</para>
+/// </summary>
+public sealed class RecruitingService(
+    AppDbContext db, IPlanAccess access, ConfirmedEmailGate gate, ICurrentUser me, TimeProvider clock)
+{
+    /// <summary>
+    /// How long a held place lasts. The board: "An offer lasts 48 hours, or until the link closes
+    /// or Raven is sent to Tracking, whichever is sooner."
+    /// </summary>
+    public static readonly TimeSpan OfferLifetime = TimeSpan.FromHours(48);
+
+    // ── The leader's side ─────────────────────────────────────────────────────────────────────
+
+    /// <summary>Everything the Recruiting page shows.</summary>
+    public async Task<RecruitingView> ViewAsync(Guid planId, CancellationToken ct)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        await SettleOffersAsync(planId, ct);
+        FactionPlan plan = await PlanAsync(planId, ct);
+
+        var counts = await db.EventPlayers
+            .Where(p => p.FactionPlanId == planId)
+            .GroupBy(p => p.Status)
+            .Select(g => new { Status = g.Key, Count = g.Count() })
+            .ToListAsync(ct);
+
+        int At(RosterStatus s) => counts.FirstOrDefault(c => c.Status == s)?.Count ?? 0;
+
+        /* Places to claim are a DIFFERENT thing from a roster status: an unclaimed place is on the
+         * side already (#1000), it just has nobody behind it yet. The board counts it separately,
+         * next to the join numbers, so a leader can see the two kinds of gap. */
+        int placesToClaim = await db.EventPlayers.CountAsync(
+            p => p.FactionPlanId == planId && p.Email == null && p.ClaimedAt == null
+                 && p.ClaimRevokedAt == null, ct);
+
+        return new RecruitingView(
+            /* The SHORT name if there is one. The board writes "164 on Raven" and "Raven link",
+             * not the full "Task Force Raven": the page is already inside one side, so the long
+             * form is noise in a line a leader reads twenty times a day. */
+            SideName: plan.ShortName ?? plan.SideName,
+            Slug: plan.JoinSlug,
+            IsOpen: IsLinkOpen(plan, clock.GetUtcNow()),
+            ClosesAt: plan.JoinLinkClosesAt,
+            OpenCount: plan.JoinLinkOpenCount,
+            OnTheSide: At(RosterStatus.OnTheSide) + At(RosterStatus.Offered),
+            WaitingForApproval: At(RosterStatus.WaitingForApproval),
+            Waitlisted: At(RosterStatus.Waitlisted),
+            PlacesToClaim: placesToClaim,
+            Cap: plan.Cap,
+            WaitlistWhenFull: plan.WaitlistWhenFull,
+            ApproveOffListJoins: plan.ApproveOffListJoins);
+    }
+
+    /// <summary>Make the link, or return the one that exists. Idempotent on purpose.</summary>
+    public async Task<RecruitingView> OpenLinkAsync(Guid planId, CancellationToken ct)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        FactionPlan plan = await PlanAsync(planId, ct);
+
+        if (plan.JoinSlug is null)
+        {
+            HashSet<string> taken = (await db.FactionPlans
+                .Where(p => p.JoinSlug != null)
+                .Select(p => p.JoinSlug!)
+                .ToListAsync(ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            plan.JoinSlug = JoinSlug.NextFree(JoinSlug.From(plan.SideName, plan.EventName), taken);
+        }
+
+        /* Reopening clears the manual close. The date is left as it is: a leader who reopens a link
+         * that closed on its date is telling us the date is wrong, and that is a separate edit they
+         * can see, rather than one this call makes silently. */
+        plan.JoinLinkClosedAt = null;
+        plan.JoinLinkClosesAt ??= DefaultCloseFor(plan);
+
+        await db.SaveChangesAsync(ct);
+        return await ViewAsync(planId, ct);
+    }
+
+    public async Task<RecruitingView> CloseLinkAsync(Guid planId, CancellationToken ct)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        FactionPlan plan = await PlanAsync(planId, ct);
+        plan.JoinLinkClosedAt = clock.GetUtcNow();
+        await db.SaveChangesAsync(ct);
+        return await ViewAsync(planId, ct);
+    }
+
+    /// <summary>The cap and the two switches.</summary>
+    public async Task<RecruitingView> UpdateSettingsAsync(
+        Guid planId, int? cap, bool? waitlist, bool? approve, CancellationToken ct)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        FactionPlan plan = await PlanAsync(planId, ct);
+
+        if (cap is { } c)
+        {
+            if (c < 1) throw new ApiProblemException(400, "capTooSmall", "A cap of less than one place means nobody can join.");
+            if (c > 100_000) throw new ApiProblemException(400, "capTooBig", "That cap is not a real side.");
+            plan.Cap = c;
+        }
+
+        if (waitlist is { } w) plan.WaitlistWhenFull = w;
+        if (approve is { } a) plan.ApproveOffListJoins = a;
+
+        await db.SaveChangesAsync(ct);
+        return await ViewAsync(planId, ct);
+    }
+
+    // ── The joiner's side ─────────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// What the join page shows before anyone signs in. Deliberately thin: the side name, the event
+    /// and whether there is room. Nothing about the plan itself, because whoever opened this link
+    /// is not on the side yet and may never be.
+    /// </summary>
+    public async Task<JoinPageView> JoinPageAsync(string slug, CancellationToken ct)
+    {
+        FactionPlan? plan = await db.FactionPlans
+            .FirstOrDefaultAsync(p => p.JoinSlug == slug, ct);
+
+        if (plan is null) throw new ApiProblemException(404, "noSuchLink", "That link does not work.");
+
+        /* Counted here rather than on the join, because this is the page people open. A leader
+         * reads it to find out whether the link reached anybody. */
+        plan.JoinLinkOpenCount++;
+        await db.SaveChangesAsync(ct);
+
+        DateTimeOffset now = clock.GetUtcNow();
+        int taken = await PlacesTakenAsync(plan.Id, ct);
+
+        return new JoinPageView(
+            SideName: plan.SideName,
+            EventName: plan.EventName,
+            StartsOn: plan.StartsOn,
+            EndsOn: plan.EndsOn,
+            IsOpen: IsLinkOpen(plan, now),
+            PlacesLeft: plan.Cap is { } cap ? Math.Max(0, cap - taken) : null,
+            WaitlistWhenFull: plan.WaitlistWhenFull);
+    }
+
+    /// <summary>
+    /// Join through the link.
+    ///
+    /// <para>The #990 gate runs first: joining puts a real address on a roster a leader reads and
+    /// sends mail to.</para>
+    /// </summary>
+    public async Task<JoinOutcome> JoinAsync(string slug, string? name, string? callsign, CancellationToken ct)
+    {
+        Account account = await gate.RequireAsync(ct);
+
+        FactionPlan? plan = await db.FactionPlans.FirstOrDefaultAsync(p => p.JoinSlug == slug, ct);
+        if (plan is null) throw new ApiProblemException(404, "noSuchLink", "That link does not work.");
+
+        DateTimeOffset now = clock.GetUtcNow();
+        if (!IsLinkOpen(plan, now))
+            throw new ApiProblemException(409, "linkClosed", "This side is not taking joins any more.");
+
+        EventPlayer? existing = await db.EventPlayers
+            .FirstOrDefaultAsync(p => p.FactionPlanId == plan.Id && p.Email == account.Email, ct);
+
+        if (existing is not null)
+        {
+            /* ONE LIST. They were imported, or they joined already. Either way this is the same
+             * person, so the link binds the row to their account instead of making a second one. */
+            existing.AccountId ??= account.Id;
+            if (existing.Status == RosterStatus.Lapsed) existing.Status = RosterStatus.OnTheSide;
+            await db.SaveChangesAsync(ct);
+            return new JoinOutcome(plan.Id, existing.Status, AlreadyOnTheList: true);
+        }
+
+        /* NOT on the imported list. The two switches decide what happens now, in this order: a full
+         * side waitlists before approval is considered, because a place they cannot have is not
+         * something to approve. */
+        await SettleOffersAsync(plan.Id, ct);
+        int taken = await PlacesTakenAsync(plan.Id, ct);
+        bool full = plan.Cap is { } cap && taken >= cap;
+
+        RosterStatus status =
+            full && plan.WaitlistWhenFull ? RosterStatus.Waitlisted
+            : full ? throw new ApiProblemException(409, "sideFull", "This side is full.")
+            : plan.ApproveOffListJoins ? RosterStatus.WaitingForApproval
+            : RosterStatus.OnTheSide;
+
+        EventPlayer row = new()
+        {
+            FactionPlanId = plan.Id,
+            Email = account.Email,
+            Name = Clean(name) ?? account.Email,
+            Callsign = Clean(callsign),
+            AccountId = account.Id,
+            Status = status,
+            JoinedByLinkAt = now,
+        };
+
+        db.EventPlayers.Add(row);
+        await db.SaveChangesAsync(ct);
+        return new JoinOutcome(plan.Id, status, AlreadyOnTheList: false);
+    }
+
+    // ── Approval and the waitlist ─────────────────────────────────────────────────────────────
+
+    /// <summary>Let an off-list joiner onto the side.</summary>
+    public async Task ApproveAsync(Guid planId, Guid rowId, CancellationToken ct)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        FactionPlan plan = await PlanAsync(planId, ct);
+
+        EventPlayer row = await db.EventPlayers
+            .FirstOrDefaultAsync(p => p.Id == rowId && p.FactionPlanId == planId, ct)
+            ?? throw new ApiProblemException(404, "noSuchPerson", "That person is not on this side.");
+
+        if (row.Status != RosterStatus.WaitingForApproval)
+            throw new ApiProblemException(409, "notWaiting", "That person is not waiting for approval.");
+
+        /* THE CAP IS CHECKED HERE, not at join time. Somebody waiting for approval does not hold a
+         * place, so the side can fill up while they wait, and approving them is the moment the
+         * place is actually taken. */
+        int taken = await PlacesTakenAsync(planId, ct);
+        if (plan.Cap is { } cap && taken >= cap)
+        {
+            if (!plan.WaitlistWhenFull)
+                throw new ApiProblemException(409, "sideFull", "The side filled up while they were waiting.");
+            row.Status = RosterStatus.Waitlisted;
+            await db.SaveChangesAsync(ct);
+            return;
+        }
+
+        row.Status = RosterStatus.OnTheSide;
+        row.ApprovedAt = clock.GetUtcNow();
+        row.ApprovedByAccountId = me.AccountId;
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Turn an off-list joiner away.</summary>
+    public async Task DeclineAsync(Guid planId, Guid rowId, CancellationToken ct)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+
+        EventPlayer row = await db.EventPlayers
+            .FirstOrDefaultAsync(p => p.Id == rowId && p.FactionPlanId == planId, ct)
+            ?? throw new ApiProblemException(404, "noSuchPerson", "That person is not on this side.");
+
+        if (row.Status is not (RosterStatus.WaitingForApproval or RosterStatus.Waitlisted))
+            throw new ApiProblemException(409, "notWaiting", "That person is not waiting.");
+
+        row.Status = RosterStatus.Lapsed;
+        await db.SaveChangesAsync(ct);
+    }
+
+    // ── Offers ────────────────────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Expire offers that ran out, then hand every free place to the people who have waited
+    /// longest.
+    ///
+    /// <para>Called at the top of the leader's view and of a join, rather than from a background
+    /// job. The two places that read or change how full a side is are the two places where a stale
+    /// offer would give a wrong answer, so the state is settled there and nothing can drift while
+    /// nobody is looking.</para>
+    /// </summary>
+    public async Task SettleOffersAsync(Guid planId, CancellationToken ct)
+    {
+        FactionPlan plan = await PlanAsync(planId, ct);
+        DateTimeOffset now = clock.GetUtcNow();
+
+        /* An offer also dies when the link closes or the side goes to Tracking, which is what the
+         * board means by "whichever is sooner". Recruiting is over, so a held place is just a
+         * place nobody can take. */
+        bool recruitingOver = !IsLinkOpen(plan, now);
+
+        List<EventPlayer> offered = await db.EventPlayers
+            .Where(p => p.FactionPlanId == planId && p.Status == RosterStatus.Offered)
+            .ToListAsync(ct);
+
+        foreach (EventPlayer o in offered)
+            if (recruitingOver || o.OfferExpiresAt is null || o.OfferExpiresAt <= now)
+            {
+                o.Status = RosterStatus.Lapsed;
+                o.OfferExpiresAt = null;
+            }
+
+        if (plan.WaitlistWhenFull && plan.Cap is { } cap && !recruitingOver)
+        {
+            int held = await db.EventPlayers.CountAsync(
+                p => p.FactionPlanId == planId
+                     && (p.Status == RosterStatus.OnTheSide || p.Status == RosterStatus.Offered), ct)
+                - offered.Count(o => o.Status == RosterStatus.Lapsed);
+
+            int free = cap - held;
+            if (free > 0)
+            {
+                /* LONGEST WAIT FIRST. Any other order makes the waitlist a lottery, and the one
+                 * thing a person on it can be told is that waiting is how you get in. */
+                List<EventPlayer> next = await db.EventPlayers
+                    .Where(p => p.FactionPlanId == planId && p.Status == RosterStatus.Waitlisted)
+                    .OrderBy(p => p.JoinedByLinkAt ?? DateTimeOffset.MaxValue)
+                    .ThenBy(p => p.Id)
+                    .Take(free)
+                    .ToListAsync(ct);
+
+                foreach (EventPlayer person in next)
+                {
+                    person.Status = RosterStatus.Offered;
+
+                    /* The soonest of the three the board names: 48 hours, the link closing, or the
+                     * side going to Tracking. The third has no date, so it is handled above by
+                     * settling every offer once recruiting is over. */
+                    DateTimeOffset until = now + OfferLifetime;
+                    if (plan.JoinLinkClosesAt is { } closes && closes < until) until = closes;
+                    person.OfferExpiresAt = until;
+                }
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Take an offered place.</summary>
+    public async Task<JoinOutcome> AcceptOfferAsync(Guid planId, CancellationToken ct)
+    {
+        Account account = await gate.RequireAsync(ct);
+
+        /* THE CALLER'S OWN ROW FIRST, before the plan is touched at all.
+         *
+         * Settling offers reads the plan, which answers 404 when it does not exist. Doing that
+         * first let anybody with an account tell a real plan id from a made-up one, because a real
+         * one came back 409 and a made-up one 404. Ids are random, so this was not a way in, but
+         * it is the kind of difference the route matrix exists to catch, and it found this. */
+        bool onThisPlan = await db.EventPlayers
+            .AnyAsync(p => p.FactionPlanId == planId && p.Email == account.Email, ct);
+
+        if (!onThisPlan)
+            throw new ApiProblemException(404, "noOffer", "There is no place being held for you.");
+
+        await SettleOffersAsync(planId, ct);
+
+        EventPlayer? row = await db.EventPlayers
+            .FirstOrDefaultAsync(p => p.FactionPlanId == planId && p.Email == account.Email, ct);
+
+        if (row is null || row.Status != RosterStatus.Offered)
+            throw new ApiProblemException(409, "noOffer", "There is no place being held for you.");
+
+        row.Status = RosterStatus.OnTheSide;
+        row.OfferExpiresAt = null;
+        await db.SaveChangesAsync(ct);
+        return new JoinOutcome(planId, RosterStatus.OnTheSide, AlreadyOnTheList: true);
+    }
+
+    // ── Shared rules ──────────────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Places held right now. The one definition, used by the join, the approval and the view, so
+    /// the number a leader reads is the number the rule uses.
+    /// </summary>
+    public Task<int> PlacesTakenAsync(Guid planId, CancellationToken ct) =>
+        db.EventPlayers.CountAsync(
+            p => p.FactionPlanId == planId
+                 && (p.Status == RosterStatus.OnTheSide || p.Status == RosterStatus.Offered), ct);
+
+    /// <summary>
+    /// Is the link taking joins? Closed by hand, past its date, or the side is in Tracking: the
+    /// board treats all three the same way, because each means recruiting is over.
+    /// </summary>
+    public static bool IsLinkOpen(FactionPlan plan, DateTimeOffset now) =>
+        plan.JoinSlug is not null
+        && plan.JoinLinkClosedAt is null
+        && (plan.JoinLinkClosesAt is null || plan.JoinLinkClosesAt > now)
+        && plan.Status != PlanStatus.InTracking;
+
+    /// <summary>
+    /// The link closes the night before the event starts, in the plan's own zone. The board shows
+    /// "link closes Thu Dec 10, 23:59" for an event on Dec 12, so this moves when the event does.
+    /// </summary>
+    public static DateTimeOffset? DefaultCloseFor(FactionPlan plan)
+    {
+        if (plan.StartsOn is not { } start) return null;
+
+        TimeZoneInfo zone = TimeZoneInfo.Utc;
+        if (plan.TimeZone is { } id)
+        {
+            try { zone = TimeZoneInfo.FindSystemTimeZoneById(id); }
+            catch (TimeZoneNotFoundException) { /* an unknown zone is not a reason to refuse a link */ }
+            catch (InvalidTimeZoneException) { }
+        }
+
+        DateTime localClose = start.AddDays(-2).ToDateTime(new TimeOnly(23, 59));
+
+        /* RETURNED IN UTC. The zone is used to work out WHICH instant 23:59 local is, and then the
+         * offset is dropped: Npgsql refuses a DateTimeOffset whose offset is not zero for a
+         * `timestamp with time zone` column, so a plan in America/Chicago threw on save.
+         *
+         * Every test plan had no start date, so this method returned null and the whole line was
+         * never reached. It failed the first time a real plan with dates opened a link. */
+        return new DateTimeOffset(localClose, zone.GetUtcOffset(localClose)).ToUniversalTime();
+    }
+
+    private async Task<FactionPlan> PlanAsync(Guid planId, CancellationToken ct) =>
+        await db.FactionPlans.FirstOrDefaultAsync(p => p.Id == planId, ct)
+        ?? throw new ApiProblemException(404, "noSuchPlan", "That plan does not exist.");
+
+    private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+}
+
+public sealed record RecruitingView(
+    string SideName, string? Slug, bool IsOpen, DateTimeOffset? ClosesAt, int OpenCount,
+    int OnTheSide, int WaitingForApproval, int Waitlisted, int PlacesToClaim,
+    int? Cap, bool WaitlistWhenFull, bool ApproveOffListJoins);
+
+public sealed record JoinPageView(
+    string SideName, string EventName, DateOnly? StartsOn, DateOnly? EndsOn,
+    bool IsOpen, int? PlacesLeft, bool WaitlistWhenFull);
+
+public sealed record JoinOutcome(Guid PlanId, RosterStatus Status, bool AlreadyOnTheList);

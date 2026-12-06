@@ -30,7 +30,49 @@ public class FactionPlan
     public string SideColor { get; set; } = "#2EC4B6";
     /// <summary>The opponent is only a name in path A.</summary>
     public string OpforName { get; set; } = "OPFOR";
+    /// <summary>
+    /// The side's own ceiling. The board is explicit that this is not the event's ticket count:
+    /// "Your own cap. Tickets are bought from the event, not here."
+    /// </summary>
     public int? Cap { get; set; }
+
+    // ── The recruiting link (#1003, board E04) ────────────────────────────────────────────────
+
+    /// <summary>
+    /// The readable part of the join link, as in <c>/plan/join/raven-kestrel-ridge</c>.
+    ///
+    /// <para>Readable on purpose: it is pasted into a Facebook group and a group text, where a
+    /// random string looks like spam. It is NOT a secret, so nothing is granted by holding it. What
+    /// it does is start a join, and an off-list join still waits for approval.</para>
+    /// </summary>
+    public string? JoinSlug { get; set; }
+
+    /// <summary>When the link stops taking joins. Null means it has no end of its own.</summary>
+    public DateTimeOffset? JoinLinkClosesAt { get; set; }
+
+    /// <summary>Set when a leader closes the link by hand, before its date.</summary>
+    public DateTimeOffset? JoinLinkClosedAt { get; set; }
+
+    /// <summary>
+    /// How many times the join page was opened. The board shows "Opened 612 times", which tells a
+    /// leader whether the link reached anybody before they blame the turnout.
+    /// </summary>
+    public int JoinLinkOpenCount { get; set; }
+
+    /// <summary>
+    /// Hold a place for somebody when the side is full. On by default: a full side with no waitlist
+    /// simply turns people away, and the leader never learns there was demand.
+    /// </summary>
+    public bool WaitlistWhenFull { get; set; } = true;
+
+    /// <summary>
+    /// Approve a link join from somebody who is not on the imported list. ON BY DEFAULT (Q20).
+    ///
+    /// <para>The default is the safe direction: a public link in a Facebook group reaches people
+    /// the leader never invited, and they see nothing of the plan until a co-leader approves.
+    /// Turning it off is a deliberate choice to let the link add people directly.</para>
+    /// </summary>
+    public bool ApproveOffListJoins { get; set; } = true;
 
     public PlanStatus Status { get; set; } = PlanStatus.Draft;
     public DateTimeOffset CreatedAt { get; set; }

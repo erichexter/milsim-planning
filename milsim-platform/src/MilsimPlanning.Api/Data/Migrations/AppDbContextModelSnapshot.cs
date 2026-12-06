@@ -136,6 +136,12 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Property<Guid?>("AccountId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTimeOffset?>("ApprovedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ApprovedByAccountId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Callsign")
                         .HasColumnType("text");
 
@@ -160,9 +166,15 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Property<DateTimeOffset?>("InvitationDeclinedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTimeOffset?>("JoinedByLinkAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("OfferExpiresAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid?>("PlatoonId")
                         .HasColumnType("uuid");
@@ -172,6 +184,9 @@ namespace MilsimPlanning.Api.Data.Migrations
 
                     b.Property<Guid?>("SquadId")
                         .HasColumnType("uuid");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
 
                     b.Property<string>("TeamAffiliation")
                         .HasColumnType("text");
@@ -203,6 +218,9 @@ namespace MilsimPlanning.Api.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("ApproveOffListJoins")
+                        .HasColumnType("boolean");
+
                     b.Property<int?>("Cap")
                         .HasColumnType("integer");
 
@@ -227,6 +245,19 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Property<string>("FieldName")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset?>("JoinLinkClosedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("JoinLinkClosesAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("JoinLinkOpenCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("JoinSlug")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
 
                     b.Property<string>("OpforName")
                         .IsRequired()
@@ -260,7 +291,14 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("WaitlistWhenFull")
+                        .HasColumnType("boolean");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("JoinSlug")
+                        .IsUnique()
+                        .HasFilter("\"JoinSlug\" IS NOT NULL");
 
                     b.ToTable("FactionPlans");
                 });

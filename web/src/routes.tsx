@@ -16,6 +16,7 @@ import { GalleryPage } from '@/pages/GalleryPage'
 import { TokensPage } from '@/pages/TokensPage'
 import { CoLeaderInvitePage } from '@/pages/CoLeaderInvitePage'
 import { FactionSettingsPage } from '@/pages/FactionSettingsPage'
+import { RecruitingPage } from '@/pages/RecruitingPage'
 
 export const makeQueryClient = () =>
   new QueryClient({
@@ -57,6 +58,9 @@ export const routes: RouteObject[] = [
           { path: '/plans', element: <MyPlansPage /> },
           /* S03 (#1010). The plan sidebar around it is #1009's. */
           { path: '/plans/:planId/settings', element: <FactionSettingsPage /> },
+          /* Recruiting E04 (#1003). The plan sidebar around it is #1009's, so this is the panel
+           * on its own until that lands. */
+          { path: '/plans/:planId/recruiting', element: <RecruitingPage /> },
           { path: '/confirm-email', element: <ConfirmEmailPage /> },
           { path: '/settings', element: <Navigate to="/settings/account" replace /> },
           { path: '/settings/account', element: <AccountSettingsPage /> },
