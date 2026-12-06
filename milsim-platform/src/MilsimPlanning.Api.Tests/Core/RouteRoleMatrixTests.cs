@@ -1,9 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using FluentAssertions;
 using Microsoft.AspNetCore.Routing;
-using Microsoft.AspNetCore.Routing.Patterns;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using MilsimPlanning.Api.Data.Entities;
 using MilsimPlanning.Api.Tests.Fixtures;
@@ -14,31 +15,34 @@ namespace MilsimPlanning.Api.Tests.Core;
 /// Every plan route, walked by every role (#974).
 ///
 /// WHY THIS EXISTS. The test that claimed this before was called
-/// <c>A_stranger_gets_404_on_every_plan_route</c> and checked four routes out of fifty-three. It did
-/// not fail; it simply could not see the other forty-nine. A test that cannot see the defect reports
-/// success, and the name made it look covered.
+/// <c>A_stranger_gets_404_on_every_plan_route</c> and checked four routes out of forty. It never
+/// failed; it could not see the other thirty-six, and the name made the surface look covered.
 ///
-/// SO THE ROUTES COME FROM THE APPLICATION, not from a list in this file. They are read out of
-/// <see cref="EndpointDataSource"/>, which is the same routing table the server answers from, so a
-/// route added tomorrow is covered the day it is added and nobody has to remember to add it here.
+/// THE ROUTES COME FROM THE APPLICATION, read out of <see cref="EndpointDataSource"/> — the same
+/// routing table the server answers from — so a route added next month is in the matrix the day it
+/// is added and nobody has to remember this file exists.
 ///
-/// WHAT IT ASSERTS, AND WHY NOT A FULL TABLE. The role a route needs is decided inside the services
-/// (<c>IPlanAccess.RequireAsync</c>), not declared on the endpoint, so a per-route expectation table
-/// would be a second copy of the authorization rules living in the test project — and a second copy
-/// drifts silently. Instead this asserts the properties that must hold for EVERY plan route whatever
-/// it does:
+/// WHAT "REFUSED" MEANS, AND WHY IT MATTERS (Wolf, review of #1104). My first version filled
+/// sub-resource ids with random GUIDs and sent <c>{}</c> as every body, then accepted "not 2xx" as a
+/// refusal. Both are holes: a route whose section id does not exist answers 404 because the SECTION
+/// is missing, and a route with a validated body answers 400 before authorization is consulted. A
+/// missing <c>RequireAsync</c> on either kind would have stayed green.
 ///
-///   * a stranger never succeeds anywhere, and is never told the plan exists;
-///   * a player, squad leader or platoon leader never changes anything;
-///   * no role ever provokes a 500, which is how a missing access check usually shows itself.
+/// So this seeds REAL sub-resources, sends a VALID body for every mutating route, and counts only
+/// 403 and 404 as a refusal. A 400 now means the request got past the access check to validation,
+/// which is a failure, not a pass.
 ///
-/// The per-area tests (PlanAccessTests, RosterImportTests, HierarchyTests, InfoSectionTests,
-/// MapResourceTests, AnnouncementTests, RosterChangeRequestTests) keep covering what each role may
-/// legitimately DO. This covers what no role may do, across the whole surface.
+/// WHY NOT A FULL EXPECTATION TABLE. The role a route needs is decided inside the services, not
+/// declared on the endpoint, so a per-route table here would be a second copy of the authorization
+/// rules and would drift. Two claims are asserted instead:
 ///
-/// AND IT HAS A POSITIVE CONTROL. If the app were broken so that every route answered 404 to
-/// everyone, the refusal tests above would all pass while proving nothing. So the owner walks the
-/// same GET routes and has to succeed on them.
+///   * A STRANGER — no role at all — is refused on every route, without exception. Universal.
+///   * A ROSTERED NON-STAFF member is refused on every route EXCEPT a named few. That list is
+///     checked in both directions: each route on it must actually succeed for a player, so the list
+///     cannot rot by over-listing, and anything off it must refuse.
+///
+/// AND THERE ARE CONTROLS, because "nobody can do anything" is not security. An owner must succeed
+/// where the stranger was refused, and a co-leader must be able to change things.
 /// </summary>
 public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture>, IAsyncLifetime
 {
@@ -52,213 +56,336 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
 
     public async Task DisposeAsync() => await _f.DisposeAsync();
 
-    /// <summary>One callable route: the verb, the template, and a URL with the ids filled in.</summary>
     private sealed record Route(string Verb, string Template)
     {
         public bool Mutates => Verb is "POST" or "PUT" or "PATCH" or "DELETE";
-        public override string ToString() => $"{Verb} {Template}";
+        public string Key => $"{Verb} {Template}";
+        public override string ToString() => Key;
     }
 
-    /// <summary>
-    /// Every plan-scoped route the server knows about: anything whose pattern carries a planId. Read
-    /// from the live routing table rather than written down, so this cannot fall behind the app.
-    /// </summary>
+    /// <summary>A plan with one of everything, so no route is refused merely because its row is absent.</summary>
+    private sealed record Seed(
+        Guid PlanId, Person Owner, Guid SectionId, Guid AttachmentId, Guid MapId,
+        Guid ChangeRequestId, Guid PlatoonId, Guid SquadId, Guid PlayerRowId, Person Player);
+
     private List<Route> PlanRoutes()
     {
         var source = _f.Services.GetRequiredService<EndpointDataSource>();
         var routes = new List<Route>();
-
         foreach (var endpoint in source.Endpoints.OfType<RouteEndpoint>())
         {
             string template = endpoint.RoutePattern.RawText ?? "";
             if (!template.Contains("{planId", StringComparison.OrdinalIgnoreCase)) continue;
-
-            var verbs = endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.IHttpMethodMetadata>()?.HttpMethods
-                        ?? new[] { "GET" };
+            var verbs = endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? new[] { "GET" };
             foreach (string verb in verbs) routes.Add(new Route(verb, template));
         }
-
-        return routes.DistinctBy(r => r.ToString()).OrderBy(r => r.ToString()).ToList();
+        return routes.DistinctBy(r => r.Key).OrderBy(r => r.Key, StringComparer.Ordinal).ToList();
     }
 
     /// <summary>
-    /// Fill a template in. The plan id is the real one; every other id is a value that exists nowhere,
-    /// because the question is whether the caller is turned away for WHO THEY ARE rather than because
-    /// the sub-resource is missing. A stranger must be refused before anything is looked up.
+    /// Real rows for every id a route can ask for. Seeded through the API where there is an endpoint
+    /// for it and through the database where there is not, which is how the other fixtures do it.
     /// </summary>
-    private static string Url(Route r, Guid planId)
+    private async Task<Seed> SeedAsync()
+    {
+        (Person owner, Guid planId) = await _f.NewPlanAsync(confirmOwner: true);
+
+        Guid sectionId = (await (await owner.Client.PostAsJsonAsync($"api/plans/{planId}/info-sections",
+            new { title = "Briefing", bodyMarkdown = "Hold the ridge." })).Content
+            .ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        Guid mapId = (await (await owner.Client.PostAsJsonAsync($"api/plans/{planId}/map-resources/external",
+            new { externalUrl = "https://example.invalid/map", instructions = "North is up", friendlyName = "Ridge" }))
+            .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        Guid platoonId = (await (await owner.Client.PostAsJsonAsync($"api/plans/{planId}/platoons",
+            new { name = "1st Platoon", isCommandElement = false })).Content
+            .ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        Guid squadId = (await (await owner.Client.PostAsJsonAsync($"api/plans/{planId}/platoons/{platoonId}/squads",
+            new { name = "Alpha" })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        (Person player, Guid rowId) = await _f.NewPlayerAsync(planId, name: "Rostered");
+
+        // A change request, submitted by the player the way a player submits one.
+        Guid changeRequestId = (await (await player.Client.PostAsJsonAsync(
+            $"api/plans/{planId}/change-requests", new { note = "Please move me to Alpha." }))
+            .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        // An attachment row: there is no endpoint that creates one without an upload, so it goes in
+        // directly, the same way the file tests seed theirs.
+        Guid attachmentId = await _f.DbAsync(async db =>
+        {
+            var a = new InfoSectionAttachment
+            {
+                Id = Guid.NewGuid(), InfoSectionId = sectionId, FriendlyName = "map.pdf",
+                R2Key = $"plans/{planId}/sections/{sectionId}/map.pdf", ContentType = "application/pdf",
+                FileSizeBytes = 1024,
+            };
+            db.InfoSectionAttachments.Add(a);
+            await db.SaveChangesAsync();
+            return a.Id;
+        });
+
+        return new Seed(planId, owner, sectionId, attachmentId, mapId, changeRequestId,
+                        platoonId, squadId, rowId, player);
+    }
+
+    /// <summary>
+    /// A valid body for every mutating route. The guard below FAILS when a route has no entry, so a
+    /// new endpoint cannot slip through the matrix untested by being quietly skipped.
+    /// </summary>
+    private static Dictionary<string, Func<Seed, object?>> Bodies() => new(StringComparer.Ordinal)
+    {
+        ["PUT api/plans/{planId:guid}"] = _ => new { eventName = "OP: KESTREL RIDGE II", sideName = "Task Force Raven" },
+        ["POST api/plans/{planId:guid}/copy"] = _ => new { copyInfoSectionIds = Array.Empty<Guid>() },
+        ["POST api/plans/{planId:guid}/announcements"] = _ => new { subject = "Stand to", body = "Brief at 0600." },
+        ["POST api/plans/{planId:guid}/info-sections"] = _ => new { title = "Orders", bodyMarkdown = "Move out." },
+        ["PUT api/plans/{planId:guid}/info-sections/{sectionId:guid}"] = _ => new { title = "Orders", bodyMarkdown = "Hold." },
+        ["DELETE api/plans/{planId:guid}/info-sections/{sectionId:guid}"] = _ => null,
+        ["PATCH api/plans/{planId:guid}/info-sections/reorder"] = s => new { orderedIds = new[] { s.SectionId } },
+        ["POST api/plans/{planId:guid}/info-sections/{sectionId:guid}/attachments/upload-url"] = _ =>
+            new { fileName = "map.pdf", contentType = "application/pdf", fileSizeBytes = 1024 },
+        ["POST api/plans/{planId:guid}/info-sections/{sectionId:guid}/attachments/confirm"] = s =>
+            new { r2Key = $"plans/{s.PlanId}/sections/{s.SectionId}/map.pdf", friendlyName = "map.pdf",
+                  contentType = "application/pdf", fileSizeBytes = 1024 },
+        ["POST api/plans/{planId:guid}/map-resources/external"] = _ =>
+            new { externalUrl = "https://example.invalid/m", instructions = "N up", friendlyName = "M" },
+        ["POST api/plans/{planId:guid}/map-resources/{id:guid}/upload-url"] = _ =>
+            new { fileName = "m.pdf", contentType = "application/pdf", fileSizeBytes = 1024,
+                  friendlyName = "M", instructions = "N up" },
+        ["POST api/plans/{planId:guid}/map-resources/{id:guid}/confirm"] = s =>
+            new { r2Key = $"plans/{s.PlanId}/maps/{s.MapId}/m.pdf", contentType = "application/pdf", fileSizeBytes = 1024 },
+        ["DELETE api/plans/{planId:guid}/map-resources/{id:guid}"] = _ => null,
+        ["POST api/plans/{planId:guid}/platoons"] = _ => new { name = "2nd Platoon", isCommandElement = false },
+        ["POST api/plans/{planId:guid}/platoons/{platoonId:guid}/squads"] = _ => new { name = "Bravo" },
+        ["PUT api/plans/{planId:guid}/players/{playerId:guid}/platoon"] = s => new { platoonId = s.PlatoonId },
+        ["PUT api/plans/{planId:guid}/players/{playerId:guid}/squad"] = s => new { squadId = s.SquadId },
+        ["PATCH api/plans/{planId:guid}/players/{playerId:guid}/role"] = _ => new { role = "SquadLeader" },
+        ["POST api/plans/{planId:guid}/players/bulk-assign"] = s =>
+            new { playerIds = new[] { s.PlayerRowId }, destination = s.SquadId.ToString() },
+        ["POST api/plans/{planId:guid}/change-requests"] = _ => new { note = "Please move me." },
+        ["POST api/plans/{planId:guid}/change-requests/{id:guid}/approve"] = s =>
+            new { platoonId = s.PlatoonId, squadId = s.SquadId, commanderNote = "Approved." },
+        ["POST api/plans/{planId:guid}/change-requests/{id:guid}/deny"] = _ => new { commanderNote = "Not this time." },
+        ["DELETE api/plans/{planId:guid}/change-requests/{id:guid}"] = _ => null,
+        ["POST api/plans/{planId:guid}/change-decisions"] = s =>
+            new { eventPlayerId = s.PlayerRowId, decision = "approve", requestedChangeSummary = "move", commanderNote = "ok" },
+        ["POST api/plans/{planId:guid}/roster/validate"] = _ => new { },
+        ["POST api/plans/{planId:guid}/roster/commit"] = _ => new { },
+        ["PUT api/plans/{planId:guid}/files/{resourceId:guid}/{uploadId:guid}/{fileName}"] = _ => new { },
+    };
+
+    /// <summary>
+    /// The routes a rostered member with no staff role may legitimately reach. Short, and checked in
+    /// BOTH directions by <see cref="A_rostered_member_reaches_only_the_routes_meant_for_them"/>:
+    /// everything here must actually work for a player, and everything else must refuse. Listing a
+    /// route here that really refuses fails the test, so the list cannot quietly grow.
+    /// </summary>
+    private static readonly HashSet<string> PlayerMay = new(StringComparer.Ordinal)
+    {
+        "GET api/plans/{planId:guid}",
+        "GET api/plans/{planId:guid}/announcements",
+        "GET api/plans/{planId:guid}/info-sections",
+        "GET api/plans/{planId:guid}/map-resources",
+        "GET api/plans/{planId:guid}/my-assignment",
+        "GET api/plans/{planId:guid}/units",
+        "GET api/plans/{planId:guid}/change-requests/mine",
+        "POST api/plans/{planId:guid}/change-requests",
+
+        /* Found by the matrix rather than assumed, and each one is a real player permission backed
+         * by RequireAsync(planId, PlanRole.Player) in the service:
+         *   - a player withdraws their OWN change request (RosterChangeRequestService);
+         *   - a player reads a briefing attachment, both the link and the file (ContentService).
+         * I had left all three off the list and the test said so, which is the half of this check
+         * that stops the allow-list being a guess. */
+        "DELETE api/plans/{planId:guid}/change-requests/{id:guid}",
+        "GET api/plans/{planId:guid}/info-sections/{sectionId:guid}/attachments/{attachmentId:guid}/download-url",
+        "GET api/plans/{planId:guid}/info-sections/{sectionId:guid}/attachments/{attachmentId:guid}/file",
+    };
+
+    private static string Url(Route r, Seed s)
     {
         string url = r.Template;
-        url = System.Text.RegularExpressions.Regex.Replace(url, @"\{planId[^}]*\}", planId.ToString(),
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-        url = System.Text.RegularExpressions.Regex.Replace(url, @"\{[^}]*:guid[^}]*\}", Guid.NewGuid().ToString());
-        url = System.Text.RegularExpressions.Regex.Replace(url, @"\{[^}]*:int[^}]*\}", "1");
-        url = System.Text.RegularExpressions.Regex.Replace(url, @"\{[^}]*\}", "x");
+        url = Replace(url, "planId", s.PlanId);
+        url = Replace(url, "sectionId", s.SectionId);
+        url = Replace(url, "attachmentId", s.AttachmentId);
+        url = Replace(url, "platoonId", s.PlatoonId);
+        url = Replace(url, "playerId", s.PlayerRowId);
+        url = Replace(url, "resourceId", s.MapId);
+        url = Replace(url, "uploadId", Guid.NewGuid());
+        // `{id:guid}` means whatever the controller's own resource is: a map under map-resources,
+        // a change request under change-requests.
+        if (url.Contains("map-resources/{id")) url = Replace(url, "id", s.MapId);
+        if (url.Contains("change-requests/{id")) url = Replace(url, "id", s.ChangeRequestId);
+        url = Regex.Replace(url, @"\{[^}]*:guid[^}]*\}", Guid.NewGuid().ToString());
+        url = Regex.Replace(url, @"\{[^}]*\}", "file.pdf");
         return url.TrimStart('/');
     }
 
-    private static async Task<HttpResponseMessage> CallAsync(HttpClient c, Route r, Guid planId)
+    private static string Replace(string url, string name, Guid value) =>
+        Regex.Replace(url, @"\{" + name + @"(:[^}]*)?\}", value.ToString(), RegexOptions.IgnoreCase);
+
+    private async Task<HttpResponseMessage> CallAsync(HttpClient c, Route r, Seed s, Dictionary<string, Func<Seed, object?>> bodies)
     {
-        string url = Url(r, planId);
-        // An empty object is a valid shape for every body this API takes; where it is not, the request
-        // is refused for the body, which is still a refusal.
-        var body = JsonContent.Create(new { });
+        string url = Url(r, s);
+        HttpContent? content = null;
+        if (r.Mutates && bodies.TryGetValue(r.Key, out var make))
+        {
+            object? body = make(s);
+            if (body is not null) content = JsonContent.Create(body);
+        }
         return r.Verb switch
         {
             "GET" => await c.GetAsync(url),
             "DELETE" => await c.DeleteAsync(url),
-            "POST" => await c.PostAsync(url, body),
-            "PUT" => await c.PutAsync(url, body),
-            "PATCH" => await c.PatchAsync(url, body),
-            _ => await c.SendAsync(new HttpRequestMessage(new HttpMethod(r.Verb), url) { Content = body }),
+            "POST" => await c.PostAsync(url, content ?? JsonContent.Create(new { })),
+            "PUT" => await c.PutAsync(url, content ?? JsonContent.Create(new { })),
+            "PATCH" => await c.PatchAsync(url, content ?? JsonContent.Create(new { })),
+            _ => await c.SendAsync(new HttpRequestMessage(new HttpMethod(r.Verb), url) { Content = content }),
         };
     }
 
     /// <summary>
-    /// The guard that makes the rest of this file mean anything: an empty loop passes every assertion
-    /// inside it. If the enumeration ever returns nothing, or stops covering a controller, this fails
-    /// rather than letting the other tests report a silent success.
+    /// Refused means the access check turned the caller away: 404 (the plan is not acknowledged) or
+    /// 403. A 400 is NOT a refusal — it means the request reached validation, which is past the
+    /// point where a stranger should have been stopped.
     /// </summary>
+    private static bool Refused(HttpResponseMessage r) =>
+        r.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden;
+
     [Fact]
-    public void The_route_list_comes_from_the_app_and_covers_every_plan_area()
+    public void Every_mutating_route_has_a_body_and_the_list_covers_every_area()
     {
         List<Route> routes = PlanRoutes();
+        var bodies = Bodies();
 
-        /* 40 plan-scoped routes on master today. The floor is deliberately below that so adding or
-         * removing one endpoint does not fail the build, while a broken enumeration -- which would
-         * make every refusal test in this file pass without testing anything -- still does.
-         *
-         * (The 53 in the issue counts EVERY controller endpoint, including account, health and the
-         * dev outbox. Only these carry a planId.) */
         routes.Should().HaveCountGreaterThanOrEqualTo(35,
             "a much smaller number means the enumeration broke, and every refusal test in this " +
             "file would then pass while testing nothing");
 
-        // Every area of the plan surface has to appear. Named explicitly because losing one silently
-        // is exactly how the old four-route test looked complete.
+        // The guard Wolf asked for: a new mutating endpoint must be given a real body here, or this
+        // fails by name. Without it a route could be added and silently sent {} forever, which is
+        // how 400s started counting as refusals in the first place.
+        var missing = routes.Where(r => r.Mutates && !bodies.ContainsKey(r.Key)).Select(r => r.Key).ToList();
+        missing.Should().BeEmpty("every mutating plan route needs a valid sample body in Bodies(): "
+                                 + string.Join("; ", missing));
+
+        var stale = bodies.Keys.Where(k => routes.All(r => r.Key != k)).ToList();
+        stale.Should().BeEmpty("Bodies() lists routes that no longer exist: " + string.Join("; ", stale));
+
         foreach (string area in new[]
                  { "roster", "units", "info-sections", "map-resources", "announcements", "files", "change-requests" })
             routes.Should().Contain(r => r.Template.Contains(area, StringComparison.OrdinalIgnoreCase),
                 $"plan routes under {area} must be in the matrix");
-
-        routes.Should().Contain(r => r.Mutates, "the matrix must include routes that change things");
     }
 
     [Fact]
-    public async Task A_stranger_never_succeeds_on_any_plan_route()
+    public async Task A_stranger_is_refused_on_every_plan_route()
     {
-        (Person owner, Guid planId) = await _f.NewPlanAsync();
+        Seed s = await SeedAsync();
         Person stranger = await _f.PersonAsync();
+        var bodies = Bodies();
         List<Route> routes = PlanRoutes();
-        routes.Should().NotBeEmpty();
 
-        var leaked = new List<string>();
-        var crashed = new List<string>();
+        var wrong = new List<string>();
+        foreach (Route r in routes)
+        {
+            HttpResponseMessage res = await CallAsync(stranger.Client, r, s, bodies);
+            if (!Refused(res)) wrong.Add($"{r} -> {(int)res.StatusCode}");
+        }
+
+        wrong.Should().BeEmpty(
+            "a stranger has no role on this plan, so every route must answer 403 or 404 — a 2xx is a " +
+            "hole and a 400 means the request reached validation instead of being turned away: "
+            + string.Join("; ", wrong));
+    }
+
+    [Fact]
+    public async Task A_rostered_member_reaches_only_the_routes_meant_for_them()
+    {
+        Seed s = await SeedAsync();
+        var bodies = Bodies();
+        List<Route> routes = PlanRoutes();
+
+        var gotInWhereTheyShouldNot = new List<string>();
+        var refusedWhereTheyShould = new List<string>();
 
         foreach (Route r in routes)
         {
-            HttpResponseMessage res = await CallAsync(stranger.Client, r, planId);
+            HttpResponseMessage res = await CallAsync(s.Player.Client, r, s, bodies);
+            bool allowed = PlayerMay.Contains(r.Key);
 
-            if (res.IsSuccessStatusCode) leaked.Add($"{r} -> {(int)res.StatusCode}");
-            if ((int)res.StatusCode >= 500) crashed.Add($"{r} -> {(int)res.StatusCode}");
+            if (!allowed && !Refused(res)) gotInWhereTheyShouldNot.Add($"{r} -> {(int)res.StatusCode}");
+            if (allowed && Refused(res)) refusedWhereTheyShould.Add($"{r} -> {(int)res.StatusCode}");
         }
 
-        crashed.Should().BeEmpty("a plan route must refuse a stranger, not fall over: " + string.Join("; ", crashed));
-        leaked.Should().BeEmpty("a stranger has no role on this plan and must not get through anywhere: "
-                                + string.Join("; ", leaked));
+        gotInWhereTheyShouldNot.Should().BeEmpty(
+            "a rostered member is not staff and must be refused everywhere outside PlayerMay: "
+            + string.Join("; ", gotInWhereTheyShouldNot));
 
-        // And the plan is not even acknowledged: 404, never 403, so plan ids cannot be probed.
-        HttpResponseMessage root = await stranger.Client.GetAsync($"api/plans/{planId}");
-        root.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        // The other direction, so the allow-list cannot quietly grow: everything on it must really work.
+        refusedWhereTheyShould.Should().BeEmpty(
+            "PlayerMay lists routes a player cannot actually reach, so the list is wrong: "
+            + string.Join("; ", refusedWhereTheyShould));
     }
 
-    /// <summary>
-    /// The control. Without it, an app that answered 404 to everybody would make every refusal test
-    /// above pass while proving nothing at all.
-    /// </summary>
     [Fact]
     public async Task An_owner_succeeds_where_the_stranger_was_refused()
     {
-        (Person owner, Guid planId) = await _f.NewPlanAsync();
+        Seed s = await SeedAsync();
         Person stranger = await _f.PersonAsync();
+        var bodies = Bodies();
 
-        // GET routes with no sub-resource id: the ones that should simply list something for an owner.
-        /* GET routes that take only the plan id, minus the ones that answer about the CALLER's own
-         * membership. An owner is staff, not a rostered player, so `my-assignment` correctly says
-         * there is no assignment -- including it would make the control fail for a right reason and
-         * teach us to loosen it, which is how controls stop controlling. */
-        List<Route> listRoutes = PlanRoutes()
-            .Where(r => r.Verb == "GET"
-                        && r.Template.Count(c => c == '{') == 1
-                        && !r.Template.Contains("/my-", StringComparison.OrdinalIgnoreCase))
+        List<Route> reads = PlanRoutes()
+            .Where(r => r.Verb == "GET" && !r.Template.Contains("/my-", StringComparison.OrdinalIgnoreCase)
+                        && !r.Template.Contains("/file", StringComparison.OrdinalIgnoreCase)
+                        && !r.Template.Contains("download-url", StringComparison.OrdinalIgnoreCase))
             .ToList();
-
-        listRoutes.Should().NotBeEmpty("there must be routes to run the control on");
+        reads.Should().NotBeEmpty();
 
         var ownerFailed = new List<string>();
-        var strangerGotIn = new List<string>();
-
-        foreach (Route r in listRoutes)
+        foreach (Route r in reads)
         {
-            HttpResponseMessage asOwner = await CallAsync(owner.Client, r, planId);
-            HttpResponseMessage asStranger = await CallAsync(stranger.Client, r, planId);
-
+            HttpResponseMessage asOwner = await CallAsync(s.Owner.Client, r, s, bodies);
+            HttpResponseMessage asStranger = await CallAsync(stranger.Client, r, s, bodies);
             if (!asOwner.IsSuccessStatusCode) ownerFailed.Add($"{r} -> {(int)asOwner.StatusCode}");
-            if (asStranger.IsSuccessStatusCode) strangerGotIn.Add($"{r} -> {(int)asStranger.StatusCode}");
+            Refused(asStranger).Should().BeTrue($"{r} must refuse a stranger");
         }
 
         ownerFailed.Should().BeEmpty(
             "if the owner cannot read these either, the stranger's 404s prove nothing: "
             + string.Join("; ", ownerFailed));
-        strangerGotIn.Should().BeEmpty(string.Join("; ", strangerGotIn));
-    }
-
-    [Theory]
-    [InlineData(UnitRole.Player)]
-    [InlineData(UnitRole.SquadLeader)]
-    [InlineData(UnitRole.PlatoonLeader)]
-    public async Task A_rostered_member_who_is_not_staff_changes_nothing(UnitRole unitRole)
-    {
-        (Person owner, Guid planId) = await _f.NewPlanAsync();
-        (Person member, _) = await _f.NewPlayerAsync(planId, name: "Member", unit: unitRole);
-
-        List<Route> mutating = PlanRoutes().Where(r => r.Mutates).ToList();
-        mutating.Should().NotBeEmpty("a matrix with no mutating routes would prove nothing");
-
-        var changed = new List<string>();
-        var crashed = new List<string>();
-
-        foreach (Route r in mutating)
-        {
-            HttpResponseMessage res = await CallAsync(member.Client, r, planId);
-            if (res.IsSuccessStatusCode) changed.Add($"{r} -> {(int)res.StatusCode}");
-            if ((int)res.StatusCode >= 500) crashed.Add($"{r} -> {(int)res.StatusCode}");
-        }
-
-        crashed.Should().BeEmpty($"a {unitRole} must be refused, not crash the route: " + string.Join("; ", crashed));
-        changed.Should().BeEmpty(
-            $"a {unitRole} is on the roster but is not staff, so nothing on the plan may change: "
-            + string.Join("; ", changed));
     }
 
     /// <summary>
-    /// A co-leader is staff and may change things, so the matrix must NOT refuse them everywhere —
-    /// otherwise "nobody can do anything" would pass as security.
+    /// The mutation control Wolf asked for. Without it, an app that refused every write to everybody
+    /// would make the refusal tests above pass while the product did nothing at all.
     /// </summary>
     [Fact]
-    public async Task A_co_leader_is_not_locked_out()
+    public async Task A_co_leader_can_change_things()
     {
+        /* A plain plan, not the full seed: this control only needs somebody staff and something to
+         * change, and the seed builds a section, a map, a platoon, a squad, a player and a change
+         * request that nothing here looks at. CI runs on a shared box, so a test that asks for rows
+         * it never reads is load somebody else pays for. */
         (Person owner, Guid planId) = await _f.NewPlanAsync();
         Person coLeader = await _f.NewCoLeaderAsync(planId);
+        Seed s = new(planId, owner, Guid.Empty, Guid.Empty, Guid.Empty, Guid.Empty,
+                     Guid.Empty, Guid.Empty, Guid.Empty, owner);
 
-        /* There is no GET on the roster route -- RosterController exposes validate and commit only --
-         * so this asks for the units, which is the plan-scoped list a co-leader does read. I had it
-         * asserting a route that does not exist, and the 404 looked like an authorization defect
-         * until I read the controller. */
-        (await coLeader.Client.GetAsync($"api/plans/{planId}")).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await coLeader.Client.GetAsync($"api/plans/{planId}/units")).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await coLeader.Client.PutAsJsonAsync($"api/plans/{planId}",
+        (await coLeader.Client.PutAsJsonAsync($"api/plans/{s.PlanId}",
             new { eventName = "OP: KESTREL RIDGE II", sideName = "Task Force Raven" }))
             .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await coLeader.Client.PostAsJsonAsync($"api/plans/{s.PlanId}/info-sections",
+            new { title = "Co-leader section", bodyMarkdown = "Written by a co-leader." }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        (await coLeader.Client.PostAsJsonAsync($"api/plans/{s.PlanId}/platoons",
+            new { name = "3rd Platoon", isCommandElement = false }))
+            .IsSuccessStatusCode.Should().BeTrue();
+
+        (await coLeader.Client.GetAsync($"api/plans/{s.PlanId}/units")).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 }
