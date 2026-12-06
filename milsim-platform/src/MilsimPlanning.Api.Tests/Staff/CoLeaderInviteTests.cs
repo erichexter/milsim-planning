@@ -156,7 +156,7 @@ public class CoLeaderInviteTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
         await _f.DbAsync(async db =>
         {
             StaffInvite i = await db.StaffInvites.FirstAsync(x => x.FactionPlanId == _planId);
-            i.ExpiresAt = DateTimeOffset.UtcNow.AddDays(-1);
+            i.ExpiresAt = _f.Clock.GetUtcNow().AddDays(-1);
             return await db.SaveChangesAsync();
         });
 
@@ -191,7 +191,7 @@ public class CoLeaderInviteTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
         await _f.DbAsync(async db =>
         {
             StaffInvite i = await db.StaffInvites.FirstAsync(x => x.FactionPlanId == _planId);
-            i.ExpiresAt = DateTimeOffset.UtcNow.AddDays(-1);
+            i.ExpiresAt = _f.Clock.GetUtcNow().AddDays(-1);
             return await db.SaveChangesAsync();
         });
 
