@@ -57,14 +57,21 @@ public sealed class MapResourceService(AppDbContext db, IPlanAccess access, IAct
     public async Task<UploadUrlResponse> GetUploadUrlAsync(Guid planId, Guid mapResourceId, CreateMapFileRequest request, CancellationToken ct = default)
     {
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+
+        // Whose map it is, BEFORE a slot is issued. Issuing a slot reserves quota, so doing it first
+        // meant a caller naming another plan's resource reserved space and then got a 404, leaving a
+        // stray reservation behind until the sweeper removed it a day later. Order matters here, not
+        // just the checks themselves.
+        MapResource? resource = await db.MapResources.FirstOrDefaultAsync(r => r.Id == mapResourceId, ct);
+        if (resource is not null && resource.FactionPlanId != planId) throw Problems.NotFound("map");
+
+        string? instructions = Problems.Optional(request.Instructions, "instructions", 2000);
+
         // Recorded, so the PUT can be checked against it and the quota can count it (M0 review B2).
         UploadUrlResponse upload = await slots.IssueAsync(
             planId, mapResourceId, request.FileName, request.ContentType, request.FileSizeBytes, ct);
         string? friendlyName = Problems.Optional(request.FriendlyName, "friendlyName", 200) ?? Path.GetFileName(upload.R2Key);
-        string? instructions = Problems.Optional(request.Instructions, "instructions", 2000);
 
-        MapResource? resource = await db.MapResources.FirstOrDefaultAsync(r => r.Id == mapResourceId, ct);
-        if (resource is not null && resource.FactionPlanId != planId) throw Problems.NotFound("map");
         if (resource is null)
         {
             resource = new MapResource { Id = mapResourceId, FactionPlanId = planId, Order = await NextOrderAsync(planId, ct) };
@@ -115,9 +122,15 @@ public sealed class MapResourceService(AppDbContext db, IPlanAccess access, IAct
     {
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
         MapResource resource = await ResourceAsync(planId, mapResourceId, ct);
+        string? key = resource.R2Key;
+
         db.MapResources.Remove(resource);
         activity.Record(planId, "map.deleted", resource.FriendlyName ?? resource.ExternalUrl);
         await db.SaveChangesAsync(ct);
+
+        // After the save: a copied plan shares the key, so this must be able to see that the row is gone
+        // and still find any other row pointing at the same file.
+        await slots.ReleaseAsync([key], ct);
     }
 
     private async Task<MapResource> ResourceAsync(Guid planId, Guid id, CancellationToken ct) =>

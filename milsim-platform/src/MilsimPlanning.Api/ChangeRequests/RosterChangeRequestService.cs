@@ -173,19 +173,32 @@ public sealed class RosterChangeRequestService(
     }
 
     /// <summary>
+    /// The action recorded for every decision email actually queued, and the only thing the daily cap
+    /// counts.
+    ///
+    /// It exists because the cap used to count "changeDecision.emailed", which only the manual
+    /// email-a-decision route records. Approving and denying record "changeRequest.approved" and
+    /// "changeRequest.denied" instead, so both passed through the gate below and were never counted: the
+    /// counter could sit at zero while mail went out. The gate was in the right place and the measurement
+    /// was taken from the wrong source (M0 gate re-review).
+    ///
+    /// Counting the three existing actions together would not do either, because approve and deny are
+    /// recorded even when the player has no account and no email is sent.
+    /// </summary>
+    private const string DecisionEmailAction = "decisionEmail.queued";
+
+    /// <summary>
     /// The one place a decision email is queued, which is why the daily limit is enforced here rather
-    /// than at each of the three callers: a limit applied at some of them is not a limit
-    /// (M0 review M2).
+    /// than at each of the three callers: a limit applied at some of them is not a limit (M0 review M2).
     /// </summary>
     private async Task NotifyAsync(Guid planId, EventPlayer player, string decision, string summary, string? note, CancellationToken ct)
     {
+        // Nothing is sent to a player who has not proved their address, so nothing is counted either.
         if (player.AccountId is null) return;
 
         DateTimeOffset since = clock.GetUtcNow() - TimeSpan.FromHours(Math.Max(1, Limits.WindowHours));
         int sentToday = await db.PlanActivities
-            .CountAsync(a => a.FactionPlanId == planId
-                             && a.Action == "changeDecision.emailed"
-                             && a.At > since, ct);
+            .CountAsync(a => a.FactionPlanId == planId && a.Action == DecisionEmailAction && a.At > since, ct);
 
         if (sentToday >= Limits.MaxDecisionsPerPlanPerDay)
         {
@@ -195,6 +208,12 @@ public sealed class RosterChangeRequestService(
         }
 
         string eventName = await db.FactionPlans.Where(p => p.Id == planId).Select(p => p.EventName).FirstAsync(ct);
+
+        // Recorded and saved BEFORE the email is queued, so the next call counts this one. Every path
+        // through here records it, which is the whole point.
+        activity.Record(planId, DecisionEmailAction, $"{player.Name}: {decision}");
+        await db.SaveChangesAsync(ct);
+
         await notifications.EnqueueAsync(new RosterChangeDecisionJob(player.Email, player.Name, eventName, decision, summary, note), ct);
     }
 }

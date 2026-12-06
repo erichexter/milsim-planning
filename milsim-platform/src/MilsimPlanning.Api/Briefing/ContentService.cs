@@ -59,9 +59,21 @@ public sealed class ContentService(AppDbContext db, IPlanAccess access, IActivit
     {
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
         InfoSection section = await SectionAsync(planId, sectionId, ct);
+
+        // The keys BEFORE the rows go: deleting the section cascades its attachments, and after that
+        // there is nothing left to tell us which files were theirs.
+        List<string> keys = await db.InfoSectionAttachments
+            .Where(a => a.InfoSectionId == sectionId)
+            .Select(a => a.R2Key)
+            .ToListAsync(ct);
+
         db.InfoSections.Remove(section);
         activity.Record(planId, "briefing.sectionDeleted", section.Title);
         await db.SaveChangesAsync(ct);
+
+        // After the save, so ReleaseAsync sees the rows gone and can tell a key nothing references any
+        // more from one a copied plan still points at.
+        await slots.ReleaseAsync(keys, ct);
     }
 
     /// <summary>CONT-04: sets Order 0..N in the given order. Ids that are not sections of this plan are ignored.</summary>

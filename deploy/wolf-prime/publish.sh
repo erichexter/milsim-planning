@@ -36,35 +36,55 @@ if [ "$dry" = 0 ] && [ "$approved" = 0 ]; then
 fi
 [ -f "$ENV_FILE" ] || { echo "Missing $ENV_FILE (see planning.env.example)" >&2; exit 4; }
 [ "$(stat -c %a "$ENV_FILE")" = 600 ] || { echo "$ENV_FILE must be chmod 600" >&2; exit 4; }
-mkdir -p "$STATE/files" "$BACKUPS"
+mkdir -p "$BACKUPS"
 
-# ── Uploads folder: ownership and where it lives (M0 review M4 and B2) ────────────────────────────
+# ── Where uploads live, and who owns them (B2 narrowed, M4) ───────────────────────────────────────
 #
-# M4. The container runs as uid 1654 (`USER app` in the Dockerfile; confirmed with
-#   docker run --rm --entrypoint id mcr.microsoft.com/dotnet/aspnet:10.0 app  ->  uid=1654(app)
-# ). This directory is created by eric (uid 1000, mode 755), so without the chown below the API can
-# read it and cannot write to it: every upload returns 500 while the release goes green, because the
-# health check used not to touch the folder at all. It does now, so a missed chown fails the publish
-# rather than shipping broken uploads.
+# The directory is whatever compose will bind, which is PLANNING_FILES_DIR -- NOT the state folder.
+# Checking the default while the deployment used something else was checking a path nothing writes to.
+FILES_DIR="${PLANNING_FILES_DIR:-/srv/blufor-planning/files}"
 FILES_UID="${PLANNING_FILES_UID:-1654}"
-if [ "$(stat -c '%u' "$STATE/files")" != "$FILES_UID" ]; then
-  echo "Giving $STATE/files to uid $FILES_UID (the container's user)."
-  chown -R "$FILES_UID:$FILES_UID" "$STATE/files"
+
+mkdir -p "$FILES_DIR" 2>/dev/null || sudo mkdir -p "$FILES_DIR"
+
+# REFUSED, not warned about. The app caps each plan, each account and the deployment as a whole, but a
+# cap inside the app is not a disk limit, and these two filesystems are not ours to fill:
+#   /      the operating system, /home, the journal and Tracking's own wwwroot/uploads photos
+#   /data  Tracking's Postgres
+# Filling either takes live Tracking down with Planning, so this stops the release instead of printing
+# a note nobody reads. Give the files a filesystem of their own; see README, "Where uploads live".
+files_fs="$(df -P "$FILES_DIR" | awk 'NR==2 {print $6}')"
+case "$files_fs" in
+  /|/data)
+    echo "Refusing to release: uploads at $FILES_DIR are on $files_fs." >&2
+    echo "  / carries the OS, /home, the journal and Tracking's photos; /data carries Tracking's" >&2
+    echo "  database. A full disk there takes live Tracking down with Planning." >&2
+    echo "  Point PLANNING_FILES_DIR at a filesystem of its own (README, 'Where uploads live')." >&2
+    exit 8
+    ;;
+esac
+
+# The container runs as uid 1654 (`USER app` in the Dockerfile; confirmed with
+#   docker run --rm --entrypoint id mcr.microsoft.com/dotnet/aspnet:10.0 app  ->  uid=1654(app)
+# ). A directory made by eric (uid 1000) is readable and NOT writable by that user, so every upload
+# returns 500 while the release goes green -- which is exactly what happened, because the health check
+# did not touch the folder. It does now, so a missed chown fails the publish instead.
+#
+# chown needs root, and eric's own chown of a root-owned path fails. sudo first (eric has passwordless
+# sudo here); a one-shot container second, for a host where that is not true.
+if [ "$(stat -c '%u' "$FILES_DIR")" != "$FILES_UID" ]; then
+  echo "Giving $FILES_DIR to uid $FILES_UID (the container's user)."
+  sudo chown -R "$FILES_UID:$FILES_UID" "$FILES_DIR" \
+    || docker run --rm -v "$FILES_DIR:/d" alpine chown -R "$FILES_UID:$FILES_UID" /d \
+    || { echo "Could not give $FILES_DIR to uid $FILES_UID; uploads would fail." >&2; exit 8; }
 fi
 
-# B2. Where the bytes land. The app caps each plan and each account, but a cap inside the app is not a
-# disk limit: these files must not share a filesystem with the OS, /home, the journal and Tracking's own
-# photos, because filling that takes live Tracking down with it. Set PLANNING_FILES_DIR to a path on a
-# separate filesystem (the md0 array) and bind that in compose.yml.
-#
-# This WARNS rather than refuses: the quotas are in force either way, and refusing to deploy over a disk
-# layout decision is not this script's call. Silence would be worse than either.
-files_fs="$(df -P "$STATE/files" | awk 'NR==2 {print $6}')"
-if [ "$files_fs" = "/" ]; then
-  echo "NOTE: uploads at $STATE/files are on the ROOT filesystem ($files_fs)." >&2
-  echo "      Per-plan and per-account quotas are enforced by the API, but a full root disk takes" >&2
-  echo "      live Tracking down with it. See deploy/wolf-prime/README.md, 'Where uploads live'." >&2
-fi
+# And prove it, rather than trusting the chown's exit code: write as that uid and read it back.
+docker run --rm -u "$FILES_UID:$FILES_UID" -v "$FILES_DIR:/d" alpine \
+  sh -c 'touch /d/.publish-probe && rm -f /d/.publish-probe' \
+  || { echo "uid $FILES_UID still cannot write to $FILES_DIR." >&2; exit 8; }
+
+export PLANNING_FILES_DIR="$FILES_DIR"
 
 healthy() {
   for _ in $(seq 1 45); do

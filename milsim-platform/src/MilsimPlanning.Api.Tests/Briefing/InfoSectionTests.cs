@@ -18,7 +18,7 @@ public class InfoSectionTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
     public async Task InitializeAsync()
     {
         _f = new PlanningApiFactory(pg.ConnectionString);
-        (_owner, _planId) = await _f.NewPlanAsync();
+        (_owner, _planId) = await _f.NewPlanAsync(confirmOwner: true);
     }
 
     public async Task DisposeAsync() => await _f.DisposeAsync();
@@ -145,7 +145,7 @@ public class InfoSectionTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
         (await stranger.Client.PutAsync(putUrl, new ByteArrayContent(Png))).StatusCode.Should().Be(HttpStatusCode.NotFound);
 
         // Staff of another plan cannot write into this plan's folder through their own plan id either.
-        (Person otherOwner, Guid planB) = await _f.NewPlanAsync("Viper Company");
+        (Person otherOwner, Guid planB) = await _f.NewPlanAsync("Viper Company", confirmOwner: true);
         (await otherOwner.Client.PutAsync($"/plan/api/plans/{planB}/files/{section}/{Guid.NewGuid()}/a.png", new ByteArrayContent(Png)))
             .StatusCode.Should().Be(HttpStatusCode.NotFound);
 

@@ -31,7 +31,7 @@ public class UploadQuotaTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
     public async Task InitializeAsync()
     {
         _f = new PlanningApiFactory(pg.ConnectionString);
-        (_owner, _planId) = await _f.NewPlanAsync();
+        (_owner, _planId) = await _f.NewPlanAsync(confirmOwner: true);
         _sectionId = await NewSectionAsync();
     }
 
@@ -131,7 +131,7 @@ public class UploadQuotaTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
     {
         await using var f = new PlanningApiFactory(pg.ConnectionString,
             new Dictionary<string, string?> { ["Uploads:MaxBytesPerPlan"] = "4096" });
-        (Person owner, Guid planId) = await f.NewPlanAsync();
+        (Person owner, Guid planId) = await f.NewPlanAsync(confirmOwner: true);
         Guid section = (await (await owner.Client.PostAsJsonAsync(
             $"api/plans/{planId}/info-sections", new { title = "S", bodyMarkdown = "x" })).JsonAsync())
             .GetProperty("id").GetGuid();
@@ -152,7 +152,7 @@ public class UploadQuotaTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
         // quota only notices as the last one lands.
         await using var f = new PlanningApiFactory(pg.ConnectionString,
             new Dictionary<string, string?> { ["Uploads:MaxBytesPerPlan"] = "4096" });
-        (Person owner, Guid planId) = await f.NewPlanAsync();
+        (Person owner, Guid planId) = await f.NewPlanAsync(confirmOwner: true);
         Guid section = (await (await owner.Client.PostAsJsonAsync(
             $"api/plans/{planId}/info-sections", new { title = "S", bodyMarkdown = "x" })).JsonAsync())
             .GetProperty("id").GetGuid();
@@ -173,7 +173,7 @@ public class UploadQuotaTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
         // The binding check is the real byte count, not Content-Length and not the declared size.
         await using var f = new PlanningApiFactory(pg.ConnectionString,
             new Dictionary<string, string?> { ["Uploads:MaxBytesPerPlan"] = "64" });
-        (Person owner, Guid planId) = await f.NewPlanAsync();
+        (Person owner, Guid planId) = await f.NewPlanAsync(confirmOwner: true);
         Guid section = (await (await owner.Client.PostAsJsonAsync(
             $"api/plans/{planId}/info-sections", new { title = "S", bodyMarkdown = "x" })).JsonAsync())
             .GetProperty("id").GetGuid();
@@ -203,7 +203,7 @@ public class UploadQuotaTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
             ["Uploads:MaxBytesPerPlan"] = "1048576",
             ["Uploads:MaxBytesPerAccount"] = "4096",
         });
-        (Person owner, Guid planA) = await f.NewPlanAsync();
+        (Person owner, Guid planA) = await f.NewPlanAsync(confirmOwner: true);
 
         async Task<HttpStatusCode> AskOn(Guid plan)
         {

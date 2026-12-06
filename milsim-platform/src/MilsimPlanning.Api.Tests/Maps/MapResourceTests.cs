@@ -17,7 +17,7 @@ public class MapResourceTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
     public async Task InitializeAsync()
     {
         _f = new PlanningApiFactory(pg.ConnectionString);
-        (_owner, _planId) = await _f.NewPlanAsync();
+        (_owner, _planId) = await _f.NewPlanAsync(confirmOwner: true);
     }
 
     public async Task DisposeAsync() => await _f.DisposeAsync();
@@ -121,7 +121,7 @@ public class MapResourceTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
     [Fact]
     public async Task No_route_reaches_a_map_of_another_plan()
     {
-        (Person otherOwner, Guid planB) = await _f.NewPlanAsync("Viper Company");
+        (Person otherOwner, Guid planB) = await _f.NewPlanAsync("Viper Company", confirmOwner: true);
         Guid linkB = await AddLinkAsync(otherOwner.Client, planB);
         Guid fileB = await UploadAsync(otherOwner.Client, planB);
         Person atlas = await _f.NewCoLeaderAsync(_planId);

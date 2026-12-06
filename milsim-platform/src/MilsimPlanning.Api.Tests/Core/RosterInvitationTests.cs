@@ -35,8 +35,12 @@ public class RosterInvitationTests(PostgreSqlFixture pg) : IClassFixture<Postgre
         return (await res.JsonAsync()).GetProperty("id").GetGuid();
     }
 
-    private Task<JsonElement> InvitationsAsync(HttpClient c) =>
-        c.GetFromJsonAsync<JsonElement>("api/account/invitations");
+    /// <summary>The invitation list itself. The answer wraps it as { items, total, shown }.</summary>
+    private async Task<JsonElement> InvitationsAsync(HttpClient c) =>
+        (await c.GetFromJsonAsync<JsonElement>("api/account/invitations")).GetProperty("items");
+
+    private async Task<int> TotalPendingAsync(HttpClient c) =>
+        (await c.GetFromJsonAsync<JsonElement>("api/account/invitations")).GetProperty("total").GetInt32();
 
     [Fact]
     public async Task A_stranger_who_pasted_my_address_gets_nothing_until_I_accept()
@@ -67,6 +71,8 @@ public class RosterInvitationTests(PostgreSqlFixture pg) : IClassFixture<Postgre
         pending.GetArrayLength().Should().Be(1);
         pending[0].GetProperty("planId").GetGuid().Should().Be(spamPlan);
         pending[0].GetProperty("eventName").GetString().Should().Be("OP: NOT MINE");
+        pending[0].GetProperty("invitedBy").GetString().Should().NotContain("@",
+            "the leader's own address is never handed to somebody who has agreed to nothing");
 
         Guid rowId = pending[0].GetProperty("eventPlayerId").GetGuid();
         (await victim.PostAsync($"api/account/invitations/{rowId}/accept", null))

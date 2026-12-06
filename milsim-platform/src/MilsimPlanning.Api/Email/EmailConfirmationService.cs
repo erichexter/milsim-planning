@@ -265,26 +265,85 @@ public sealed class EmailConfirmationService(
     /// down. These are invitations, not memberships: the person is not on the plan and is not emailed
     /// until they accept.
     /// </summary>
-    public async Task<List<PendingInvitation>> PendingInvitationsAsync(CancellationToken ct)
+    /// <summary>At most this many invitations are listed, and at most this many from any one sender.</summary>
+    public const int MaxInvitationsShown = 25;
+    public const int MaxInvitationsPerSender = 3;
+
+    /// <summary>
+    /// Roster rows naming this person's confirmed address that nobody holds yet and they have not turned
+    /// down. These are invitations, not memberships: the person is not on the plan and is not emailed
+    /// until they accept.
+    ///
+    /// A single sender can only fill <see cref="MaxInvitationsPerSender"/> places in the list, so
+    /// somebody making plan after plan cannot bury a real invitation under their own. The total says how
+    /// many there are in all, and "decline all from this sender" clears a flood in one action.
+    /// </summary>
+    public async Task<PendingInvitations> PendingInvitationsAsync(CancellationToken ct)
     {
         Account account = await AccountAsync(ct);
-        if (!account.IsEmailConfirmed) return [];
+        if (!account.IsEmailConfirmed) return new PendingInvitations([], 0, 0);
 
-        return await db.EventPlayers
-            .Where(p => p.Email == account.Email && p.AccountId == null && p.InvitationDeclinedAt == null)
+        IQueryable<EventPlayer> mine = db.EventPlayers
+            .Where(p => p.Email == account.Email && p.AccountId == null && p.InvitationDeclinedAt == null);
+
+        int total = await mine.CountAsync(ct);
+
+        List<PendingInvitation> all = await mine
             .OrderBy(p => p.FactionPlan.StartsOn ?? DateOnly.MaxValue)
+            .ThenBy(p => p.FactionPlan.EventName)
+            .Take(MaxInvitationsShown * 4)      // enough to thin by sender without reading everything
             .Select(p => new PendingInvitation(
                 p.Id,
                 p.FactionPlanId,
                 p.FactionPlan.EventName,
                 p.FactionPlan.SideName,
                 p.Name,
+                // The display name, or "a leader". Never the address.
                 db.FactionStaff
                     .Where(st => st.FactionPlanId == p.FactionPlanId && st.Role == StaffRole.Owner)
-                    .Select(st => st.Account.DisplayName ?? st.Account.Email)
+                    .Select(st => st.Account.DisplayName)
+                    .FirstOrDefault() ?? "a leader",
+                db.FactionStaff
+                    .Where(st => st.FactionPlanId == p.FactionPlanId && st.Role == StaffRole.Owner)
+                    .Select(st => (Guid?)st.AccountId)
                     .FirstOrDefault(),
                 p.FactionPlan.StartsOn))
             .ToListAsync(ct);
+
+        // Thin by sender, keeping the order above, then cap the whole list.
+        Dictionary<Guid, int> perSender = [];
+        List<PendingInvitation> shown = [];
+        foreach (PendingInvitation invite in all)
+        {
+            Guid sender = invite.InvitedByAccountId ?? Guid.Empty;
+            perSender.TryGetValue(sender, out int already);
+            if (already >= MaxInvitationsPerSender) continue;
+            perSender[sender] = already + 1;
+            shown.Add(invite);
+            if (shown.Count >= MaxInvitationsShown) break;
+        }
+
+        return new PendingInvitations(shown, total, shown.Count);
+    }
+
+    /// <summary>
+    /// Turns down every pending invitation from one sender, for good. The way out of a flood: somebody
+    /// who adds an address to plan after plan can be dismissed once instead of row by row.
+    /// </summary>
+    public async Task<int> DeclineAllFromAsync(Guid senderAccountId, CancellationToken ct)
+    {
+        Account account = await RequireConfirmedAsync(ct);
+        DateTimeOffset now = clock.GetUtcNow();
+
+        // Only rows naming THIS person's address, on plans that account owns.
+        return await db.EventPlayers
+            .Where(p => p.Email == account.Email
+                        && p.AccountId == null
+                        && p.InvitationDeclinedAt == null
+                        && db.FactionStaff.Any(st => st.FactionPlanId == p.FactionPlanId
+                                                     && st.Role == StaffRole.Owner
+                                                     && st.AccountId == senderAccountId))
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.InvitationDeclinedAt, now), ct);
     }
 
     /// <summary>Takes the place. Only a row naming this confirmed address, and only if nobody holds it.</summary>

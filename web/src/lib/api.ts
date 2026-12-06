@@ -147,6 +147,19 @@ export interface PendingInvitation {
   eventName: string
   sideName: string
   playerName: string
-  invitedBy: string | null
+  /** The leader's display name, or "a leader". Never their email address. */
+  invitedBy: string
+  /** So everything from one sender can be turned down at once. */
+  invitedByAccountId: string | null
   startsOn: string | null
+}
+
+/**
+ * `total` can exceed `items.length`: one sender may only fill a few places in the list, so somebody
+ * making plan after plan cannot bury a real invitation under their own.
+ */
+export interface PendingInvitations {
+  items: PendingInvitation[]
+  total: number
+  shown: number
 }

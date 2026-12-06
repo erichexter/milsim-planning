@@ -93,6 +93,22 @@ public sealed class LocalFileService
     public static bool IsSafeFileName(string? name) => name is not null && SafeName.IsMatch(name);
 
     /// <summary>
+    /// The whole of a key, including the upload id, so a stored file can be traced back to the slot that
+    /// reserved its bytes. Null when it is not a key this service could have made.
+    /// </summary>
+    public static (Guid PlanId, Guid ResourceId, Guid UploadId, string FileName)? ParseKeyFull(string? key)
+    {
+        if (key is null) return null;
+        Match m = KeyPattern.Match(key);
+        if (!m.Success) return null;
+        return (
+            Guid.Parse(m.Groups["plan"].Value),
+            Guid.Parse(m.Groups["resource"].Value),
+            Guid.Parse(m.Groups["upload"].Value),
+            m.Groups["name"].Value);
+    }
+
+    /// <summary>
     /// Writes an uploaded file. Never overwrites (a confirmed file cannot be swapped under its key) and
     /// stops at <see cref="MaxFileBytes"/> whatever the request claims. Returns the size written.
     /// </summary>
@@ -145,6 +161,33 @@ public sealed class LocalFileService
     ///
     /// Returns "ok", or a short reason that names no path.
     /// </summary>
+    private readonly object _probeLock = new();
+    private string _lastProbe = "unknown";
+    private DateTimeOffset _lastProbeAt = DateTimeOffset.MinValue;
+
+    /// <summary>How long a probe result is reused. The health route is anonymous and polled.</summary>
+    private static readonly TimeSpan ProbeCache = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// The cached answer, probing at most once every <see cref="ProbeCache"/>.
+    ///
+    /// The health route is anonymous and is polled by the publish check, the heartbeat and the tunnel
+    /// check, so writing and deleting a file on every hit let anybody turn a GET into disk work. A
+    /// release that cannot write still fails, because the first probe after the cache expires catches it
+    /// — and within thirty seconds on a deploy, which is the moment that matters.
+    /// </summary>
+    public string ProbeWritableCached(DateTimeOffset now)
+    {
+        lock (_probeLock)
+        {
+            if (_lastProbeAt != DateTimeOffset.MinValue && now - _lastProbeAt < ProbeCache) return _lastProbe;
+            _lastProbe = ProbeWritable();
+            _lastProbeAt = now;
+            return _lastProbe;
+        }
+    }
+
+    /// <summary>The probe itself. Prefer <see cref="ProbeWritableCached"/> on any request path.</summary>
     public string ProbeWritable()
     {
         string probe = Path.Combine(_root, ".health", $"probe-{Guid.NewGuid():N}");

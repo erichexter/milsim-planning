@@ -39,18 +39,22 @@ public sealed class FileUploadService(
         // upload ids and filling the disk with them.
         UploadSlot slot = await slots.ClaimAsync(planId, resourceId, uploadId, fileName, ct);
 
-        // Refuse before writing anything when the declared size already does not fit. Content-Length is
-        // the client's claim, so this is the cheap check, not the real one.
-        long claimed = Math.Max(declaredLength ?? slot.DeclaredBytes, 0);
-        if (claimed > 0) await slots.RequireRoomAsync(planId, claimed, ct);
+        // The slot already reserved its declared size when it was issued, so nothing is re-reserved here.
+        // What this catches is a request claiming MORE than the slot was issued for: refuse that before a
+        // byte is written rather than after.
+        long claimed = Math.Max(declaredLength ?? 0, 0);
+        if (claimed > slot.DeclaredBytes)
+            await slots.CheckRoomAsync(planId, claimed - slot.DeclaredBytes, ct);
 
         long size = await files.SaveAsync(LocalFileService.Key(planId, resourceId, uploadId, fileName), body, ct);
 
         try
         {
-            // The binding check: what actually arrived. A client that understated its size does not get
-            // past the quota, and the bytes are removed again rather than kept.
-            await slots.RequireRoomAsync(planId, size, ct);
+            // The binding check: what actually ARRIVED, against what the slot reserved. A client that
+            // understated its size does not get past the quota, and the bytes are removed again rather
+            // than kept. Only the excess is checked, because the declared size is already reserved.
+            if (size > slot.DeclaredBytes)
+                await slots.CheckRoomAsync(planId, size - slot.DeclaredBytes, ct);
         }
         catch
         {
