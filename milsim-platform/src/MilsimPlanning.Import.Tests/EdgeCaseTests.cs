@@ -188,3 +188,64 @@ public class EdgeCaseTests
             "the brief asks for 5,000 rows quickly; this is a generous ceiling for a slow CI box");
     }
 }
+
+/// <summary>
+/// A side filter needs something to filter ON (#1002).
+/// </summary>
+public class EmptySideColumnTests
+{
+    private static ImportOptions FilteredToRaven() => new()
+    {
+        SideFilter = "Raven",
+        SideSynonyms = ["Task Force Raven", "Raven"],
+        ExistingEmails = [],
+        ExistingCallsigns = [],
+        MaxBytes = 10 * 1024 * 1024,
+        MaxRows = 50_000,
+    };
+
+    [Fact]
+    public void A_pasted_name_list_is_not_filtered_away_by_an_empty_team_column()
+    {
+        /* THE BUG THIS GUARDS. A pasted list gets a Team column synthesised for it, always empty.
+         * That made the filter look possible, every row was compared against "Raven", every row
+         * failed, and the leader got an empty import with no warning. Pasting a Facebook Going
+         * list into a side with a short name imported nothing, silently. */
+        ImportPreview preview = ImportEngine.Parse(
+            Fixtures.StreamOf("Omar Haddad\nTom Reed\nSam Patel\nRae Lin"),
+            "pasted.txt",
+            FilteredToRaven());
+
+        preview.Summary.SourceRowCount.Should().Be(4);
+        preview.Summary.AfterSideFilter.Should().Be(4, "nothing in the paste says which side anybody is on");
+        preview.Players.Should().HaveCount(4);
+        preview.Players.Should().OnlyContain(p => p.IsPlaceToClaim);
+    }
+
+    [Fact]
+    public void The_leader_is_told_the_filter_could_not_be_applied()
+    {
+        // Ignoring the filter silently would be the other half of the same fault.
+        ImportPreview preview = ImportEngine.Parse(
+            Fixtures.StreamOf("Omar Haddad\nTom Reed"),
+            "pasted.txt",
+            FilteredToRaven());
+
+        preview.Issues.Should().Contain(i => i.Message.Contains("filter was not applied"));
+    }
+
+    [Fact]
+    public void A_real_side_column_still_filters()
+    {
+        /* The control. Without it, "never filter" passes both tests above and a leader importing a
+         * 300 row ticket export gets the other side's players too. */
+        ImportPreview preview = ImportEngine.Parse(
+            Fixtures.StreamOf("Name,Email,Side\nDana,dana@example.com,Raven\nSam,sam@example.com,OPFOR\n"),
+            "export.csv",
+            FilteredToRaven());
+
+        preview.Summary.SourceRowCount.Should().Be(2);
+        preview.Summary.AfterSideFilter.Should().Be(1, "only Raven's row is ours");
+        preview.Players.Should().ContainSingle(p => p.Email == "dana@example.com");
+    }
+}

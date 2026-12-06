@@ -76,6 +76,7 @@ public sealed class ImportCommitService(AppDbContext db, IPlanAccess access, Tim
                     TeamAffiliation = Trim(row.Team),
                     ClaimTokenHash = EventPlayerClaim.Hash(token),
                     ClaimTokenExpiresAt = now + EventPlayerClaim.Lifetime,
+                    ImportSource = SourceLabel(preview.SourceKind),
                 };
                 db.EventPlayers.Add(place);
                 links.Add(new ClaimLink(name, token));
@@ -112,6 +113,19 @@ public sealed class ImportCommitService(AppDbContext db, IPlanAccess access, Tim
          * recover them, which is the point: the database holds hashes. */
         return new ImportResult(added, updated, places, links);
     }
+
+    /// <summary>
+    /// What C03b's FROM column says. A leader who pasted a Going list and then a group text cannot
+    /// tell the two apart a week later, and "who have I already asked" is the question it answers.
+    /// </summary>
+    private static string SourceLabel(ImportSourceKind kind) => kind switch
+    {
+        ImportSourceKind.TicketExport => "Ticket export",
+        ImportSourceKind.GoogleForm => "Google Form",
+        ImportSourceKind.PastedNames => "Pasted names",
+        ImportSourceKind.DelimitedText => "Spreadsheet",
+        _ => "Import",
+    };
 
     private static string? Trim(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 

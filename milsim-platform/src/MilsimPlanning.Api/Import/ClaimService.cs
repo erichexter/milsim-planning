@@ -57,10 +57,86 @@ public sealed class ClaimService(AppDbContext db, ConfirmedEmailGate gate, TimeP
         place.Email = account.Email;
         place.AccountId = account.Id;
         place.ClaimedAt = now;   // who claimed it is AccountId, set above; a second column would drift
+        /* THEY OPENED THEIR OWN LINK, so they are in at once. The leader sent that link to that
+         * person, which is the check (#1002, C03b). */
+        place.Status = RosterStatus.OnTheSide;
 
         await db.SaveChangesAsync(ct);
         return new ClaimOutcome(place.FactionPlanId, AlreadyOnPlan: false);
     }
+
+    // ── Picking your name off the shared list (#1002, C03b) ───────────────────────────────────
+
+    /// <summary>
+    /// The open places on a side, by name only.
+    ///
+    /// <para>NAMES ONLY, and that is the design. This list is reachable from a link in a Facebook
+    /// group, so it must not show who has claimed already, their address, or anything else about
+    /// the side.</para>
+    /// </summary>
+    public async Task<IReadOnlyList<OpenPlace>> OpenPlacesAsync(string slug, CancellationToken ct)
+    {
+        FactionPlan plan = await db.FactionPlans.FirstOrDefaultAsync(p => p.JoinSlug == slug, ct)
+            ?? throw new ApiProblemException(404, "noSuchLink", "That link does not work.");
+
+        DateTimeOffset now = clock.GetUtcNow();
+
+        return await db.EventPlayers.AsNoTracking()
+            .Where(p => p.FactionPlanId == plan.Id && p.Email == null
+                        && p.ClaimedAt == null && p.ClaimRevokedAt == null
+                        && p.ClaimTokenExpiresAt > now)
+            .OrderBy(p => p.Name)
+            .Select(p => new OpenPlace(p.Id, p.Name))
+            .ToListAsync(ct);
+    }
+
+    /// <summary>
+    /// Claim a place by picking your own name off the list.
+    ///
+    /// <para>This WAITS FOR A LEADER. Only the leader knows which name belongs to whom, so a
+    /// stranger picking "Sam Patel" off a public list has to be checked. C03b: "a name picked from
+    /// the list waits for you or a co-leader".</para>
+    /// </summary>
+    public async Task<ClaimOutcome> ClaimByNameAsync(string slug, Guid placeId, string? callsign, CancellationToken ct)
+    {
+        Account account = await gate.RequireAsync(ct);
+
+        FactionPlan plan = await db.FactionPlans.FirstOrDefaultAsync(p => p.JoinSlug == slug, ct)
+            ?? throw new ApiProblemException(404, "noSuchLink", "That link does not work.");
+
+        DateTimeOffset now = clock.GetUtcNow();
+
+        EventPlayer? place = await db.EventPlayers
+            .FirstOrDefaultAsync(p => p.Id == placeId && p.FactionPlanId == plan.Id, ct);
+
+        /* ONE MESSAGE for every unusable place, as with the token path. A caller must not learn
+         * which names on a public list are already taken. */
+        if (place is null || place.Email is not null || !place.CanBeClaimed(now))
+            throw new ApiProblemException(404, "placeUnavailable", "That place is not open any more.");
+
+        bool alreadyOnPlan = await db.EventPlayers
+            .AnyAsync(p => p.FactionPlanId == plan.Id && p.Email == account.Email, ct);
+
+        if (alreadyOnPlan)
+        {
+            place.ClaimRevokedAt = now;
+            await db.SaveChangesAsync(ct);
+            return new ClaimOutcome(plan.Id, AlreadyOnPlan: true);
+        }
+
+        place.Email = account.Email;
+        place.AccountId = account.Id;
+        if (!string.IsNullOrWhiteSpace(callsign)) place.Callsign = callsign.Trim();
+        place.ClaimedAt = now;
+        place.ClaimedByName = true;
+        place.Status = RosterStatus.WaitingForApproval;
+
+        await db.SaveChangesAsync(ct);
+        return new ClaimOutcome(plan.Id, AlreadyOnPlan: false, NeedsApproval: true);
+    }
 }
 
-public sealed record ClaimOutcome(Guid FactionPlanId, bool AlreadyOnPlan);
+/// <summary>An open place, as the join page offers it (#1002, C03b). A name, and nothing else.</summary>
+public sealed record OpenPlace(Guid Id, string Name);
+
+public sealed record ClaimOutcome(Guid FactionPlanId, bool AlreadyOnPlan, bool NeedsApproval = false);

@@ -212,7 +212,23 @@ public static class ImportEngine
         var hasSideColumn = columns.Any(c => c.Field == RosterField.Side);
         var hasTeamColumn = columns.Any(c => c.Field == RosterField.Team);
         var wantsFilter = !string.IsNullOrWhiteSpace(opts.SideFilter);
-        var canFilter = wantsFilter && (hasSideColumn || hasTeamColumn);
+
+        /* A COLUMN WITH NOTHING IN IT IS NOT SOMETHING TO FILTER ON.
+         *
+         * A pasted name list gets a Team column synthesised for it, always empty. That made the
+         * filter look possible, so every row was compared against "Raven", every row failed, and
+         * the leader got an empty import with NO warning: the "this file has no side column"
+         * message only fires when there is no column at all.
+         *
+         * Pasting a Facebook Going list into a side with a short name imported nothing, silently.
+         * That is the whole of C03b (#1002). The column has to carry at least one value before it
+         * can decide who is ours. */
+        var sideHasValues = rows.Any(row =>
+            !string.IsNullOrWhiteSpace(hasSideColumn
+                ? Value(row, columns, RosterField.Side)
+                : Value(row, columns, RosterField.Team)));
+
+        var canFilter = wantsFilter && (hasSideColumn || hasTeamColumn) && sideHasValues;
 
         if (wantsFilter && !canFilter)
         {

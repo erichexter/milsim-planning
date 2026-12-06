@@ -203,6 +203,9 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         ["POST api/plans/{planId:guid}/recruiting/approvals/{rowId:guid}"] = _ => null,
         ["DELETE api/plans/{planId:guid}/recruiting/approvals/{rowId:guid}"] = _ => null,
 
+        // "Not him" on C03b (#1002). No body: the place is the route and the caller is the leader.
+        ["DELETE api/plans/{planId:guid}/recruiting/places/{placeId:guid}/claim"] = _ => null,
+
         /* Not a staff route: the caller is somebody who was offered a place. A stranger gets 404,
          * the same as every other plan route, so the matrix can check it the same way. */
         ["POST api/join/offers/{planId:guid}/accept"] = _ => null,
@@ -275,6 +278,9 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         /* A co-leader that really is on this plan. A random id would make the owner's own call a
          * 404 as well, and "404 for everybody" reads as a refusal while proving nothing. */
         url = Replace(url, "accountId", s.CoLeaderAccountId);
+        /* A REAL roster row. With a random id the owner also gets 404, and "404 for everybody"
+         * reads as a refusal while proving nothing about the caller's role. */
+        url = Replace(url, "placeId", s.PlayerRowId);
         /* A REAL row id, not a random one. With a random id the owner also gets 404, and "404 for
          * everybody" reads as a refusal while proving nothing about the caller's role (#1003). */
         url = Replace(url, "rowId", s.PlayerRowId);

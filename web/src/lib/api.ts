@@ -135,6 +135,26 @@ export interface PlanSummary {
   cap: number | null
 }
 
+/** One place to claim, on C03b (#1002). */
+export interface PlaceRow {
+  id: string
+  name: string
+  from: string | null
+  status: 'open' | 'claimedByOwnLink' | 'needsApproval' | 'closed'
+  email: string | null
+  callsign: string | null
+  hasAccount: boolean
+}
+
+export interface PlacesView {
+  sideName: string
+  slug: string | null
+  places: PlaceRow[]
+  open: number
+  claimed: number
+  needApproval: number
+}
+
 /** The Recruiting page (#1003, board E04). */
 export interface RecruitingView {
   sideName: string

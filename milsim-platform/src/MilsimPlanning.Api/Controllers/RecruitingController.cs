@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using MilsimPlanning.Api.Import;
 using MilsimPlanning.Api.Recruiting;
 
 namespace MilsimPlanning.Api.Controllers;
@@ -26,6 +27,18 @@ public sealed class RecruitingController(RecruitingService recruiting) : Control
     public Task<RecruitingView> Settings(Guid planId, [FromBody] RecruitingSettingsRequest body, CancellationToken ct) =>
         recruiting.UpdateSettingsAsync(planId, body.Cap, body.WaitlistWhenFull, body.ApproveOffListJoins, ct);
 
+    /// <summary>C03b: every place to claim on this side, with who has claimed what.</summary>
+    [HttpGet("places")]
+    public Task<PlacesView> Places(Guid planId, CancellationToken ct) => recruiting.PlacesAsync(planId, ct);
+
+    /// <summary>"Not him": the claimer is not the person on the leader's list.</summary>
+    [HttpDelete("places/{placeId:guid}/claim")]
+    public async Task<IActionResult> ReopenPlace(Guid planId, Guid placeId, CancellationToken ct)
+    {
+        await recruiting.ReopenPlaceAsync(planId, placeId, ct);
+        return NoContent();
+    }
+
     [HttpPost("approvals/{rowId:guid}")]
     public async Task<IActionResult> Approve(Guid planId, Guid rowId, CancellationToken ct)
     {
@@ -50,12 +63,24 @@ public sealed class RecruitingController(RecruitingService recruiting) : Control
 /// </summary>
 [ApiController]
 [Route("api/join")]
-public sealed class JoinController(RecruitingService recruiting) : ControllerBase
+public sealed class JoinController(RecruitingService recruiting, ClaimService claims) : ControllerBase
 {
     /// <summary>What the join page shows. Open to anyone: this is the page in the Facebook post.</summary>
     [HttpGet("{slug}")]
     [AllowAnonymous]
     public Task<JoinPageView> Page(string slug, CancellationToken ct) => recruiting.JoinPageAsync(slug, ct);
+
+    /// <summary>The open places on this side, by name only. Open to whoever holds the link.</summary>
+    [HttpGet("{slug}/places")]
+    [AllowAnonymous]
+    public Task<IReadOnlyList<OpenPlace>> Places(string slug, CancellationToken ct) =>
+        claims.OpenPlacesAsync(slug, ct);
+
+    /// <summary>Pick your own name off the list. Waits for a leader.</summary>
+    [HttpPost("{slug}/places/{placeId:guid}/claim")]
+    [Authorize]
+    public Task<ClaimOutcome> ClaimByName(string slug, Guid placeId, [FromBody] ClaimByNameRequest? body, CancellationToken ct) =>
+        claims.ClaimByNameAsync(slug, placeId, body?.Callsign, ct);
 
     /// <summary>Join. Signed in and confirmed, through the #990 gate inside the service.</summary>
     [HttpPost("{slug}")]
@@ -71,3 +96,5 @@ public sealed class JoinController(RecruitingService recruiting) : ControllerBas
 }
 
 public sealed record JoinRequest(string? Name, string? Callsign);
+
+public sealed record ClaimByNameRequest(string? Callsign);

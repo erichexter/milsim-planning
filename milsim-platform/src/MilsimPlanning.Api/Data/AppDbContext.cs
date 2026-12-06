@@ -181,6 +181,8 @@ public class AppDbContext : DbContext
             /* THE CLAIM TOKEN HASH IS UNIQUE, and that is a correctness rule, not tidiness: a claim
              * looks a place up BY HASH, so two rows sharing one would make which place you claim a
              * matter of row order. Filtered, because every real player has no token. */
+            e.Property(ep => ep.ImportSource).HasMaxLength(64);
+
             e.HasIndex(ep => ep.ClaimTokenHash)
                 .IsUnique()
                 .HasFilter("\"ClaimTokenHash\" IS NOT NULL");
