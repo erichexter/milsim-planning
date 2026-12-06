@@ -42,6 +42,7 @@ public sealed class EmailConfirmationService(
     IEmailService email,
     IConfiguration config,
     TimeProvider clock,
+    ConfirmedEmailGate gate,
     ILogger<EmailConfirmationService> log)
 {
     public static readonly TimeSpan CodeLifetime = TimeSpan.FromMinutes(15);
@@ -392,14 +393,12 @@ public sealed class EmailConfirmationService(
             throw new ApiProblemException(404, "noSuchInvitation", "That invitation is not open to you.");
     }
 
-    private async Task<Account> RequireConfirmedAsync(CancellationToken ct)
-    {
-        if (me.IsApiToken) throw new InteractiveSessionRequiredException();
-        Account account = await AccountAsync(ct);
-        if (!account.IsEmailConfirmed)
-            throw new ApiProblemException(403, "emailNotConfirmed", "Confirm your email address first.");
-        return account;
-    }
+    /// <summary>
+    /// Delegates to <see cref="ConfirmedEmailGate"/> rather than repeating it (#990). This was the
+    /// only implementation, and it was private here -- so the claim paths M1a adds could not have
+    /// used it. Two copies of a rule are one copy and one future bug.
+    /// </summary>
+    private Task<Account> RequireConfirmedAsync(CancellationToken ct) => gate.RequireAsync(ct);
 
     private async Task<Account> AccountAsync(CancellationToken ct) =>
         await db.Accounts.FirstOrDefaultAsync(a => a.Id == me.AccountId, ct)

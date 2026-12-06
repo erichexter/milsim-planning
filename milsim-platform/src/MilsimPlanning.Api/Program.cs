@@ -64,6 +64,7 @@ else
     builder.Services.AddTransient<IResend, ResendClient>();
     builder.Services.AddScoped<IEmailService, ResendEmailService>();
 }
+builder.Services.AddScoped<ConfirmedEmailGate>();
 builder.Services.AddScoped<EmailConfirmationService>();
 
 // ── Plans ────────────────────────────────────────────────────────────────────
