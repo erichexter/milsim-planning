@@ -280,18 +280,18 @@ public class ClaimByNameTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
     [Fact]
     public async Task A_member_of_the_plan_cannot_close_the_open_places()
     {
-        /* M2 (#1226): the places list is public, so every id is known. Somebody already on the plan
+        /* M2 (#1226): the places list is open to any confirmed account (#1240), so every id is known. Somebody already on the plan
          * claimed each one and every call closed a place for good. */
         await PasteNamesAsync("Omar Haddad", "Tom Reed", "Sam Patel");
         (Person member, _) = await _f.NewPlayerAsync(_planId, name: "Member");
-        JsonElement places = await _f.ClientWith(null).GetFromJsonAsync<JsonElement>($"api/join/{_slug}/places");
+        JsonElement places = await _reader.Client.GetFromJsonAsync<JsonElement>($"api/join/{_slug}/places");
         places.GetArrayLength().Should().Be(3);
 
         foreach (JsonElement place in places.EnumerateArray())
             await member.Client.PostAsJsonAsync($"api/join/{_slug}/places/{place.GetProperty("id").GetGuid()}/claim",
                 new { callsign = "X" });
 
-        (await _f.ClientWith(null).GetFromJsonAsync<JsonElement>($"api/join/{_slug}/places"))
+        (await _reader.Client.GetFromJsonAsync<JsonElement>($"api/join/{_slug}/places"))
             .GetArrayLength().Should().Be(3, "nothing was closed");
         int revoked = await _f.DbAsync(async db =>
             await db.EventPlayers.CountAsync(p => p.FactionPlanId == _planId && p.ClaimRevokedAt != null));
@@ -302,7 +302,7 @@ public class ClaimByNameTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
     public async Task A_leader_can_reopen_a_closed_place()
     {
         await PasteNamesAsync("Omar Haddad");
-        Guid placeId = (await _f.ClientWith(null)
+        Guid placeId = (await _reader.Client
             .GetFromJsonAsync<JsonElement>($"api/join/{_slug}/places"))[0].GetProperty("id").GetGuid();
         // A place closed before the fix (or by hand): revoked, never claimed.
         await _f.DbAsync(async db =>
@@ -310,13 +310,13 @@ public class ClaimByNameTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
             (await db.EventPlayers.FirstAsync(p => p.Id == placeId)).ClaimRevokedAt = _f.Clock.GetUtcNow();
             return await db.SaveChangesAsync();
         });
-        (await _f.ClientWith(null).GetFromJsonAsync<JsonElement>($"api/join/{_slug}/places"))
+        (await _reader.Client.GetFromJsonAsync<JsonElement>($"api/join/{_slug}/places"))
             .GetArrayLength().Should().Be(0, "the control: it is closed");
 
         (await _owner.Client.DeleteAsync($"api/plans/{_planId}/recruiting/places/{placeId}/claim"))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        (await _f.ClientWith(null).GetFromJsonAsync<JsonElement>($"api/join/{_slug}/places"))
+        (await _reader.Client.GetFromJsonAsync<JsonElement>($"api/join/{_slug}/places"))
             .GetArrayLength().Should().Be(1, "it is offered again");
 
         // An open place is not reopenable: nothing to undo.
