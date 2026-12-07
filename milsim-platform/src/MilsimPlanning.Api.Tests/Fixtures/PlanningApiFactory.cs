@@ -72,6 +72,9 @@ public sealed class PlanningApiFactory(string connectionString, IDictionary<stri
                 ["EmailCodes:HmacKey"] = Convert.ToBase64String(new byte[32]),
                 ["Database:MigrateOnStartup"] = "true",
                 ["Files:Root"] = FilesRoot,
+                // The two store links the player email carries (#1055). A test of the missing case overrides them.
+                ["Send:AppStoreUrl"] = "https://apps.example.invalid/blufor",
+                ["Send:PlayStoreUrl"] = "https://play.example.invalid/blufor",
             };
             if (extraConfig is not null) foreach (var kv in extraConfig) values[kv.Key] = kv.Value;
             config.AddInMemoryCollection(values);

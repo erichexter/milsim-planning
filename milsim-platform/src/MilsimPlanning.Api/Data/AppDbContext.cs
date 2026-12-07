@@ -47,6 +47,7 @@ public class AppDbContext : DbContext
     public DbSet<SendJob> SendJobs => Set<SendJob>();
     public DbSet<SendStep> SendSteps => Set<SendStep>();
     public DbSet<SendLogEntry> SendLog => Set<SendLogEntry>();
+    public DbSet<SendEmail> SendEmails => Set<SendEmail>();
 
     /// <summary>One row per MCP tool call (#984). Separate from the plan activity log: see McpToolCall.</summary>
     public DbSet<McpToolCall> McpToolCalls => Set<McpToolCall>();
@@ -220,6 +221,14 @@ public class AppDbContext : DbContext
             e.Property(x => x.Detail).HasMaxLength(500);
             e.Property(x => x.Error).HasMaxLength(500);
             e.HasIndex(x => new { x.SendJobId, x.Key }).IsUnique();
+        });
+        builder.Entity<SendEmail>(e =>
+        {
+            e.Property(x => x.LastError).HasMaxLength(300);
+            e.HasIndex(x => new { x.FactionPlanId, x.EventPlayerId }).IsUnique();   // one row for each player: a resend updates it
+            e.HasOne<FactionPlan>().WithMany().HasForeignKey(x => x.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<EventPlayer>().WithMany().HasForeignKey(x => x.EventPlayerId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<SendJob>().WithMany().HasForeignKey(x => x.SendJobId).OnDelete(DeleteBehavior.Cascade);
         });
         builder.Entity<SendLogEntry>(e =>
         {

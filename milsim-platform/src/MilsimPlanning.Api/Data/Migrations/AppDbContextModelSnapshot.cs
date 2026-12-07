@@ -1228,6 +1228,46 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.ToTable("RosterChangeRequests");
                 });
 
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.SendEmail", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("EventPlayerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("FactionPlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<Guid>("SendJobId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("SentAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EventPlayerId");
+
+                    b.HasIndex("SendJobId");
+
+                    b.HasIndex("FactionPlanId", "EventPlayerId")
+                        .IsUnique();
+
+                    b.ToTable("SendEmails");
+                });
+
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.SendJob", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1263,6 +1303,15 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Property<string>("HoldRow")
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)");
+
+                    b.Property<DateTimeOffset?>("JoinCodeExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("JoinCodeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("JoinCodeUses")
+                        .HasColumnType("integer");
 
                     b.Property<string>("KnownGamesJson")
                         .IsRequired()
@@ -1839,6 +1888,27 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Navigation("EventPlayer");
 
                     b.Navigation("FactionPlan");
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.SendEmail", b =>
+                {
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.EventPlayer", null)
+                        .WithMany()
+                        .HasForeignKey("EventPlayerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.FactionPlan", null)
+                        .WithMany()
+                        .HasForeignKey("FactionPlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.SendJob", null)
+                        .WithMany()
+                        .HasForeignKey("SendJobId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.SendJob", b =>

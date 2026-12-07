@@ -45,6 +45,10 @@ public sealed class SendJobController(SendJobService sends) : ControllerBase
     [HttpPost("schedule/confirm-sender")]
     public async Task<IActionResult> ConfirmSender(Guid planId, CancellationToken ct) =>
         Ok(await sends.ConfirmSenderAsync(planId, ct));
+    /// <summary>Emails one player again: the same "your side is in Tracking" mail. One a minute for each player.</summary>
+    [HttpPost("emails/{playerId:guid}/resend")]
+    public async Task<IActionResult> ResendEmail(Guid planId, Guid playerId, CancellationToken ct) =>
+        Ok(await sends.ResendEmailAsync(planId, playerId, ct));
 
     /// <summary>The live send, or the last one. 204 when the side has never been sent.</summary>
     [HttpGet]

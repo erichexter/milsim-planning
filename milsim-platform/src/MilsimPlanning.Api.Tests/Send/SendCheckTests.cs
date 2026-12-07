@@ -492,6 +492,35 @@ public class SendCheckTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
         check.GetProperty("preview").EnumerateArray().First().GetProperty("detail").GetString().Should().Contain("REDFOR is not in it");
     }
 
+    /// <summary>
+    /// #1057: the tool is on the server with a description and a typed input schema, and a call is audit-logged
+    /// "via AI assistant" on the plan it asked about. Each assertion below fails if the tool is renamed, loses
+    /// its schema, or skips the audit filter.
+    /// </summary>
+    [Fact]
+    public async Task The_tool_is_listed_with_a_schema_and_each_call_is_audited_via_the_AI_assistant()
+    {
+        HttpClient bot = _f.ClientWith(_f.Tracking.ApiToken(_owner.Id, _owner.Email, name: "Claude", scope: "read"));
+
+        (_, JsonElement list, _) = await McpTests.RpcAsync(bot, "tools/list");
+        JsonElement tool = list.GetProperty("result").GetProperty("tools").EnumerateArray()
+            .Single(t => t.GetProperty("name").GetString() == "get_send_readiness");
+        tool.GetProperty("description").GetString().Should().Contain("ready to be sent");
+        JsonElement schema = tool.GetProperty("inputSchema");
+        schema.GetProperty("properties").TryGetProperty("planId", out _).Should().BeTrue("the plan id is the one input");
+        schema.GetProperty("required").EnumerateArray().Select(e => e.GetString()).Should().Contain("planId");
+
+        (_, bool isError) = await McpCreatePlanTests.CallAsync(bot, "get_send_readiness", new { planId = _planId });
+        isError.Should().BeFalse("a read token may read the check, and no confirm step applies");
+
+        List<McpToolCall> rows = await _f.DbAsync(db => db.McpToolCalls.AsNoTracking()
+            .Where(r => r.AccountId == _owner.Id && r.Tool == "get_send_readiness").ToListAsync());
+        McpToolCall row = rows.Should().ContainSingle().Subject;
+        row.Via.Should().Contain("AI assistant");
+        row.Ok.Should().BeTrue();
+        row.FactionPlanId.Should().Be(_planId, "the row shows in this plan's activity");
+    }
+
     // ── Who may ask ──────────────────────────────────────────────────────────────────────────────
 
     [Fact]

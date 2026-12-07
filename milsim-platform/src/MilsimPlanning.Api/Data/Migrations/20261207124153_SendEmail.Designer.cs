@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MilsimPlanning.Api.Data.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261207131051_SendSchedule")]
-    partial class SendSchedule
+    [Migration("20261207124153_SendEmail")]
+    partial class SendEmail
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1231,6 +1231,46 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.ToTable("RosterChangeRequests");
                 });
 
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.SendEmail", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("EventPlayerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("FactionPlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<Guid>("SendJobId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("SentAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EventPlayerId");
+
+                    b.HasIndex("SendJobId");
+
+                    b.HasIndex("FactionPlanId", "EventPlayerId")
+                        .IsUnique();
+
+                    b.ToTable("SendEmails");
+                });
+
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.SendJob", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1238,9 +1278,6 @@ namespace MilsimPlanning.Api.Data.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTimeOffset?>("DueAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Error")
@@ -1253,33 +1290,19 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Property<DateTimeOffset?>("FinishedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<bool>("FollowsDate")
-                        .HasColumnType("boolean");
-
-                    b.Property<DateTimeOffset?>("HoldAt")
+                    b.Property<DateTimeOffset?>("JoinCodeExpiresAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<string>("HoldReason")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
+                    b.Property<Guid?>("JoinCodeId")
+                        .HasColumnType("uuid");
 
-                    b.Property<string>("HoldRow")
-                        .HasMaxLength(24)
-                        .HasColumnType("character varying(24)");
+                    b.Property<int?>("JoinCodeUses")
+                        .HasColumnType("integer");
 
                     b.Property<string>("KnownGamesJson")
                         .IsRequired()
                         .HasMaxLength(8000)
                         .HasColumnType("character varying(8000)");
-
-                    b.Property<bool>("RemindPlayers")
-                        .HasColumnType("boolean");
-
-                    b.Property<DateTimeOffset?>("ReminderSentAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTimeOffset?>("ScheduledFor")
-                        .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("SenderAccountId")
                         .HasColumnType("uuid");
@@ -1842,6 +1865,27 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Navigation("EventPlayer");
 
                     b.Navigation("FactionPlan");
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.SendEmail", b =>
+                {
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.EventPlayer", null)
+                        .WithMany()
+                        .HasForeignKey("EventPlayerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.FactionPlan", null)
+                        .WithMany()
+                        .HasForeignKey("FactionPlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.SendJob", null)
+                        .WithMany()
+                        .HasForeignKey("SendJobId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.SendJob", b =>

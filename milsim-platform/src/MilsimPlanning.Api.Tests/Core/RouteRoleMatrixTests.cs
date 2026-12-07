@@ -268,6 +268,7 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         ["DELETE api/plans/{planId:guid}/send/schedule"] = _ => null,
         ["POST api/plans/{planId:guid}/send/schedule/send-now"] = _ => null,
         ["POST api/plans/{planId:guid}/send/schedule/confirm-sender"] = _ => null,
+        ["POST api/plans/{planId:guid}/send/emails/{playerId:guid}/resend"] = _ => null,
         ["POST api/plans/{planId:guid}/send/token"] = _ => null,
         ["DELETE api/plans/{planId:guid}/send/token"] = _ => null,
         // C06 (#1039): from the owner's other plan, briefing only (the seed plan already has units).

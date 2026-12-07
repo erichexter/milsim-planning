@@ -32,7 +32,7 @@ public sealed class StepFailure(string message) : Exception(message);
 /// has an unknown result and simply runs again. It never touches the sender's own roster row, so the
 /// owner is never re-imported with a lower role.</para>
 /// </summary>
-public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, SenderTokenService tokens, TimeProvider clock, ILogger<SendJobExecutor> log)
+public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, SenderTokenService tokens, PlayerEmailService playerEmails, TimeProvider clock, ILogger<SendJobExecutor> log)
 {
     public static readonly (string Key, string Title)[] Parts =
     [
@@ -41,7 +41,8 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Send
         ("map", "AO boundary, grid, base layer"),
         ("points", "Points and zones"),
         ("briefing", "Event briefing"),
-        ("firstOrder", "First order and our email"),
+        ("firstOrder", "First order"),
+        ("emails", "Emails and walk-up code"),
     ];
 
     private sealed record Result(string Detail, bool Skipped = false);
@@ -154,6 +155,7 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Send
         "points" => PointsAsync(r),
         "briefing" => Task.FromResult(new Result("No sections are marked for Tracking yet.", Skipped: true)),
         "firstOrder" => FirstOrderAsync(r),
+        "emails" => EmailsAsync(r),
         _ => throw new StepFailure($"Unknown part '{key}'."),
     };
 
@@ -438,7 +440,48 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Send
         TrackingOrder order = await tracking.CreateOrderAsync(r.Token, r.EventId,
             new CreateTrackingOrder(TrackingSendPlan.FirstOrderText, "Faction", null, r.SenderWire, null, 0, $"send-{r.Job.Id:N}-first-order"), r.Ct);
         if (order.WireId == 0 || order.Text != TrackingSendPlan.FirstOrderText) throw new StepFailure("Tracking did not return the first order.");
-        return new Result("The first order is in. Our email goes out in a later step.");
+        return new Result("The first order is in.");
+    }
+
+    // ── 6. The walk-up code, then our email ─────────────────────────────────────────────────────
+
+    /// <summary>
+    /// LAST, and only when every earlier part is Done or Skipped (Skipped is a part with nothing to send,
+    /// like a briefing with no sections). A player who gets "your side is in Tracking" while the map or the
+    /// roster is missing opens the app and finds half a game. The job loop already stops at the first
+    /// failed part; this check is the same rule written where an email would break it.
+    ///
+    /// <para>The code is made AS THE OWNER (the sender's token): Tracking will not let an issuer mint
+    /// above their own role. Its size is the check's number (<see cref="SendCheckService.WalkUpUses"/>),
+    /// and Tracking sets the expiry (start + 24 hours), which is read back and logged. The code itself is
+    /// not kept. If the answer is lost between Tracking and us, a retry makes a second code: it is a
+    /// spare, it expires with the game, and the leader can revoke it in Tracking.</para>
+    /// </summary>
+    private async Task<Result> EmailsAsync(Run r)
+    {
+        if (r.Job.Steps.Any(s => s.Key != "emails" && s.State is not (SendStepState.Done or SendStepState.Skipped)))
+            throw new StepFailure("Not every part has arrived, so nobody is emailed yet.");
+        if (playerEmails.StoreLinks() is null)
+            throw new StepFailure("The App Store and Google Play links are not set on the server. Tell support, then retry.");
+
+        string codeText;
+        if (r.Job.JoinCodeId is null)
+        {
+            int roster = await db.EventPlayers.AsNoTracking().CountAsync(p => p.FactionPlanId == r.Plan.Id && p.Status == RosterStatus.OnTheSide, r.Ct);
+            int uses = SendCheckService.WalkUpUses(roster);
+            TrackingJoinCode code = await tracking.CreateJoinCodeAsync(r.Token, r.EventId, new CreateTrackingJoinCode("invite", uses), r.Ct);
+            r.Job.JoinCodeId = code.Id;
+            r.Job.JoinCodeUses = code.MaxUses;
+            r.Job.JoinCodeExpiresAt = code.ExpiresAt;
+            await db.SaveChangesAsync(r.Ct);   // saved before the emails, so a retry does not make another
+            codeText = $"walk-up code made ({code.MaxUses} uses)";
+        }
+        else codeText = $"walk-up code already made ({r.Job.JoinCodeUses} uses)";
+
+        (int sent, int failed, int already) = await playerEmails.SendPendingAsync(r.Job, r.Plan, r.Sender.Email, r.Ct);
+        if (failed > 0)
+            throw new StepFailure($"{Count(failed, "email")} did not go out ({sent + already} did). Retry the part: players already emailed are not emailed again.");
+        return new Result($"{Count(sent + already, "player")} emailed · {codeText}");
     }
 
     // ── Words ───────────────────────────────────────────────────────────────────────────────────

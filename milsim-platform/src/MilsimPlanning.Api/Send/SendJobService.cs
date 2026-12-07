@@ -57,7 +57,7 @@ public sealed class SendJobQueue
 /// </summary>
 public sealed class SendJobService(
     AppDbContext db, IPlanAccess access, ICurrentUser me, SendCheckService check, SenderTokenService tokens, SendJobQueue queue,
-    IActivityLog activity, TimeProvider clock, IConfiguration config)
+    IActivityLog activity, TimeProvider clock, IConfiguration config, PlayerEmailService playerEmails)
 {
     public async Task<SendJobView> StartAsync(Guid planId, StartSendRequest req, CancellationToken ct)
     {
@@ -306,6 +306,20 @@ public sealed class SendJobService(
         await db.SaveChangesAsync(ct);
         queue.Enqueue(job.Id);
         return await ViewAsync(job.Id, ct);
+    }
+
+    /// <summary>
+    /// Emails one player again (#1055). Co-leaders and above, a session only: an assistant mails people
+    /// through the confirm step, and a script must not loop over this. The player must be one the send reached.
+    /// </summary>
+    public async Task<PlayerEmailView> ResendEmailAsync(Guid planId, Guid playerId, CancellationToken ct)
+    {
+        if (me.IsApiToken) throw new InteractiveSessionRequiredException();
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        PlayerEmailView view = await playerEmails.ResendAsync(planId, playerId, ct);
+        activity.Record(planId, "send.email.resent", "one player");
+        await db.SaveChangesAsync(ct);
+        return view;
     }
 
     /// <summary>The live send, else the last one, else none.</summary>
