@@ -100,6 +100,37 @@ describe('CM1: Announcements (#1034)', () => {
     expect(screen.getByText('From an event facts change')).toBeInTheDocument()
   })
 
+  it('copies the message for a Facebook group and for a group text (#1035)', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    mount()
+    const copyButton = await screen.findByRole('button', { name: /Copy for Facebook group \/ group text/ })
+    expect(copyButton).toBeDisabled() // nothing written yet
+    await userEvent.type(screen.getByLabelText('Subject'), 'Gate moves to 06:30')
+    await userEvent.type(screen.getByLabelText('Message'), 'Game start does not change.')
+    await userEvent.click(copyButton)
+
+    const panel = await screen.findByTestId('copy-panel')
+    const link = `${window.location.origin}/plan/plans/p1`
+    expect(within(panel).getByTestId('copy-facebook').textContent).toBe(
+      `Gate moves to 06:30\n\nGame start does not change.\n\n- Task Force Raven\n${link}`,
+    )
+    expect(within(panel).getByTestId('copy-sms').textContent).toBe(`Gate moves to 06:30: Game start does not change.\n${link}`)
+    expect(within(panel).getByTestId('copy-sms-size')).toHaveTextContent('Fits in 1 text.')
+
+    await userEvent.click(within(panel).getByRole('button', { name: 'Copy for your Facebook group' }))
+    expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining('- Task Force Raven'))
+    await userEvent.click(within(panel).getByRole('button', { name: 'Copy for a group text' }))
+    expect(writeText).toHaveBeenLastCalledWith(`Gate moves to 06:30: Game start does not change.\n${link}`)
+  })
+
+  it('marks a group text that is over two texts', async () => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn() }, configurable: true })
+    mount(COMPOSE, [{ ...SENT[1], subject: 'S'.repeat(400) }])
+    await userEvent.click(await screen.findByRole('button', { name: /^Copy S/ }))
+    expect(screen.getByTestId('copy-sms-size')).toHaveTextContent(/Longer than 2 texts/)
+  })
+
   it('lists what was sent with its delivery results, and who failed on request', async () => {
     mount(COMPOSE, SENT, {
       [`GET ${API}/b1/deliveries`]: () =>
