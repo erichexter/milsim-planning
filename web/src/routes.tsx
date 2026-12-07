@@ -21,6 +21,7 @@ import { PlanStepEventPage } from '@/pages/PlanStepEventPage'
 import { PlanStepSidePage } from '@/pages/PlanStepSidePage'
 import { PlacesToClaimPage } from '@/pages/PlacesToClaimPage'
 import { CoLeaderInvitePage } from '@/pages/CoLeaderInvitePage'
+import { DangerZonePage } from '@/pages/DangerZonePage'
 import { FactionSettingsPage } from '@/pages/FactionSettingsPage'
 import { RecruitingPage } from '@/pages/RecruitingPage'
 import { RosterPage } from '@/pages/RosterPage'
@@ -138,6 +139,8 @@ export const routes: RouteObject[] = [
               { path: 'briefing/print', element: <BriefingPrintPage /> },
               /* G03 (#1056): the side in Tracking, with the counts Tracking really has. Staff only: the API refuses a unit leader, and E03 shows. */
               { path: 'tracking', element: <RequireStaff><TrackingPage /></RequireStaff> },
+              /* S04 (#1068). Withdraw the side, or delete an empty plan. */
+              { path: 'settings/danger', element: <RequireStaff><DangerZonePage /></RequireStaff> },
             ],
           },
           /* C03 and C03c (#1001), step 3 of Plan my side. It is a WIZARD step, not a

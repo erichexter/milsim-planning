@@ -110,6 +110,9 @@ public sealed class FakeTrackingGame
     /// <summary>#1056: the game's state word as Tracking has it ("Scheduled", "Active", "Paused", "Ended").</summary>
     public void SetState(Guid eventId, string state) { lock (_gate) Find(eventId).State = state; }
 
+    /// <summary>#1068: the state word as Tracking has it now, so a test can ask whether a game really ended.</summary>
+    public string StateOf(Guid eventId) { lock (_gate) return Find(eventId).State; }
+
     /// <summary>#1056: people who have joined with the game's walk-up code.</summary>
     public void UseWalkUpCode(Guid eventId, int uses) { lock (_gate) { Game g = Find(eventId); g.CodeUses[g.Codes[0].Id] = uses; } }
 
@@ -227,6 +230,7 @@ public sealed class FakeTrackingGame
             ("POST", "/zones") => AddZone(g, body),
             ("GET", "/zones") => Json(200, new { zones = g.Zones }),
             ("POST", "/orders") => AddOrder(g, body),
+            ("POST", "/end") => End(g),
             ("POST", "/join-codes") => AddJoinCode(g, body),
             ("GET", "/join-codes") => Json(200, g.Codes.Select(c => new
             {
@@ -457,6 +461,13 @@ public sealed class FakeTrackingGame
         var code = (Guid.NewGuid(), kind, uses, g.StartsAt.AddHours(24));
         g.Codes.Add(code);
         return Json(201, new { id = code.Item1, code = "WALK-" + code.Item1.ToString("N")[..6], joinUrl = "https://example.invalid/join", expiresAt = code.Item4, maxUses = uses, role = "Soldier", unitId = (Guid?)null, kind });
+    }
+
+    /// <summary>#1068: Tracking's end. It cannot be undone and the real route has no reopen, so neither has this.</summary>
+    private HttpResponseMessage End(Game g)
+    {
+        g.State = "Ended";
+        return Json(200, new { id = g.Id, state = "Ended" });
     }
 
     private HttpResponseMessage AddOrder(Game g, string body)

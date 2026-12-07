@@ -1,0 +1,92 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { ACCOUNT, json, renderAt, routeFetch } from '@/test/render'
+import { saveTokens } from '@/lib/session'
+
+const VIEW = {
+  side: 'Raven', eventName: 'OP: KESTREL RIDGE', state: 'inTracking', players: 164, emails: 160,
+  canWithdraw: true, isOwner: true, canDelete: false,
+  deleteBlockedReason: 'This side was sent to Tracking. Withdraw it instead.',
+  subject: 'Raven is withdrawn from OP: KESTREL RIDGE',
+  message: 'Raven is withdrawn from OP: KESTREL RIDGE. The game in BLUFOR Tracking has ended.',
+}
+const RESULT = { gameEnded: true, orderPosted: true, linkClosed: true, emailed: 160, emailProblem: null, tokensQueued: 1 }
+const GET = 'GET /plan/api/plans/p1/withdraw'
+const POST = 'POST /plan/api/plans/p1/withdraw'
+
+beforeEach(() => {
+  vi.restoreAllMocks()
+  saveTokens({ accessToken: 'tok', refreshToken: 'r', expiresIn: 3600 })
+})
+
+const mount = (view: object = VIEW, extra: Record<string, (init?: RequestInit) => Response> = {}) => {
+  const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+    routeFetch({ 'GET /plan/api/account': () => json(ACCOUNT), [GET]: () => json(view), ...extra }),
+  )
+  renderAt('/plans/p1/settings/danger')
+  return spy
+}
+
+describe('S04: Faction settings, Danger zone (#1068)', () => {
+  it('says what withdrawing does, in the board words', async () => {
+    mount()
+    const card = await screen.findByTestId('withdraw-card')
+    expect(within(card).getByText('Withdraw Raven from OP: KESTREL RIDGE')).toBeInTheDocument()
+    expect(within(card).getByText(/Ends Raven.s game in Tracking\. This cannot be undone; nothing is deleted/)).toBeInTheDocument()
+    expect(within(card).getByText(/Emails Raven.s 164 players and co-leaders/)).toBeInTheDocument()
+    expect(within(card).getByText(/Tickets are not refunded here/)).toBeInTheDocument()
+    // The opposing side is never named with an internal label.
+    expect(document.body.textContent).not.toMatch(/path A|M1d|FactionPlan/)
+  })
+
+  it('keeps the button off until the side name is typed, and sends the name', async () => {
+    const spy = mount(VIEW, { [POST]: () => json(RESULT), 'GET /plan/api/plans/p1/withdraw': () => json(VIEW) })
+    await userEvent.click(await screen.findByRole('button', { name: /withdraw raven/i }))
+
+    const dialog = await screen.findByTestId('danger-dialog')
+    expect(within(dialog).getByText(/This cannot be undone/)).toBeInTheDocument()
+    const go = within(dialog).getAllByRole('button', { name: /withdraw raven/i }).at(-1)!
+    expect(go).toBeDisabled()
+
+    await userEvent.type(within(dialog).getByLabelText('Side name'), 'Falcon')
+    expect(go).toBeDisabled()
+    await userEvent.clear(within(dialog).getByLabelText('Side name'))
+    await userEvent.type(within(dialog).getByLabelText('Side name'), 'raven')
+    expect(go).toBeEnabled()
+
+    await userEvent.click(go)
+    await waitFor(() => expect(screen.queryByTestId('danger-dialog')).not.toBeInTheDocument())
+    const post = spy.mock.calls.find(([u, i]) => String(u).endsWith('/withdraw') && i?.method === 'POST')!
+    expect(JSON.parse(String(post[1]!.body))).toMatchObject({ confirmName: 'raven', emailPlayers: true })
+  })
+
+  it('shows the refusal in the dialog and keeps it open', async () => {
+    mount(VIEW, { [POST]: () => json({ error: 'BLUFOR Tracking does not let you end this game.', reason: 'notGameLeader' }, 403) })
+    await userEvent.click(await screen.findByRole('button', { name: /withdraw raven/i }))
+    const dialog = await screen.findByTestId('danger-dialog')
+    await userEvent.type(within(dialog).getByLabelText('Side name'), 'Raven')
+    await userEvent.click(within(dialog).getAllByRole('button', { name: /withdraw raven/i }).at(-1)!)
+    expect(await within(dialog).findByText(/does not let you end this game/)).toBeInTheDocument()
+  })
+
+  it('turns delete off, with the reason, for a side that was sent', async () => {
+    mount()
+    const card = await screen.findByTestId('delete-card')
+    expect(within(card).getByRole('button', { name: /delete plan/i })).toBeDisabled()
+    expect(within(card).getByTestId('delete-reason')).toHaveTextContent('Withdraw it instead')
+  })
+
+  it('offers delete for an empty plan, and nothing to withdraw', async () => {
+    mount({ ...VIEW, state: 'notSent', canWithdraw: false, canDelete: true, deleteBlockedReason: null })
+    const card = await screen.findByTestId('delete-card')
+    expect(within(card).getByRole('button', { name: /delete plan/i })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: /withdraw raven/i })).not.toBeInTheDocument()
+  })
+
+  it('says the side is withdrawn once the game has ended', async () => {
+    mount({ ...VIEW, state: 'ended', canWithdraw: false })
+    expect(await screen.findByText(/Raven is withdrawn\. Its game in BLUFOR Tracking has ended/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /withdraw raven/i })).not.toBeInTheDocument()
+  })
+})

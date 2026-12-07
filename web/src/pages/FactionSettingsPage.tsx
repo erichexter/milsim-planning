@@ -5,6 +5,7 @@ import { UserPlus } from 'lucide-react'
 import { Button, Card, Chip, Input, Note } from '@/components/ui'
 import { del, get, post, type StaffView, type TakeoverView } from '@/lib/api'
 import { useAccount } from '@/hooks/useAccount'
+import { SettingsTabs } from '@/components/SettingsTabs'
 
 /**
  * Faction settings, Staff tab — board S03 (#1010).
@@ -79,6 +80,7 @@ export function FactionSettingsPage() {
   return (
     <main data-testid="faction-settings" className="mx-auto flex w-full max-w-[1120px] flex-col gap-6 px-4 pb-16 pt-8 md:px-6 md:pt-10">
       <h1 className="text-[26px] font-bold tracking-tight">Faction settings</h1>
+      <SettingsTabs planId={planId} />
 
       <section className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">

@@ -567,7 +567,8 @@ public sealed class RecruitingService(
         plan.JoinSlug is not null
         && plan.JoinLinkClosedAt is null
         && (plan.JoinLinkClosesAt is null || plan.JoinLinkClosesAt > now)
-        && plan.Status != PlanStatus.InTracking;
+        && plan.Status != PlanStatus.InTracking
+        && plan.Status != PlanStatus.Ended;
 
     /// <summary>
     /// The link closes the night before the event starts, in the plan's own zone. The board shows

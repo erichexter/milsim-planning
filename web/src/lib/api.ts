@@ -825,3 +825,29 @@ export interface BriefingSection {
   /** Only staff see this. */
   lock: BriefingLock | null
 }
+
+/** The Danger zone (#1068, board S04): what withdraw and delete would do, from `GET /plans/:id/withdraw`. */
+export interface WithdrawView {
+  side: string
+  eventName: string
+  /** `notSent`, `inTracking` or `ended`. */
+  state: 'notSent' | 'inTracking' | 'ended'
+  players: number
+  /** How many addresses "email the side" reaches. */
+  emails: number
+  canWithdraw: boolean
+  isOwner: boolean
+  canDelete: boolean
+  deleteBlockedReason: string | null
+  subject: string
+  message: string
+}
+
+export interface WithdrawResult {
+  gameEnded: boolean
+  orderPosted: boolean
+  linkClosed: boolean
+  emailed: number
+  emailProblem: string | null
+  tokensQueued: number
+}

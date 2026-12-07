@@ -153,6 +153,7 @@ builder.Services.AddScoped<ITileFetcher, HttpTileFetcher>();
 builder.Services.AddScoped<MapPackService>();
 builder.Services.AddScoped<PlayerMapService>();
 builder.Services.AddScoped<AnnouncementService>();
+builder.Services.AddScoped<MilsimPlanning.Api.Plans.WithdrawService>();
 builder.Services.AddScoped<RosterChangeRequestService>();
 
 // ── Files (wolf-prime disk under Files:Root) and the email queue ────────────
