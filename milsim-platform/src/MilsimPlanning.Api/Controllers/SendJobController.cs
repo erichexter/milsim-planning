@@ -11,7 +11,7 @@ namespace MilsimPlanning.Api.Controllers;
 [ApiController]
 [Route("api/plans/{planId:guid}/send")]
 [Authorize]
-public sealed class SendJobController(SendJobService sends, TrackingStatusService status, SendChangesService changes, SendUpdateService updates) : ControllerBase
+public sealed class SendJobController(SendJobService sends, TrackingStatusService status, SendChangesService changes, SendUpdateService updates, GameDayService gameDay) : ControllerBase
 {
     /// <summary>Starts the send and answers 202 with its first state. The work runs on the server.</summary>
     [HttpPost]
@@ -54,6 +54,11 @@ public sealed class SendJobController(SendJobService sends, TrackingStatusServic
     [HttpGet("tracking")]
     public async Task<IActionResult> Tracking(Guid planId, CancellationToken ct) =>
         Ok(await status.StatusAsync(planId, ct));
+
+    /// <summary>G05 (#1069): who checked in to Tracking. Game day only: before it the answer has no rows and no counts. Co-leaders and above.</summary>
+    [HttpGet("game-day")]
+    public async Task<IActionResult> GameDay(Guid planId, CancellationToken ct) =>
+        Ok(await gameDay.ReadAsync(planId, ct));
 
     /// <summary>G06 (#1064): what changed since the last send, and who holds the send lock. Co-leaders and above. Reads no Tracking.</summary>
     [HttpGet("changes")]

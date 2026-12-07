@@ -138,9 +138,9 @@ describe('G03: the side in Tracking (#1056)', () => {
       coverage: {
         setting: 'onePerSquad', basis: 'tracking', covered: 7, total: 9,
         squads: [
-          { squadId: 's1', squad: '1-1 Viper', platoon: '1st Platoon', covered: true, trackers: 1, leader: 'VIPER' },
-          { squadId: 's2', squad: '1-2 Cobra', platoon: '1st Platoon', covered: false, trackers: 0, leader: 'COBRA 6' },
-          { squadId: 's3', squad: '1-3 Mamba', platoon: '1st Platoon', covered: false, trackers: 0, leader: null },
+          { squadId: 's1', squad: '1-1 Viper', platoon: '1st Platoon', covered: true, trackers: 1, leader: 'VIPER', leaderPlayerId: null, members: [] },
+          { squadId: 's2', squad: '1-2 Cobra', platoon: '1st Platoon', covered: false, trackers: 0, leader: 'COBRA 6', leaderPlayerId: null, members: [] },
+          { squadId: 's3', squad: '1-3 Mamba', platoon: '1st Platoon', covered: false, trackers: 0, leader: null, leaderPlayerId: null, members: [] },
         ],
       },
     })

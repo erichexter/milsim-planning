@@ -126,7 +126,7 @@ public sealed class TrackingStatusService(
         string stateWord = gameState switch { "Active" or "Paused" => "Live in Tracking", "Ended" => "Ended in Tracking", _ => "In Tracking" };
 
         // Game day: the plan's own day, in its zone. Before it, no check-in count leaves this class.
-        CheckedInView? gameDay = read == "ok" && inTracking is { } total && IsGameDay(plan, startsAt) ? new CheckedInView(checkedIn, total) : null;
+        CheckedInView? gameDay = read == "ok" && inTracking is { } total && IsGameDay(clock, plan, startsAt) ? new CheckedInView(checkedIn, total) : null;
 
         TrackingCoverageView? coverage = everyone ? null : await CoverageAsync(plan, players, liveEmails, ct);
 
@@ -135,19 +135,10 @@ public sealed class TrackingStatusService(
             TrackingRunnersPolicy.Word(plan.TrackingRunners), coverage);
     }
 
-    /// <summary>
-    /// Squads with a tracker (#1207). The sender is not a roster member here but may be on the roster as a
-    /// player, and counts like any other person: Tracking lists them in its roster.
-    /// </summary>
-    private async Task<TrackingCoverageView> CoverageAsync(FactionPlan plan, List<EventPlayer> players, HashSet<string>? liveEmails, CancellationToken ct)
-    {
-        var squads = await db.Squads.AsNoTracking().Where(s => s.Platoon.FactionPlanId == plan.Id)
-            .OrderBy(s => s.Platoon.Order).ThenBy(s => s.Order).Select(s => new { s.Id, s.Name, Platoon = s.Platoon.Name }).ToListAsync(ct);
-        return TrackingRunnersPolicy.Coverage(plan.TrackingRunners, squads.Select(s => (s.Id, s.Name, s.Platoon)),
-            [.. players.Select(p => new TrackingRunnersPolicy.Member(p.Name, p.Callsign, p.Email, p.SquadId, p.UnitRole, p.IsTracker))], liveEmails);
-    }
+    private Task<TrackingCoverageView> CoverageAsync(FactionPlan plan, List<EventPlayer> players, HashSet<string>? liveEmails, CancellationToken ct) =>
+        TrackingRunnersPolicy.CoverageForPlanAsync(db, plan, players, liveEmails, ct);
 
-    private bool IsGameDay(FactionPlan plan, DateTimeOffset? startsAt)
+    internal static bool IsGameDay(TimeProvider clock, FactionPlan plan, DateTimeOffset? startsAt)
     {
         TimeZoneInfo zone = plan.TimeZone is { Length: > 0 } id && TimeZoneInfo.TryFindSystemTimeZoneById(id, out TimeZoneInfo? z) ? z : TimeZoneInfo.Utc;
         DateOnly today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).DateTime);

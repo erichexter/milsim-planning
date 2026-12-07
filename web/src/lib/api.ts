@@ -757,18 +757,56 @@ export interface TrackingStatusView {
 
 export type TrackingRunnersSetting = 'everyPlayer' | 'onePerSquad' | 'leadersOnly'
 
+export interface SquadCoverageRow {
+  squadId: string; squad: string; platoon: string; covered: boolean; trackers: number; leader: string | null
+  /** The squad leader's Planning player, for a resend. Null when the squad has no leader. */
+  leaderPlayerId: string | null
+  /** People with an email, for "mark a tracker". */
+  members: { playerId: string; name: string; isTracker: boolean; isLeader: boolean }[]
+}
+
 export interface TrackingCoverage {
   setting: TrackingRunnersSetting
   /** `tracking` when matched to Tracking's own roster; `roster` when Tracking could not be read. */
   basis: 'tracking' | 'roster'
   covered: number
   total: number
-  squads: { squadId: string; squad: string; platoon: string; covered: boolean; trackers: number; leader: string | null }[]
+  squads: SquadCoverageRow[]
 }
 
 export interface TrackingRunnersView {
   setting: TrackingRunnersSetting
   marked: { playerId: string; name: string; callsign: string | null; squad: string | null }[]
+}
+
+/** G05 (#1069). Before game day `gameDay` is false and there are no rows and no counts (null, not zero). */
+export interface GameDayRow {
+  playerId: string | null
+  name: string
+  detail: string | null
+  callsign: string
+  unit: string | null
+  state: 'noAccount' | 'notCheckedIn' | 'checkedIn'
+}
+export interface GameDayView {
+  sent: boolean
+  gameDay: boolean
+  sideName: string
+  day: string | null
+  gateOpensAt: string | null
+  timeZone: string | null
+  gameName: string | null
+  gameState: string | null
+  read: 'ok' | 'unavailable'
+  readProblem: string | null
+  checkedIn: number | null
+  notCheckedIn: number | null
+  walkUps: number | null
+  total: number | null
+  rows: GameDayRow[]
+  runners: TrackingRunnersSetting
+  /** Squads with a tracker in the game. Null when every player runs Tracking (then `rows` is the list). */
+  coverage: TrackingCoverage | null
 }
 
 /** One line of G06's list (#1064). `sendable` is false for a change Tracking cannot take yet: shown greyed, not counted. */

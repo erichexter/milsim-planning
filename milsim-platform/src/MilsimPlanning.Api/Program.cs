@@ -133,6 +133,7 @@ builder.Services.AddScoped<MilsimPlanning.Api.Send.PlayerEmailService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Send.SendJobService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Send.TrackingStatusService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Send.TrackingRunnersService>();
+builder.Services.AddScoped<MilsimPlanning.Api.Send.GameDayService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Send.SendChangesService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Send.SendJobExecutor>();
 builder.Services.AddScoped<MilsimPlanning.Api.Send.SendUpdateService>();
