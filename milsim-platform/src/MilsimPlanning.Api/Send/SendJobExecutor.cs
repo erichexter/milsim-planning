@@ -32,7 +32,7 @@ public sealed class StepFailure(string message) : Exception(message);
 /// has an unknown result and simply runs again. It never touches the sender's own roster row, so the
 /// owner is never re-imported with a lower role.</para>
 /// </summary>
-public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, TrackingMeta meta, SenderTokenService tokens, PlayerEmailService playerEmails, TimeProvider clock, ILogger<SendJobExecutor> log)
+public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, TrackingMeta meta, SenderTokenService tokens, PlayerEmailService playerEmails, TimeProvider clock, ILogger<SendJobExecutor> log, IConfiguration config)
 {
     public static readonly (string Key, string Title)[] Parts =
     [
@@ -375,6 +375,7 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
                     ?? throw new StepFailure("That Tracking game is not yours, or it has ended. Choose another game or send into a new one.");
                 r.Job.TrackingEventId = g.Id;
                 r.Job.SenderWireId = (int)g.MyWireId;
+                await SetLinkAsync(r);
             }
             else
             {
@@ -389,6 +390,7 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
                 {
                     r.Job.TrackingEventId = adopt[0].Id;
                     r.Job.SenderWireId = (int)adopt[0].MyWireId;
+                    await SetLinkAsync(r);
                 }
                 else
                 {
@@ -399,7 +401,7 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
                     (DateTimeOffset? endsAt, string? zone) = await EndAndZoneAsync(r, start);
                     TrackingEventCreated made = await tracking.CreateEventAsync(r.Token,
                         new CreateTrackingEvent(name, r.Plan.FieldName, start, 1, r.Plan.CenterLatE7, r.Plan.CenterLonE7, callsign,
-                            endsAt, zone), r.Ct);
+                            endsAt, zone, await PlanningLinkAsync(r)), r.Ct);
                     r.Job.TrackingEventId = made.Id;
                     r.Job.SenderWireId = (int)made.MyWireId;
                 }
@@ -427,6 +429,29 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
 
         string who = coLeaders.Count == 0 ? "you" : $"you and {string.Join(", ", coLeaders.Select(c => c.Callsign))}";
         return new Result($"{name}; {who} added");
+    }
+
+    /* THE LINK BACK TO THE PLAN (T3). It is sent only when Tracking's /meta lists events.planningLink: an
+     * older Tracking would ignore or refuse the fields, and a send must not fail for a link. Not being able
+     * to ask /meta counts as "no", as for the other gated features. The URL is built from the configured
+     * public address, never the request's host, and is dropped unless it starts with the one prefix Tracking
+     * accepts (a dev or test address does not, so it never reaches a real Tracking). */
+    private async Task<TrackingPlanningLink?> PlanningLinkAsync(Run r)
+    {
+        TrackingMetaAnswer? answer = await tracking.ReadMetaAsync(r.Ct);
+        if (answer is null || !answer.Features.Contains(TrackingFeatures.PlanningLink, StringComparer.OrdinalIgnoreCase)) return null;
+        string url = $"{(config["Planning:PublicBaseUrl"] ?? "").TrimEnd('/')}/plan/plans/{r.Plan.Id:D}";
+        if (!url.StartsWith(TrackingCaps.PlanningUrlPrefix, StringComparison.Ordinal)) return null;
+        string side = (r.Plan.ShortName ?? r.Plan.SideName).Trim();
+        string eventName = r.Plan.EventName.Trim();
+        return new TrackingPlanningLink(r.Plan.Id, url,
+            side[..Math.Min(side.Length, TrackingCaps.PlanningSideMax)], eventName[..Math.Min(eventName.Length, TrackingCaps.PlanningEventNameMax)]);
+    }
+
+    /// <summary>A game that already exists (chosen, or made by an earlier try of this send) gets the link by one edit.</summary>
+    private async Task SetLinkAsync(Run r)
+    {
+        if (await PlanningLinkAsync(r) is { } link) await tracking.EditEventAsync(r.Token, r.EventId, new EditTrackingEvent(Link: link), r.Ct);
     }
 
     private async Task<List<(string Email, string Callsign)>> CoLeadersAsync(Run r)
