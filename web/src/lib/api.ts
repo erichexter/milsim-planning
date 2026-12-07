@@ -108,6 +108,106 @@ export interface Account {
   via: string
 }
 
+/** A personal access token for an AI assistant (#1015). The list never carries the token itself. */
+export interface AccessToken {
+  id: string
+  name: string
+  scope: 'read' | 'write'
+  /** "bpt_k3Xa": enough to tell two tokens apart, not enough to use one. */
+  hint: string
+  createdAt: string
+  expiresAt: string
+  lastUsedAt: string | null
+}
+
+/** The create reply: the only time `token` is ever sent. */
+export interface AccessTokenMade {
+  details: AccessToken
+  token: string
+}
+
+// ── Radio nets, CM2 (#1032) ─────────────────────────────────────────────────
+
+export interface RadioChannel {
+  id: string
+  label: string
+  frequencyMHz: number
+  needsLicense: boolean
+  lowPower: boolean
+}
+
+export interface RadioRegion {
+  id: string
+  name: string
+  note: string
+}
+
+export interface RadioNet {
+  id: string
+  name: string
+  unitKind: 'side' | 'platoon' | 'squad'
+  unitId: string | null
+  unitName: string
+  primary: RadioChannel
+  alternate: RadioChannel | null
+  check: 'ok' | 'conflict' | 'license' | 'notInRegion'
+}
+
+export interface RadioView {
+  sideName: string
+  shortName: string
+  region: RadioRegion
+  regions: RadioRegion[]
+  channels: RadioChannel[]
+  marshal: RadioChannel | null
+  nets: RadioNet[]
+  conflicts: { channelLabel: string; frequencyMHz: number; nets: string[]; marshal: boolean }[]
+  canEdit: boolean
+  units: { id: string; kind: 'platoon' | 'squad'; name: string }[]
+  log: { at: string; who: string; text: string }[]
+}
+
+/** Who an announcement is for (CM1, #1034). */
+export type AudienceKey = 'everyone' | 'leaders' | 'coLeaders' | 'notInSquad'
+
+export interface AudienceOption {
+  key: AudienceKey
+  label: string
+  emailCount: number
+}
+
+/** CM1's compose card. `noAccountYet` people are on the side but cannot be emailed. */
+export interface ComposeView {
+  sideName: string
+  shortName: string
+  audiences: AudienceOption[]
+  noAccountYet: number
+  factsDraft: { subject: string; body: string; changedAt: string } | null
+}
+
+/**
+ * One sent announcement. `sending` is true until the per-recipient results are written. The three
+ * counts are for staff and come back null for anybody else.
+ */
+export interface Announcement {
+  id: string
+  subject: string
+  body: string
+  sentAt: string
+  recipientCount: number | null
+  audience: AudienceKey
+  delivered: number | null
+  failed: number | null
+  sending: boolean
+}
+
+export interface Delivery {
+  address: string
+  status: 'sent' | 'failed'
+  error: string | null
+  at: string
+}
+
 export interface ConfirmationState {
   confirmed: boolean
   email: string
@@ -169,6 +269,10 @@ export interface RecruitingView {
   cap: number | null
   waitlistWhenFull: boolean
   approveOffListJoins: boolean
+  /* C04's ready-to-paste post names the event and the date. A Facebook group sees a dozen posts
+     a day, and "we are recruiting" tells nobody which game. */
+  eventName: string | null
+  startsOn: string | null
 }
 
 // ── Faction overview (E01/E02, #1009) ──────────────────────────────────────────

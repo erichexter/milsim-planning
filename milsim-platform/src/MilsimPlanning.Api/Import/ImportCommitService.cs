@@ -3,6 +3,7 @@ using MilsimPlanning.Api.Auth;
 using MilsimPlanning.Api.Data;
 using MilsimPlanning.Api.Data.Entities;
 using MilsimPlanning.Api.Infrastructure;
+using MilsimPlanning.Api.Plans;
 using MilsimPlanning.Import;
 
 namespace MilsimPlanning.Api.Import;
@@ -11,7 +12,7 @@ namespace MilsimPlanning.Api.Import;
 /// Writes an import to the roster (#1000). The preview half decides what WOULD happen; this half
 /// does it.
 /// </summary>
-public sealed class ImportCommitService(AppDbContext db, IPlanAccess access, TimeProvider clock)
+public sealed class ImportCommitService(AppDbContext db, IPlanAccess access, IActivityLog activity, TimeProvider clock)
 {
     /// <summary>
     /// THE FIELDS A ROSTER IS ALLOWED TO HOLD, and the reason this is a list rather than a habit.
@@ -107,6 +108,9 @@ public sealed class ImportCommitService(AppDbContext db, IPlanAccess access, Tim
             added++;
         }
 
+        /* In the plan's activity with the change, so staff can see who imported and how: "web", or
+         * "AI assistant (token name)" when the MCP tool import_roster did it (#1016, #1018). */
+        activity.Record(planId, "roster.imported", $"{added} added, {updated} updated, {places} places to claim");
         await db.SaveChangesAsync(ct);
 
         /* The tokens are returned ONCE, here, and never stored. After this response nobody can

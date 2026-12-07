@@ -27,8 +27,21 @@ public sealed class PlanningApiFactory(string connectionString, IDictionary<stri
     /// <summary>Uploaded files go to a throwaway folder, never into the source tree (the content root).</summary>
     public string FilesRoot { get; } = Path.Combine(Path.GetTempPath(), "planning-test-files-" + Guid.NewGuid().ToString("N"));
 
+    /// <summary>
+    /// A web root holding an index.html, because the real one is built into the image and is not
+    /// here. The link preview (#1004) reads that file and puts its tags in the head, so without
+    /// one the route cannot run at all and the tags would be tested through a different path
+    /// from the one that serves a real scraper.
+    /// </summary>
+    public string WebRoot { get; } = Path.Combine(Path.GetTempPath(), "planning-test-web-" + Guid.NewGuid().ToString("N"));
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        Directory.CreateDirectory(WebRoot);
+        File.WriteAllText(
+            Path.Combine(WebRoot, "index.html"),
+            "<!doctype html><html><head><title>BLUFOR</title></head><body><div id=\"root\"></div></body></html>");
+        builder.UseWebRoot(WebRoot);
         builder.UseEnvironment("Testing");
         builder.ConfigureAppConfiguration((_, config) =>
         {
@@ -36,6 +49,8 @@ public sealed class PlanningApiFactory(string connectionString, IDictionary<stri
             {
                 ["ConnectionStrings:DefaultConnection"] = connectionString,
                 ["Tracking:BaseUrl"] = "http://127.0.0.1:1",
+                // The link preview builds absolute URLs from this, as production does.
+                ["Planning:PublicBaseUrl"] = "https://blufor.example.invalid/plan",
                 ["Resend:ApiKey"] = "re_test_not_used",
                 ["Email:From"] = "BLUFOR <test@example.invalid>",
                 ["EmailCodes:HmacKey"] = Convert.ToBase64String(new byte[32]),

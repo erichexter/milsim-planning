@@ -177,11 +177,36 @@ public sealed class FactionPlanService(AppDbContext db, ICurrentUser me, IPlanAc
     {
         PlanRole role = await access.RequireAsync(planId, PlanRole.CoLeader, ct);
         FactionPlan plan = await db.FactionPlans.FirstAsync(p => p.Id == planId, ct);
+        string before = When(plan);
         Apply(plan, facts, creating: false);
         plan.UpdatedAt = clock.GetUtcNow();
         activity.Record(plan.Id, "plan.updated");
+
+        /* THE DATES MOVED, so the side needs telling (CM1, #1034). The text is written here, where
+         * both the old and the new times are known; Announcements offers it as a draft until the
+         * leader sends something. */
+        string after = When(plan);
+        if (after != before)
+            activity.Record(plan.Id, DatesMovedAction, $"The event moved.\nWas: {before}\nNow: {after}");
+
         await db.SaveChangesAsync(ct);
         return ToDto(plan, role);
+    }
+
+    /// <summary>The activity entry a date or time change writes. Announcements reads it for its draft.</summary>
+    public const string DatesMovedAction = "plan.datesMoved";
+
+    /// <summary>"Sat Dec 12, 2026 09:00 – Sun Dec 13, 2026 13:00, gate 06:30", or "dates not set".</summary>
+    internal static string When(FactionPlan p)
+    {
+        static string Day(DateOnly d, TimeOnly? t) =>
+            d.ToString("ddd MMM d, yyyy", System.Globalization.CultureInfo.InvariantCulture) + (t is { } x ? $" {x:HH\\:mm}" : "");
+        if (p.StartsOn is not { } start) return "dates not set";
+        string text = Day(start, p.StartsAtTime);
+        if (p.EndsOn is { } end && (end != start || p.EndsAtTime is not null))
+            text += " – " + (end == start ? $"{p.EndsAtTime:HH\\:mm}" : Day(end, p.EndsAtTime));
+        if (p.GateOpensAtTime is { } gate) text += $", gate {gate:HH\\:mm}";
+        return text;
     }
 
     /// <summary>
@@ -275,6 +300,13 @@ public sealed class FactionPlanService(AppDbContext db, ICurrentUser me, IPlanAc
         if (owned >= MaxOwnedPlans)
             throw new ApiProblemException(409, "tooManyPlans", $"An account can own at most {MaxOwnedPlans} plans. Delete old drafts first.");
     }
+
+    /// <summary>
+    /// The wizard's checks, with nothing saved: throws the same refusal a create would. The MCP tool
+    /// runs this before it shows a preview, so an assistant never asks a person to confirm a plan the
+    /// create would then refuse (#1017).
+    /// </summary>
+    public static void Validate(PlanFacts facts) => Apply(new FactionPlan(), facts, creating: true);
 
     private static void Apply(FactionPlan plan, PlanFacts f, bool creating)
     {

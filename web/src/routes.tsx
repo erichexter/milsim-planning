@@ -10,6 +10,7 @@ import { WelcomePage } from '@/pages/WelcomePage'
 import { ConfirmEmailPage } from '@/pages/ConfirmEmailPage'
 import { MyPlansPage } from '@/pages/MyPlansPage'
 import { AccountSettingsPage } from '@/pages/AccountSettingsPage'
+import { ApiTokensPage } from '@/pages/ApiTokensPage'
 import { HelpPage } from '@/pages/HelpPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { GalleryPage } from '@/pages/GalleryPage'
@@ -23,6 +24,8 @@ import { RecruitingPage } from '@/pages/RecruitingPage'
 import { RosterPage } from '@/pages/RosterPage'
 import { OverviewPage } from '@/pages/OverviewPage'
 import { PlanWorkspace, RequireStaff } from '@/components/PlanWorkspace'
+import { RadioPage } from '@/pages/RadioPage'
+import { AnnouncementsPage } from '@/pages/AnnouncementsPage'
 
 export const makeQueryClient = () =>
   new QueryClient({
@@ -81,11 +84,17 @@ export const routes: RouteObject[] = [
               { path: 'roster', element: <RosterPage /> },
               /* S03 (#1010): staff only. */
               { path: 'settings', element: <RequireStaff><FactionSettingsPage /></RequireStaff> },
+              /* CM2 (#1032): a player reads their own nets, so no guard; the page hides editing. */
+              { path: 'radio', element: <RadioPage /> },
+              /* CM1 (#1034): a player reads the announcements sent to them, so no guard. */
+              { path: 'announcements', element: <AnnouncementsPage /> },
             ],
           },
           { path: '/confirm-email', element: <ConfirmEmailPage /> },
           { path: '/settings', element: <Navigate to="/settings/account" replace /> },
           { path: '/settings/account', element: <AccountSettingsPage /> },
+          /* AI assistant access (#1015). No board: it follows the DS2 controls. */
+          { path: '/settings/tokens', element: <ApiTokensPage /> },
           { path: '/help', element: <HelpPage /> },
           { path: '*', element: <NotFoundPage /> },
         ],

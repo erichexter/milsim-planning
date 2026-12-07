@@ -272,6 +272,10 @@ namespace MilsimPlanning.Api.Data.Migrations
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)");
 
+                    b.Property<string>("MarshalChannel")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
                     b.Property<string>("OpforColor")
                         .HasMaxLength(7)
                         .HasColumnType("character varying(7)");
@@ -287,6 +291,13 @@ namespace MilsimPlanning.Api.Data.Migrations
 
                     b.Property<int?>("OpforSize")
                         .HasColumnType("integer");
+
+                    b.Property<string>("RadioRegion")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasDefaultValue("US");
 
                     b.Property<string>("ShortName")
                         .HasMaxLength(32)
@@ -457,6 +468,55 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.ToTable("MapResources");
                 });
 
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.McpConfirmation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ArgumentsHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("FactionPlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PlanStamp")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Tool")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTimeOffset?>("UsedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.ToTable("McpConfirmations");
+                });
+
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.McpToolCall", b =>
                 {
                     b.Property<Guid>("Id")
@@ -500,6 +560,13 @@ namespace MilsimPlanning.Api.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Audience")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("everyone");
+
                     b.Property<string>("Body")
                         .IsRequired()
                         .HasColumnType("text");
@@ -522,6 +589,57 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.HasIndex("FactionPlanId");
 
                     b.ToTable("NotificationBlasts");
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.PersonalAccessToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Hint")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
+                    b.Property<DateTimeOffset?>("LastUsedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccountId");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.ToTable("PersonalAccessTokens");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.PlanActivity", b =>
@@ -584,6 +702,48 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.HasIndex("FactionPlanId", "Order");
 
                     b.ToTable("Platoons");
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.RadioNet", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AlternateChannel")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("FactionPlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("PlatoonId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PrimaryChannel")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid?>("SquadId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FactionPlanId", "Order");
+
+                    b.ToTable("RadioNets");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.RosterChangeRequest", b =>
@@ -895,6 +1055,17 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Navigation("FactionPlan");
                 });
 
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.PersonalAccessToken", b =>
+                {
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.Account", "Account")
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Account");
+                });
+
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.PlanActivity", b =>
                 {
                     b.HasOne("MilsimPlanning.Api.Data.Entities.FactionPlan", "FactionPlan")
@@ -910,6 +1081,17 @@ namespace MilsimPlanning.Api.Data.Migrations
                 {
                     b.HasOne("MilsimPlanning.Api.Data.Entities.FactionPlan", "FactionPlan")
                         .WithMany("Platoons")
+                        .HasForeignKey("FactionPlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("FactionPlan");
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.RadioNet", b =>
+                {
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.FactionPlan", "FactionPlan")
+                        .WithMany("RadioNets")
                         .HasForeignKey("FactionPlanId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
@@ -991,6 +1173,8 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Navigation("Platoons");
 
                     b.Navigation("Players");
+
+                    b.Navigation("RadioNets");
 
                     b.Navigation("Staff");
                 });

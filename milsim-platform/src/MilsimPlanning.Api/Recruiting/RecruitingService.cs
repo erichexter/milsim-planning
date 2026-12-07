@@ -63,7 +63,9 @@ public sealed class RecruitingService(
             PlacesToClaim: placesToClaim,
             Cap: plan.Cap,
             WaitlistWhenFull: plan.WaitlistWhenFull,
-            ApproveOffListJoins: plan.ApproveOffListJoins);
+            ApproveOffListJoins: plan.ApproveOffListJoins,
+            EventName: plan.EventName,
+            StartsOn: plan.StartsOn);
     }
 
     /// <summary>Make the link, or return the one that exists. Idempotent on purpose.</summary>
@@ -485,7 +487,10 @@ public sealed class RecruitingService(
 public sealed record RecruitingView(
     string SideName, string? Slug, bool IsOpen, DateTimeOffset? ClosesAt, int OpenCount,
     int OnTheSide, int WaitingForApproval, int Waitlisted, int PlacesToClaim,
-    int? Cap, bool WaitlistWhenFull, bool ApproveOffListJoins);
+    int? Cap, bool WaitlistWhenFull, bool ApproveOffListJoins,
+    /* C04's ready-to-paste post names the event and the date, because a Facebook group sees a
+     * dozen posts a day and "we are recruiting" tells nobody which game. */
+    string? EventName = null, DateOnly? StartsOn = null);
 
 public sealed record JoinPageView(
     string SideName, string EventName, DateOnly? StartsOn, DateOnly? EndsOn,

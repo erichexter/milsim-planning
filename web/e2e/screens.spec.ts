@@ -46,6 +46,9 @@ const BOARDS: Record<string, string> = {
   O04: 'o04-my-plans-loading',
   O05: 'o05-my-plans-could-not-load',
   S01: 's01-account-settings',
+  /* No exported board yet: BUILD-PLAN 3.3 names it S05, "AI assistants and API tokens". The
+   * screen follows the DS2 controls until one is drawn (#1015). */
+  S05: 's05-api-tokens-no-board-yet',
   X01: 'x01-offline-banner-unsaved',
   C01: 'c01-plan-my-side-1-of-3-the-event',
   C05: 'c05-plan-my-side-1-of-3-the-event',
@@ -60,6 +63,8 @@ const BOARDS: Record<string, string> = {
   R01: 'r01-roster-raven-desktop-1440',
   R02: 'r02-roster-empty-desktop-1440',
   R06: 'r06-roster-mobile-390',
+  CM1: 'cm1-announcements',
+  CM2: 'cm2-radio-raven-nets-channels-conflicts',
 }
 
 for (const id of ONLY) {
@@ -511,6 +516,72 @@ for (const { w, h } of WIDTHS) {
         await shot(page, 'X01', w)
         await context.setOffline(false)
       }
+    })
+
+    test('S05 API tokens', async ({ page }) => {
+      test.skip(!wanted('S05'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await expect(page.getByText('Sides I lead')).toBeVisible()
+      await page.goto('/plan/settings/tokens')
+      await expect(page.getByRole('heading', { name: 'API tokens', exact: true })).toBeVisible()
+      /* With a token made, so the shot shows the show-once panel and a row in the list rather
+       * than an empty page. Each width makes its own, named for the width. */
+      await page.getByLabel(/Name/).fill(`Claude on my laptop (${w})`)
+      await page.getByRole('button', { name: 'Create token' }).click()
+      await expect(page.getByTestId('token-made')).toBeVisible()
+      await expect(page.getByTestId('token-rows')).toBeVisible()
+      await shot(page, 'S05', w)
+    })
+
+    /* CM1 (#1034). Shot as the board draws it: a message written, with whatever this side has
+     * sent so far listed beside it. Nothing is sent here, so a run never mails the fixture. */
+    test('CM1 announcements', async ({ page }) => {
+      test.skip(!wanted('CM1'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await page.goto('/plan/plans')
+      const planId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
+      })
+      if (!planId) throw new Error('this account leads no side, so there is no Announcements page to shoot')
+      await page.goto(`/plan/plans/${planId}/announcements`)
+      await expect(page.getByTestId('announcements')).toBeVisible()
+      await expect(page.getByTestId('audiences')).toBeVisible()
+      await page.getByLabel('Subject').fill('Gate moves to 06:30 Saturday')
+      await page.getByLabel('Message').fill('The event moved the gate to 06:30. Game start (09:00) does not change.\n\nRaven forms up at FOB North at 08:15.')
+      await shot(page, 'CM1', w)
+    })
+
+    /* CM2 (#1032). The board shows nets with one conflict and the marshal net, so the shot sets
+     * that up through the API -- ONLY when the side has no nets yet, so a second run does not add
+     * a second set (the C03b lesson). */
+    test('CM2 radio', async ({ page }) => {
+      test.skip(!wanted('CM2'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await page.goto('/plan/plans')
+      const planId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+        const plans = (await (await fetch('/plan/api/plans', { headers: h })).json()) as { lead: { id: string; sideName: string }[] }
+        const id = plans.lead.find((x) => x.sideName.includes('Raven'))?.id ?? plans.lead[0]?.id
+        if (!id) return null
+        const view = (await (await fetch(`/plan/api/plans/${id}/radio`, { headers: h })).json()) as { nets: unknown[] }
+        if (view.nets.length === 0) {
+          const add = (net: object) => fetch(`/plan/api/plans/${id}/radio/nets`, { method: 'POST', headers: h, body: JSON.stringify(net) })
+          await add({ name: 'Command', primaryChannel: 'GMRS20', alternateChannel: 'GMRS18' })
+          await add({ name: 'Hammer', primaryChannel: 'FRS1', alternateChannel: 'FRS2' })
+          await add({ name: 'Anvil', primaryChannel: 'FRS3', alternateChannel: 'FRS4' })
+          await add({ name: 'Spear', primaryChannel: 'FRS3', alternateChannel: 'FRS6' })
+          await fetch(`/plan/api/plans/${id}/radio/settings`, { method: 'PUT', headers: h, body: JSON.stringify({ region: 'US', marshalChannel: 'MURS1' }) })
+        }
+        return id
+      })
+      if (!planId) throw new Error('this account leads no side, so there is no Radio page to shoot')
+      await page.goto(`/plan/plans/${planId}/radio`)
+      await expect(page.getByTestId('nets')).toBeVisible()
+      await shot(page, 'CM2', w)
     })
 
     test('R01 R02 R06 roster', async ({ page }) => {
