@@ -11,13 +11,14 @@
  * This lists every spec without running one. `--list` loads the files and executes no test, so it
  * needs no browser and no stack, and it costs a couple of seconds.
  *
- * THREE THINGS CAN BE WRONG, and each is checked on its own, because a check that reads only the
+ * FOUR THINGS CAN BE WRONG, and each is checked on its own, because a check that reads only the
  * exit status can pass for the wrong reason:
  *
  *   1. A file did not load. Playwright reports it in the JSON `errors` list with the file named.
  *   2. Nothing was found at all. "0 tests" is what a broken loader prints, and it is also what an
  *      empty directory prints, so zero is a failure and never "nothing to check".
  *   3. A spec file on disk is missing from the listing, or is listed with no tests in it.
+ *   4. A spec uses a name it never declares or imports (tsc, see below).
  *
  * It runs the Playwright CLI directly with Node, with no shell and no pipe. A pipe reports the
  * status of its last stage, which is how a failing build was once read as clean.
@@ -112,6 +113,27 @@ if (listing) {
 // names the file rather than saying only "exit 1".
 if (run.status !== 0 && problems.length === 0) {
   problems.push(`Playwright exited ${run.status}. ${firstLine(run.stderr)}`)
+}
+
+// 4. A name a spec uses but never declares. Playwright loads such a file without complaint, because
+//    the name is looked up only when the test body runs. On 2026-12-07 P01 used `slug` with no
+//    declaration, and H03 used `VIPER` it never imported. Both loaded, both passed check 1, and
+//    both threw ReferenceError in the screenshot step, which is non-failing, so CI posted no
+//    screenshots for a day. tsc reads the names without running anything. Skipped with a filter.
+if (filter.length === 0) {
+  const tsc = join(web, 'node_modules', 'typescript', 'bin', 'tsc')
+  if (!existsSync(tsc)) {
+    problems.push(`TypeScript is not installed at ${tsc}, so the specs were not type-checked`)
+  } else {
+    const t = spawnSync(process.execPath, [tsc, '-p', 'tsconfig.e2e.json'], { cwd: web, encoding: 'utf8' })
+    if (t.error) problems.push(`could not start tsc: ${t.error.message}`)
+    else if (t.status !== 0) {
+      const lines = String(t.stdout).split('\n').filter((l) => l.includes('error TS'))
+      // An empty list with a failing exit is still a failure: say what tsc printed.
+      if (lines.length === 0) problems.push(`tsc exited ${t.status}. ${firstLine(t.stderr) || firstLine(t.stdout)}`)
+      for (const l of lines) problems.push(`spec type error: ${l.trim()}`)
+    }
+  }
 }
 
 if (problems.length > 0) {
