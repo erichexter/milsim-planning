@@ -67,9 +67,11 @@ public sealed class SendUpdateService(
         }
     }
 
-    public async Task<SendJobView> StartAsync(Guid planId, StartUpdateRequest req, CancellationToken ct)
+    public async Task<SendJobView> StartAsync(Guid planId, StartUpdateRequest req, CancellationToken ct, bool viaAssistant = false)
     {
-        if (me.IsApiToken) throw new InteractiveSessionRequiredException();   // an assistant gets this in #1067, through the confirm step
+        // An assistant (#1067) has no session. It may start an update only through the MCP tool's confirm step,
+        // and only with the sender's own Tracking token already made in the web app.
+        if (me.IsApiToken && !viaAssistant) throw new InteractiveSessionRequiredException();
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
         if (!config.GetValue("Send:Enabled", false))
             throw new ApiProblemException(503, "sendNotOpen", "Sending to BLUFOR Tracking is not open yet.");
@@ -92,7 +94,9 @@ public sealed class SendUpdateService(
         if (choices.Any(c => c.Value is not ("tracking" or "planning") || !keys.Contains(c.Key) || !c.Key.StartsWith("move:", StringComparison.Ordinal)))
             throw new ApiProblemException(400, "badChoice", "Choose Keep Tracking or Use Planning for a move you ticked.");
 
-        await tokens.EnsureAsync(planId, ct);   // the sender's own access, made in this session if there is none (#1049)
+        // The sender's own access: made in this session if there is none (#1049). An assistant cannot make it, so it must exist.
+        if (viaAssistant) await sends.SenderTokenForAssistantAsync(planId, ct);
+        else await tokens.EnsureAsync(planId, ct);
         var job = new SendJob
         {
             FactionPlanId = planId,
@@ -111,7 +115,7 @@ public sealed class SendUpdateService(
         foreach (string part in SendUpdatePlan.PartOrder.Where(parts.Contains))
             job.Steps.Add(new SendStep { Key = part, Order = ++order, State = SendStepState.Pending });
         db.SendJobs.Add(job);
-        activity.Record(planId, "send.updateStarted", $"{keys.Count} change(s)");
+        activity.Record(planId, "send.updateStarted", $"{keys.Count} change(s)" + (viaAssistant ? " (via AI assistant)" : ""));
         try
         {
             await db.SaveChangesAsync(ct);
