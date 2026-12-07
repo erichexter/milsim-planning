@@ -22,6 +22,19 @@ public sealed record ImportOptions
     public IReadOnlyCollection<string> ExistingCallsigns { get; init; } = [];
 
     /// <summary>
+    /// Who holds each of those callsigns, by email address: callsign to the address of the player on
+    /// the roster using it.
+    ///
+    /// <para>WITHOUT THIS, A RE-IMPORT MARKS EVERY RETURNING PLAYER. Exporting the ticket list again
+    /// after more sales is the normal case, and the same people come back with the same callsigns.
+    /// Their own callsign is "already on the roster", so each of them was told to pick another one
+    /// and R04 showed a dozen callsigns to fix that nobody has to fix. A row whose address matches
+    /// the holder's is the holder.</para>
+    /// </summary>
+    public IReadOnlyDictionary<string, string> CallsignOwners { get; init; } =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Emails already on the roster, normalized or not. A row matching one of these counts as an update,
     /// not a new player.
     /// </summary>

@@ -11,10 +11,18 @@ public static class Middleware
     /// The CSP that BUILD-PLAN risk 3 makes an M0 gate. Planning and Tracking web share one origin and one
     /// localStorage session, so an injected script on either page could read the token. Nothing inline may
     /// run: no inline scripts, no eval, no inline style elements, no third-party origins, no framing.
+    ///
+    /// <para><b>ONE EXCEPTION: THE MAP TILE HOST</b> (#1028, option C agreed by Wolf). The map editor draws
+    /// satellite and street tiles from <see cref="MapTileHost"/>, so that one host may serve images and
+    /// answer fetches. It may run nothing. MapLibre's worker comes from Planning's own origin (its CSP
+    /// build), so no blob: script or worker is allowed either. A leader's own "Event map" URL could be any
+    /// host, so Planning saves it and never loads it; Tracking shows it.</para>
     /// </summary>
+    public const string MapTileHost = "https://tiles.hexception.com";
+
     public const string ContentSecurityPolicy =
-        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; " +
-        "connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: " + MapTileHost + "; font-src 'self'; " +
+        "connect-src 'self' " + MapTileHost + "; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
     public static IApplicationBuilder UseSecurityHeaders(this IApplicationBuilder app) =>
         app.Use(async (ctx, next) =>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useParams } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
 import { get, post, del, API_BASE } from '../lib/api'
 
 type RosterRow = {
@@ -68,6 +68,7 @@ function unitOf(row: RosterRow): string | null {
 
 export function RosterPage() {
   const { planId = '' } = useParams()
+  const navigate = useNavigate()
   const [data, setData] = useState<RosterPage | null>(null)
   const [tab, setTab] = useState('')
   const [search, setSearch] = useState('')
@@ -122,14 +123,26 @@ export function RosterPage() {
             </p>
           )}
         </div>
-        {!isEmpty && showsEmails && (
-          <a
-            href={`${API_BASE}/plans/${planId}/roster/export.csv`}
-            className="rounded-md border border-line px-3 py-2 text-sm text-fg hover:bg-raised"
-            data-testid="export-csv"
-          >
-            Export CSV
-          </a>
+        {!isEmpty && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="start-import"
+              onClick={() => { void navigate(`/plans/${planId}/roster/import`) }}
+              className="rounded-md bg-button px-3 py-2 text-sm font-medium text-ink"
+            >
+              Paste or import
+            </button>
+            {showsEmails && (
+              <a
+                href={`${API_BASE}/plans/${planId}/roster/export.csv`}
+                className="rounded-md border border-line px-3 py-2 text-sm text-fg hover:bg-raised"
+                data-testid="export-csv"
+              >
+                Export CSV
+              </a>
+            )}
+          </div>
         )}
       </header>
 
@@ -142,6 +155,8 @@ export function RosterPage() {
           </p>
           <button
             type="button"
+            data-testid="start-import"
+            onClick={() => { void navigate(`/plans/${planId}/roster/import`) }}
             className="mt-6 rounded-md bg-button px-4 py-2 text-sm font-medium text-ink"
           >
             Paste or import
