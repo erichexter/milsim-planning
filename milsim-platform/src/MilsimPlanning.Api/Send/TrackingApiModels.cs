@@ -81,6 +81,13 @@ public sealed record TrackingOrder(uint WireId, uint? PoiWireId, string Text, Tr
 /// </summary>
 public sealed record TrackingJoinCode(Guid Id, string Code, string JoinUrl, DateTimeOffset ExpiresAt, int MaxUses, string Role, Guid? UnitId, string Kind);
 
+/// <summary>
+/// A live code as Tracking lists it (<c>GET /events/{id}/join-codes</c>, #1056). <c>Hint</c> is the last
+/// characters only: Tracking never lists the code itself. <c>Uses</c> counts people who joined with it.
+/// </summary>
+public sealed record TrackingJoinCodeInfo(Guid Id, string? Hint, string Role, DateTimeOffset ExpiresAt, int MaxUses, int Uses,
+    DateTimeOffset? RevokedAt, bool Usable, string Kind);
+
 /// <summary>One of the sender's personal API tokens, as Tracking lists them (<c>GET /auth/tokens</c>). No secret.</summary>
 public sealed record TrackingApiTokenInfo(Guid Id, string Name, string Scope, string Hint, DateTimeOffset CreatedAt,
     DateTimeOffset? LastUsedAt, DateTimeOffset? RevokedAt);

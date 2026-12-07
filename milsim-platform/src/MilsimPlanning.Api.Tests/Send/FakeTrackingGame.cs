@@ -43,14 +43,14 @@ public sealed class FakeTrackingGame
     private readonly Dictionary<string, (int AfterCalls, Fault Kind, int Times)> _faults = [];
     private readonly Dictionary<string, int> _calls = [];
 
-    private sealed class Member { public int Wire; public string Email = ""; public string Callsign = ""; public string? Unit; public int? UnitWire; public int Role; public bool Revoked; }
+    private sealed class Member { public int Wire; public string Email = ""; public string Callsign = ""; public string? Unit; public int? UnitWire; public int Role; public bool Revoked; public bool SignedUp; public bool CheckedIn; }
     private sealed class Unit { public int Wire; public string Name = ""; public string Kind = ""; public int? Parent; }
     private sealed class Poi { public int Wire; public JsonElement Body; public string Scope = ""; public int? UnitWire; }
     private sealed class Game
     {
         public Guid Id = Guid.NewGuid(); public int Wire; public string Name = ""; public string? Location; public DateTimeOffset StartsAt; public string State = "Scheduled";
         public string OwnerEmail = ""; public List<Member> Members = []; public List<Unit> Units = []; public List<Poi> Pois = []; public List<JsonElement> Zones = [];
-        public Dictionary<string, JsonElement> Orders = []; public List<(Guid Id, string Kind, int MaxUses, DateTimeOffset ExpiresAt)> Codes = []; public JsonElement? Boundary; public JsonElement Grid = Default.Grid; public JsonElement? Basemap;
+        public Dictionary<string, JsonElement> Orders = []; public List<(Guid Id, string Kind, int MaxUses, DateTimeOffset ExpiresAt)> Codes = []; public Dictionary<Guid, int> CodeUses = []; public JsonElement? Boundary; public JsonElement Grid = Default.Grid; public JsonElement? Basemap;
     }
     private static class Default
     {
@@ -99,6 +99,19 @@ public sealed class FakeTrackingGame
             return g.Id;
         }
     }
+
+    /// <summary>#1056: players who signed in or checked in, as Tracking reports them. Before check-in Tracking reports nobody.</summary>
+    public void MarkPlayers(Guid eventId, bool signedUp, bool checkedIn, params string[] emails)
+    {
+        lock (_gate)
+            foreach (Member m in Find(eventId).Members.Where(m => emails.Contains(m.Email, StringComparer.OrdinalIgnoreCase))) { m.SignedUp = signedUp; m.CheckedIn = checkedIn; }
+    }
+
+    /// <summary>#1056: the game's state word as Tracking has it ("Scheduled", "Active", "Paused", "Ended").</summary>
+    public void SetState(Guid eventId, string state) { lock (_gate) Find(eventId).State = state; }
+
+    /// <summary>#1056: people who have joined with the game's walk-up code.</summary>
+    public void UseWalkUpCode(Guid eventId, int uses) { lock (_gate) { Game g = Find(eventId); g.CodeUses[g.Codes[0].Id] = uses; } }
 
     private Game Find(Guid id) => _games.Single(g => g.Id == id);
 
@@ -173,6 +186,11 @@ public sealed class FakeTrackingGame
             ("GET", "/zones") => Json(200, new { zones = g.Zones }),
             ("POST", "/orders") => AddOrder(g, body),
             ("POST", "/join-codes") => AddJoinCode(g, body),
+            ("GET", "/join-codes") => Json(200, g.Codes.Select(c => new
+            {
+                id = c.Id, hint = "…" + c.Id.ToString("N")[..4], role = "Soldier", unitId = (Guid?)null, expiresAt = c.ExpiresAt, maxUses = c.MaxUses,
+                uses = g.CodeUses.GetValueOrDefault(c.Id), usesRemaining = c.MaxUses - g.CodeUses.GetValueOrDefault(c.Id), revokedAt = (DateTimeOffset?)null, usable = true, kind = c.Kind,
+            })),
             _ => new HttpResponseMessage(HttpStatusCode.NotFound),
         };
     }
@@ -211,7 +229,7 @@ public sealed class FakeTrackingGame
     private static object MemberJson(Member m) => new
     {
         wireId = m.Wire, email = m.Email, emailHidden = false, callsign = m.Callsign, unit = m.Unit, kind = "Player", unitWireId = m.UnitWire, role = Roles[m.Role],
-        platoonColor = (int?)null, keyed = false, revoked = m.Revoked, canSign = false, signedUp = false, checkedIn = false, keyIssuedAt = (DateTimeOffset?)null, invitedAt = (DateTimeOffset?)null,
+        platoonColor = (int?)null, keyed = false, revoked = m.Revoked, canSign = false, signedUp = m.SignedUp, checkedIn = m.CheckedIn, keyIssuedAt = (DateTimeOffset?)null, invitedAt = (DateTimeOffset?)null,
     };
 
     private static object UnitJson(Unit u) => new { wireId = u.Wire, name = u.Name, kind = u.Kind, parentUnitWireId = u.Parent };

@@ -131,6 +131,7 @@ builder.Services.AddScoped<MilsimPlanning.Api.Send.SendCheckService>();
 // The send job (#1051): the request starts it, the runner does it, and Send:Enabled (off by default) opens it.
 builder.Services.AddScoped<MilsimPlanning.Api.Send.PlayerEmailService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Send.SendJobService>();
+builder.Services.AddScoped<MilsimPlanning.Api.Send.TrackingStatusService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Send.SendJobExecutor>();
 builder.Services.AddSingleton<MilsimPlanning.Api.Send.SendJobQueue>();
 builder.Services.AddHostedService<MilsimPlanning.Api.Send.SendJobRunner>();

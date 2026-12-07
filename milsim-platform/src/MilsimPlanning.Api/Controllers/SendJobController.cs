@@ -11,7 +11,7 @@ namespace MilsimPlanning.Api.Controllers;
 [ApiController]
 [Route("api/plans/{planId:guid}/send")]
 [Authorize]
-public sealed class SendJobController(SendJobService sends) : ControllerBase
+public sealed class SendJobController(SendJobService sends, TrackingStatusService status) : ControllerBase
 {
     /// <summary>Starts the send and answers 202 with its first state. The work runs on the server.</summary>
     [HttpPost]
@@ -27,6 +27,11 @@ public sealed class SendJobController(SendJobService sends) : ControllerBase
     [HttpPost("emails/{playerId:guid}/resend")]
     public async Task<IActionResult> ResendEmail(Guid planId, Guid playerId, CancellationToken ct) =>
         Ok(await sends.ResendEmailAsync(planId, playerId, ct));
+
+    /// <summary>G03 (#1056): the side in Tracking, with only the counts Tracking really has. Co-leaders and above.</summary>
+    [HttpGet("tracking")]
+    public async Task<IActionResult> Tracking(Guid planId, CancellationToken ct) =>
+        Ok(await status.StatusAsync(planId, ct));
 
     /// <summary>The live send, or the last one. 204 when the side has never been sent.</summary>
     [HttpGet]
