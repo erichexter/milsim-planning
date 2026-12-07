@@ -14,7 +14,7 @@ namespace MilsimPlanning.Api.Controllers;
 [ApiController]
 [Route("api/plans/{planId:guid}/map")]
 [Authorize]
-public sealed class MapController(MapService map, MapPackService pack) : ControllerBase
+public sealed class MapController(MapService map, MapPackService pack, MapCheckService check) : ControllerBase
 {
     [HttpGet("ao-config")]
     public Task<AoConfigDto> AoConfig(Guid planId, CancellationToken ct) => map.AoConfigAsync(planId, ct);
@@ -45,6 +45,13 @@ public sealed class MapController(MapService map, MapPackService pack) : Control
 
     [HttpPost("tile-test")]
     public Task<MapSummary> TileTest(Guid planId, CancellationToken ct) => pack.TileTestAsync(planId, ct);
+
+    /// <summary>
+    /// G01's map rows (#1031): the same <see cref="MapCheckService"/> the MCP tool validate_map reads.
+    /// It reports the last tile test and runs none; POST tile-test runs one.
+    /// </summary>
+    [HttpGet("check")]
+    public Task<MapCheck> Check(Guid planId, CancellationToken ct) => check.CheckAsync(planId, ct);
 
     [HttpGet("routes")]
     public async Task<object> Routes(Guid planId, CancellationToken ct) => new { routes = await map.RoutesAsync(planId, ct) };
