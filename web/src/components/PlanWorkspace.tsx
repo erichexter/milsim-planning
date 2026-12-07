@@ -91,8 +91,12 @@ export function PlanWorkspace() {
   )
 }
 
-function statusChip(status: OverviewView['facts']['status']) {
-  switch (status) {
+function statusChip(view: OverviewView) {
+  /* A send that is running or stopped says so under the side's name, from every page (G04): the leader
+   * should not have to remember to look. */
+  if (view.sendState === 'stopped') return { label: 'Sending stopped', dot: 'bg-err', text: 'text-err' }
+  if (view.sendState === 'sending') return { label: 'Sending', dot: 'bg-warn', text: 'text-warn' }
+  switch (view.facts.status) {
     case 'Recruiting':
       return { label: 'Recruiting', dot: 'bg-link', text: 'text-link' }
     case 'InTracking':
@@ -105,7 +109,7 @@ function statusChip(status: OverviewView['facts']['status']) {
 }
 
 function PlanSidebar({ planId, view }: { planId: string; view: OverviewView }) {
-  const chip = statusChip(view.facts.status)
+  const chip = statusChip(view)
   const link = (to: string) => (to ? `/plans/${planId}/${to}` : `/plans/${planId}`)
 
   return (
@@ -179,7 +183,7 @@ function PlanSidebar({ planId, view }: { planId: string; view: OverviewView }) {
 
 /** The phone tab strip (E02). The plan title block, then a scrolling row of the built sections. */
 function PlanTabs({ planId, view }: { planId: string; view: OverviewView }) {
-  const chip = statusChip(view.facts.status)
+  const chip = statusChip(view)
   const link = (to: string) => (to ? `/plans/${planId}/${to}` : `/plans/${planId}`)
   return (
     <div className="border-b border-line px-4 pt-4 md:hidden">

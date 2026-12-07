@@ -99,6 +99,10 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Send
             }
             catch (Exception ex)
             {
+                /* Tracking refused the sender's token: it was revoked, or the account is gone. It is no use again, so it is
+                 * marked for replacement, and the retry (made in the sender's session) makes a new one instead of reusing it. */
+                if (ex is TrackingApiException { Status: 401 or 403 })
+                    await SenderTokenService.QueueRevokeAsync(db, plan.Id, job.SenderAccountId, SenderTokenService.ReasonLost, clock.GetUtcNow(), ct);
                 await StopAsync(job, step, plan, Explain(ex), ct);
                 return;
             }

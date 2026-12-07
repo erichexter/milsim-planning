@@ -113,8 +113,12 @@ public sealed class FakeTrackingGame
     public bool Handles(string path) =>
         path.StartsWith("/events", StringComparison.Ordinal);
 
-    public HttpResponseMessage Handle(string method, string path, string body)
+    /// <summary>Tokens Tracking has revoked: a call with one answers 401.</summary>
+    public HashSet<string> RevokedBearers { get; } = [];
+
+    public HttpResponseMessage Handle(string method, string path, string body, string? bearer = null)
     {
+        if (bearer is not null && RevokedBearers.Contains(bearer)) return new HttpResponseMessage(HttpStatusCode.Unauthorized);
         string route = RouteKey(method, path);
         lock (_gate)
         {

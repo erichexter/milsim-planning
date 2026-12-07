@@ -89,6 +89,7 @@ const BOARDS: Record<string, string> = {
   CM1: 'cm1-announcements',
   CM2: 'cm2-radio-raven-nets-channels-conflicts',
   G01: 'g01-send-raven-to-tracking-check-and-preview',
+  G04: 'g04-sending-raven-one-part-failed',
   H01: 'h01-units-builder-drag-and-drop-raven-desktop-1440',
   H02: 'h02-move-a-player-tap-not-drag-mobile-390',
   H03: 'h03-units-view-only-unit-leader-desktop-1440',
@@ -103,6 +104,45 @@ for (const id of ONLY) {
 }
 
 const wanted = (id: string) => ONLY.length === 0 || ONLY.includes(id)
+
+/**
+ * Puts Raven's map in the same known state before an MP board is shot (#1027, #1029, #1030): the README's
+ * sample AO (about 2.4 km², about 30 tiles) every time, its pack range, and exactly two checkpoints
+ * (CP1, CP2) near its center. The boards share one plan, and the 1440 and 390 runs share it too, so a
+ * board that only filled in what was missing showed whatever an earlier test had left (a map-sized AO,
+ * a different count of points). Returns the plan's id.
+ */
+async function resetSampleMap(page: Page): Promise<string> {
+  await page.goto('/plan/plans')
+  const planId = await page.evaluate(async () => {
+    const token = window.localStorage.getItem('fc_token')
+    const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+    const res = await fetch('/plan/api/plans', { headers: h })
+    const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+    const id = body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
+    if (!id) return null
+    const base = `/plan/api/plans/${id}`
+    const ring = [[-97.8, 30.25], [-97.784, 30.25], [-97.784, 30.264], [-97.8, 30.264], [-97.8, 30.25]]
+    const ok = async (r: Promise<Response>, what: string) => {
+      const x = await r
+      if (!x.ok) throw new Error(`${what}: ${x.status}`)
+      return x
+    }
+    await ok(fetch(`${base}/map/boundary`, { method: 'PUT', headers: h, body: JSON.stringify({ type: 'Polygon', coordinates: [ring] }) }), 'boundary')
+    await ok(fetch(`${base}/map/pack-range`, { method: 'PUT', headers: h, body: JSON.stringify({ minZoom: 13, maxZoom: 16 }) }), 'pack range')
+    const before = (await (await ok(fetch(`${base}/map/pois`, { headers: h }), 'list points')).json()) as { pois: { wireId: number }[] }
+    for (const p of before.pois) await ok(fetch(`${base}/map/pois/${p.wireId}`, { method: 'DELETE', headers: h }), 'delete point')
+    const lon = -97.792, lat = 30.257, d = 0.003
+    for (const [name, la, lo] of [['CP1', lat + d, lon + d], ['CP2', lat - d, lon - d]] as const)
+      await ok(fetch(`${base}/map/pois`, {
+        method: 'POST', headers: h,
+        body: JSON.stringify({ icon: 'Objective', color: 0xc0392b, latE7: Math.round(la * 1e7), lonE7: Math.round(lo * 1e7), radiusM: 0, objective: true, name, audience: { scope: 'Faction' } }),
+      }), 'add point')
+    return id
+  })
+  if (!planId) throw new Error('this account leads no side, so there is no map to shoot')
+  return planId
+}
 
 async function shot(page: Page, id: string, w: number) {
   if (!(id in BOARDS)) throw new Error(`shot() called with '${id}', which is not in BOARDS`)
@@ -838,14 +878,7 @@ for (const { w, h } of WIDTHS) {
     test('MP2 map editor', async ({ page }) => {
       test.skip(!wanted('MP2'), 'not in SHOTS_BOARDS')
       await signIn(page)
-      await page.goto('/plan/plans')
-      const planId = await page.evaluate(async () => {
-        const token = window.localStorage.getItem('fc_token')
-        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
-        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
-        return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
-      })
-      if (!planId) throw new Error('this account leads no side, so there is no map to shoot')
+      const planId = await resetSampleMap(page)
       /* The trace layer (#1029): a field map drawn in the browser (a canvas, so the harness ships
        * no file), uploaded and pinned by its corners around the README's sample AO, once. */
       const traced = await page.evaluate(async (id) => {
@@ -880,37 +913,24 @@ for (const { w, h } of WIDTHS) {
       await shot(page, 'MP2', w)
     })
 
-    /* MP1, the map page (#1027), on Raven's plan. The dev seed has no AO, so this draws the README's
-     * sample AO (about 2.4 km², about 30 tiles) and adds a CalTopo link when they are missing. Saving
+    /* MP1, the map page (#1027), on Raven's plan. The sample AO and two checkpoints are put back
+     * every time (resetSampleMap), and a CalTopo link is added when it is missing. Saving
      * the range runs the tile test against the real Satellite tiles, as a leader's save would. */
     test('MP1 map page', async ({ page }) => {
       test.skip(!wanted('MP1'), 'not in SHOTS_BOARDS')
       await signIn(page)
-      await page.goto('/plan/plans')
-      const planId = await page.evaluate(async () => {
+      const planId = await resetSampleMap(page)
+      await page.evaluate(async (id) => {
         const token = window.localStorage.getItem('fc_token')
         const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
-        const res = await fetch('/plan/api/plans', { headers: h })
-        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
-        const id = body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
-        if (!id) return null
-        const base = `/plan/api/plans/${id}`
-        const summary = (await (await fetch(`${base}/map/summary`, { headers: h })).json()) as { hasAo: boolean }
-        if (!summary.hasAo) {
-          const ring = [[-97.8, 30.25], [-97.784, 30.25], [-97.784, 30.264], [-97.8, 30.264], [-97.8, 30.25]]
-          await fetch(`${base}/map/boundary`, { method: 'PUT', headers: h, body: JSON.stringify({ type: 'Polygon', coordinates: [ring] }) })
-          await fetch(`${base}/map/pack-range`, { method: 'PUT', headers: h, body: JSON.stringify({ minZoom: 13, maxZoom: 16 }) })
-        }
-        const files = (await (await fetch(`${base}/map-resources`, { headers: h })).json()) as unknown[]
+        const files = (await (await fetch(`/plan/api/plans/${id}/map-resources`, { headers: h })).json()) as unknown[]
         if (files.length === 0)
-          await fetch(`${base}/map-resources/external`, {
+          await fetch(`/plan/api/plans/${id}/map-resources/external`, {
             method: 'POST',
             headers: h,
             body: JSON.stringify({ externalUrl: 'https://caltopo.com/m/KESTREL', friendlyName: 'CalTopo team map' }),
           })
-        return id
-      })
-      if (!planId) throw new Error('this account leads no side, so there is no map to shoot')
+      }, planId)
       await page.goto(`/plan/plans/${planId}/map`)
       await expect(page.getByTestId('side-map')).toBeVisible()
       await expect(page.getByTestId('row-Zoom range')).toContainText('tiles')
@@ -919,42 +939,11 @@ for (const { w, h } of WIDTHS) {
       await shot(page, 'MP1', w)
     })
 
-    /* MP3, the player map view (#1030). The seed draws no map, so the shot gives Raven an AO, a
-     * grid and two checkpoints when they are missing, so a second run adds nothing. */
+    /* MP3, the player map view (#1030), on the sample AO and its two checkpoints (resetSampleMap). */
     test('MP3 player map view', async ({ page }) => {
       test.skip(!wanted('MP3'), 'not in SHOTS_BOARDS')
       await signIn(page)
-      await page.goto('/plan/plans')
-      const planId = await page.evaluate(async () => {
-        const token = window.localStorage.getItem('fc_token')
-        const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
-        const res = await fetch('/plan/api/plans', { headers: h })
-        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
-        const id = body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
-        if (!id) return null
-        const ao = (await (await fetch(`/plan/api/plans/${id}/map/ao-config`, { headers: h })).json()) as { boundary: { coordinates: number[][][] } | null }
-        let ring = ao.boundary?.coordinates[0]
-        if (!ring) {
-          ring = [[-97.7530, 30.2470], [-97.7440, 30.2462], [-97.7448, 30.2530], [-97.7538, 30.2537], [-97.7530, 30.2470]]
-          await fetch(`/plan/api/plans/${id}/map/boundary`, { method: 'PUT', headers: h, body: JSON.stringify({ type: 'Polygon', coordinates: [ring] }) })
-          await fetch(`/plan/api/plans/${id}/map/grid`, { method: 'PUT', headers: h, body: JSON.stringify({ mode: 'Simple', cellMeters: 100 }) })
-        }
-        /* The checkpoints go near the AO's center, so they land inside whichever AO is saved (MP1's
-         * shot may have drawn its own first). */
-        const pois = (await (await fetch(`/plan/api/plans/${id}/map/pois`, { headers: h })).json()) as { pois: { name: string | null }[] }
-        if (!pois.pois.some((p) => p.name === 'CP1')) {
-          const lons = ring.map((c) => c[0]), lats = ring.map((c) => c[1])
-          const lon = (Math.min(...lons) + Math.max(...lons)) / 2, lat = (Math.min(...lats) + Math.max(...lats)) / 2
-          const dLon = (Math.max(...lons) - Math.min(...lons)) / 5, dLat = (Math.max(...lats) - Math.min(...lats)) / 5
-          for (const [name, la, lo] of [['CP1', lat + dLat, lon + dLon], ['CP2', lat - dLat, lon - dLon]] as const)
-            await fetch(`/plan/api/plans/${id}/map/pois`, {
-              method: 'POST', headers: h,
-              body: JSON.stringify({ icon: 'Objective', color: 0xc0392b, latE7: Math.round(la * 1e7), lonE7: Math.round(lo * 1e7), radiusM: 0, objective: true, name, audience: { scope: 'Faction' } }),
-            })
-        }
-        return id
-      })
-      if (!planId) throw new Error('this account leads no side, so there is no map to shoot')
+      const planId = await resetSampleMap(page)
       await page.goto(`/plan/plans/${planId}/map/player`)
       await expect(page.getByTestId('player-map-canvas').locator('canvas')).toBeVisible({ timeout: 20_000 })
       await expect(page.getByTestId('map-point').filter({ hasText: /^CP[12]$/ })).toHaveCount(2)
@@ -998,6 +987,27 @@ for (const { w, h } of WIDTHS) {
       await expect(page.getByTestId('preview')).toBeVisible()
       await page.waitForTimeout(500)
       await shot(page, 'G01', w)
+    })
+
+    /* G04, a send that did not finish (#1052). The dev seed has a stopped send on BARON's second plan
+     * (OP: COLD STEEL), so this reads a real job from the API, nothing Tracking-side is needed. */
+    test('G04 send stopped', async ({ page }) => {
+      test.skip(!wanted('G04'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await page.goto('/plan/plans')
+      const planId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+        const body = (await res.json()) as { lead: { id: string; eventName: string }[] }
+        return body.lead.find((x) => x.eventName.includes('COLD STEEL'))?.id ?? null
+      })
+      if (!planId) throw new Error('the dev seed has no OP: COLD STEEL plan, so there is no stopped send to shoot')
+      await page.goto(`/plan/plans/${planId}/send`)
+      await expect(page.getByTestId('send-progress')).toBeVisible()
+      await expect(page.getByTestId('part-points')).toHaveAttribute('data-state', 'failed')
+      await expect(page.getByTestId('retry')).toBeVisible()
+      await page.waitForTimeout(500)
+      await shot(page, 'G04', w)
     })
 
     test('R01 R02 R06 roster', async ({ page }) => {
