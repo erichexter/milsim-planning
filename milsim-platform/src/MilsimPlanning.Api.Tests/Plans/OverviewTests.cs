@@ -177,6 +177,9 @@ public class OverviewTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtu
         JsonElement activity = view.GetProperty("activity");
         activity.GetArrayLength().Should().BeGreaterThan(0, "creating and editing the plan both log a line");
         foreach (JsonElement row in activity.EnumerateArray())
-            row.GetProperty("text").GetString().Should().NotContain(".", "a machine code like plan.created must be rendered");
+            /* A RAW CODE, not any full stop: a rendered line can quote a detail that ends a sentence
+             * ("The event moved."), and that is fine. What must never show is area.action. */
+            row.GetProperty("text").GetString().Should().NotMatchRegex(@"\b[a-z]+\.[a-z][A-Za-z]+\b",
+                "a machine code like plan.created must be rendered");
     }
 }

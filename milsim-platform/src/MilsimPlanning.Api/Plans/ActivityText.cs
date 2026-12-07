@@ -29,6 +29,8 @@ public static class ActivityText
             "plan.created" => $"{who} started the plan",
             "plan.updated" => $"{who} edited the event facts",
             "plan.copied" => $"{who} copied this plan from a past one",
+            // The detail is the "Was / Now" text the announcement draft (#1034) reuses; one line here.
+            "plan.datesMoved" => $"{who} moved the event dates",
 
             "roster.imported" => $"{who} imported players ({d})",
             "roster.placeReopened" => $"{who} reopened a place for {d}",
