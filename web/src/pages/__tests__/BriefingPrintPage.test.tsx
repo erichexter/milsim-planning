@@ -46,7 +46,8 @@ function fake(sections: BriefingSection[], opts: { radio?: RadioView | null; me?
     const path = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url
     sent.push(path)
     if (path === '/plan/api/account') return json(ACCOUNT)
-    if (path === '/plan/api/plans/p1/info-sections') return json(sections)
+    if (path === '/plan/api/plans/p1/info-sections?view=published') return json(sections)
+    if (path === '/plan/api/plans/p1/info-sections') throw new Error('The print page must ask for the published view, not the editor list')
     if (path === '/plan/api/plans/p1/radio') return json(opts.radio === undefined ? RADIO : opts.radio)
     if (path === '/plan/api/plans/p1/my-assignment') return json(opts.me ?? ME)
     throw new Error(`Unexpected fetch: ${path}`)
@@ -124,7 +125,7 @@ describe('B04 print briefing', () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const path = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url
       if (path === '/plan/api/account') return json(ACCOUNT)
-      if (path.endsWith('/info-sections')) return json({ error: 'No' }, 404)
+      if (path.includes('/info-sections')) return json({ error: 'No' }, 404)
       return json(RADIO)
     })
     renderAt('/plans/p1/briefing/print')

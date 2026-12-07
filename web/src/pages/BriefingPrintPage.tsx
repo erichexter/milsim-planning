@@ -14,7 +14,8 @@ import { Markdown } from '@/lib/markdown'
  * <b>Who sees what.</b> It reads the same two endpoints as the player view, and those endpoints filter by
  * role (the leaders' annex goes only to a squad leader or above). This page has no second filter and no
  * "print everything" mode, so a PDF made by a player never holds a leaders-only section. Only PUBLISHED
- * text is printed: a draft is not the briefing.
+ * text is printed, and it asks for `?view=published`: the plain list gives STAFF their draft text and draft
+ * audience, so a leader who printed from it would hand out unpublished text.
  *
  * <b>Why a page and not a server PDF.</b> The browser's own print makes the PDF, and "Save as PDF" is the
  * only step a leader needs. The A4 size, the margins and the "page X of Y" come from CSS (`.brief-sheet`
@@ -47,7 +48,7 @@ export function BriefingPrintPage() {
   const plan = usePlan()
   const f = plan.facts
 
-  const sections = useQuery({ queryKey: ['briefing-read', planId], queryFn: () => get<BriefingSection[]>(`/plans/${planId}/info-sections`), enabled: !!planId })
+  const sections = useQuery({ queryKey: ['briefing-read', planId], queryFn: () => get<BriefingSection[]>(`/plans/${planId}/info-sections?view=published`), enabled: !!planId })
   const radio = useQuery({ queryKey: ['radio', planId], queryFn: () => get<RadioView>(`/plans/${planId}/radio`), enabled: !!planId })
   const me = useQuery({ queryKey: ['my-assignment', planId], queryFn: () => get<MyAssignment>(`/plans/${planId}/my-assignment`), enabled: !!planId })
 

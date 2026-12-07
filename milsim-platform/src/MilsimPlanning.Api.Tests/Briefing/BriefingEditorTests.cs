@@ -304,6 +304,45 @@ public class BriefingEditorTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
         Section(await ListAsync(_owner.Client), "Situation v2").GetProperty("hasUnpublishedChanges").GetBoolean().Should().BeFalse();
     }
 
+    [Fact]
+    public async Task The_reader_view_gives_staff_the_published_text_not_the_draft()
+    {
+        Person atlas = await _f.NewCoLeaderAsync(_planId);
+        Guid situation = await CreateAsync(_owner.Client, "Situation", "everyone", body: "OPFOR holds the ridge.");
+        Guid annex = await CreateAsync(_owner.Client, "Leaders annex", "leaders", body: "Reserve at 11:00.");
+        await CreateAsync(_owner.Client, "Unfinished", "everyone");   // never published
+        foreach (Guid id in new[] { situation, annex }) await PublishAsync(_owner.Client, id);
+
+        // An unpublished edit: new text, and a draft audience that would reach everyone.
+        (await _owner.Client.PutAsJsonAsync(P($"/{annex}"), new { title = "Annex DRAFT", bodyMarkdown = "DRAFT ONLY text.", audience = "everyone" }))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        // Control: the EDITOR list still returns the draft, so the reader view is the one that differs.
+        JsonElement editor = Section(await ListAsync(_owner.Client), "Annex DRAFT");
+        editor.GetProperty("bodyMarkdown").GetString().Should().Be("DRAFT ONLY text.");
+        Titles(await ListAsync(_owner.Client)).Should().Contain("Unfinished");
+
+        foreach (HttpClient staff in new[] { _owner.Client, atlas.Client })
+        {
+            JsonElement view = await (await staff.GetAsync(P("?view=published"))).JsonAsync();
+            Titles(view).Should().Equal("Situation", "Leaders annex");
+            JsonElement a = Section(view, "Leaders annex");
+            a.GetProperty("bodyMarkdown").GetString().Should().Be("Reserve at 11:00.");
+            a.GetProperty("audience").GetString().Should().Be("leaders", "the PUBLISHED audience, not the draft one");
+            a.GetProperty("hasUnpublishedChanges").GetBoolean().Should().BeFalse();
+            a.GetProperty("lock").ValueKind.Should().Be(JsonValueKind.Null);
+            view.ToString().Should().NotContain("DRAFT").And.NotContain("Unfinished");
+        }
+
+        // A plain player never gets the leaders-only section, in either list; a squad leader does (control).
+        (Person player, _) = await _f.NewPlayerAsync(_planId, "Kai Lund");
+        (Person squadLeader, _) = await _f.NewPlayerAsync(_planId, "Dana Ruiz", "VIPER", UnitRole.SquadLeader);
+        JsonElement playerView = await (await player.Client.GetAsync(P("?view=published"))).JsonAsync();
+        Titles(playerView).Should().Equal("Situation");
+        playerView.ToString().Should().NotContain("Reserve").And.NotContain("DRAFT");
+        Titles(await (await squadLeader.Client.GetAsync(P("?view=published"))).JsonAsync()).Should().Equal("Situation", "Leaders annex");
+    }
+
     private async Task<Guid> AttachAsync(Guid sectionId)
     {
         byte[] png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4];
