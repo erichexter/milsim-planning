@@ -461,7 +461,8 @@ export default function Editor() {
     if (!el.current) return;
     // preserveDrawingBuffer keeps the GL backbuffer readable so "Export PNG" can snapshot the basemap +
     // GL layers (a tiny perf cost, acceptable for the admin editor).
-    const m = new maplibregl.Map({ container: el.current, style: BASES[base], center: [-98.5, 31.5], zoom: 5, preserveDrawingBuffer: true });
+    // PLANNING CHANGE: MapLibre 5 (4.x has a critical XSS advisory) moved preserveDrawingBuffer into canvasContextAttributes.
+    const m = new maplibregl.Map({ container: el.current, style: BASES[base], center: [-98.5, 31.5], zoom: 5, canvasContextAttributes: { preserveDrawingBuffer: true } });
     m.addControl(new maplibregl.NavigationControl(), 'top-right');
     m.on('click', (e) => {
       // #27: click-to-place a structure (auto-numbered server-side; optional label from the tool field).
