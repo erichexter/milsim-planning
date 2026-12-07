@@ -4,6 +4,7 @@
  * Do not fix things here: fix them in airsoft-app, then copy again. */
 import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router';
+import type { RequestTransformFunction } from 'maplibre-gl'; // PLANNING CHANGE: type only (#1029)
 import maplibregl from './maplibre'; // PLANNING CHANGE: the CSP build, see maplibre.ts
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { BASES, EVENT_MAP, isBasemapLayer, withEventMap } from './basemaps';
@@ -300,7 +301,16 @@ function exportMapKmz(map: maplibregl.Map, container: HTMLElement, scale = 3, fi
   if (map.areTilesLoaded()) run(); else map.once('idle', run);
 }
 
-export default function Editor() {
+/* PLANNING CHANGE (#1029): hooks for the PDF trace layer, which is Planning's and not Tracking's.
+ * `planningPanel` is drawn in the tools column under the base layer; `onMap` gets the map once it
+ * exists; `transformRequest` lets Planning's own tile requests carry the session. */
+export interface EditorProps {
+  planningPanel?: React.ReactNode;
+  onMap?: (m: maplibregl.Map) => void;
+  transformRequest?: RequestTransformFunction;
+}
+
+export default function Editor({ planningPanel, onMap, transformRequest }: EditorProps = {}) { // PLANNING CHANGE: props
   const { planId: id } = useParams(); // PLANNING CHANGE: Planning's route names the plan
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | undefined>(undefined); // PLANNING CHANGE: React 19's useRef needs an initial value
@@ -462,8 +472,9 @@ export default function Editor() {
     // preserveDrawingBuffer keeps the GL backbuffer readable so "Export PNG" can snapshot the basemap +
     // GL layers (a tiny perf cost, acceptable for the admin editor).
     // PLANNING CHANGE: MapLibre 5 (4.x has a critical XSS advisory) moved preserveDrawingBuffer into canvasContextAttributes.
-    const m = new maplibregl.Map({ container: el.current, style: BASES[base], center: [-98.5, 31.5], zoom: 5, canvasContextAttributes: { preserveDrawingBuffer: true } });
+    const m = new maplibregl.Map({ container: el.current, style: BASES[base], center: [-98.5, 31.5], zoom: 5, canvasContextAttributes: { preserveDrawingBuffer: true }, transformRequest }); // PLANNING CHANGE: transformRequest
     m.addControl(new maplibregl.NavigationControl(), 'top-right');
+    onMap?.(m); // PLANNING CHANGE: the trace layer draws on this map
     m.on('click', (e) => {
       // #27: click-to-place a structure (auto-numbered server-side; optional label from the tool field).
       if (structurePlaceRef.current) {
@@ -824,6 +835,8 @@ export default function Editor() {
           onSaved={(b) => { setEventBase(b); if (b) setBase(EVENT_MAP); }}
           onRemoved={() => { setEventBase(null); if (base === EVENT_MAP) setBase('Satellite'); }}
         />
+
+        {planningPanel /* PLANNING CHANGE: the trace layer panel (#1029) */}
 
         {/* ---- Movement routes (axis of advance) ---- */}
         <div className={panelCls('routes')}>

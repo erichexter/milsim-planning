@@ -17,6 +17,8 @@ describe('MP2: the map editor page (#1028)', () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(
       routeFetch({
         'GET /plan/api/account': () => json(ACCOUNT),
+        // The trace layer panel (#1029) asks whether the side has one.
+        'GET /plan/api/plans/p1/map/trace': () => new Response(null, { status: 204 }),
       }),
     )
     renderAt('/plans/p1/map/edit')

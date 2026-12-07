@@ -1,13 +1,17 @@
-import { Suspense, lazy } from 'react'
+import { Suspense, lazy, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { ChevronLeft } from 'lucide-react'
 import { buttonClass } from '@/components/buttonStyle'
 import { usePlan } from '@/hooks/usePlan'
 import '@/vendor/map-editor/editor.css'
+import type maplibregl from '@/vendor/map-editor/maplibre'
+import { planningTransformRequest } from '@/lib/trace'
 
 /* The editor is MapLibre and a thousand lines of Tracking's code, so it loads only when somebody
  * opens the map, not with the rest of Planning. */
 const Editor = lazy(() => import('@/vendor/map-editor/Editor'))
+/* The trace layer panel draws on the map, so it loads with the editor, not with Planning. */
+const TracePanel = lazy(() => import('@/components/TracePanel'))
 
 /**
  * The map editor, board MP2 (#1028).
@@ -23,6 +27,8 @@ const Editor = lazy(() => import('@/vendor/map-editor/Editor'))
 export function MapEditorPage() {
   const { planId = '' } = useParams()
   const { facts } = usePlan()
+  // The editor hands its map over, so the trace layer (#1029) can draw on it.
+  const [map, setMap] = useState<maplibregl.Map | null>(null)
 
   return (
     <div className="flex h-[calc(100vh-56px)] flex-col" data-testid="map-editor">
@@ -47,7 +53,7 @@ export function MapEditorPage() {
       </p>
       <div className="vme min-h-0 flex-1">
         <Suspense fallback={<div className="h-full" aria-busy="true" />}>
-          <Editor />
+          <Editor planningPanel={<Suspense fallback={null}><TracePanel planId={planId} map={map} /></Suspense>} onMap={setMap} transformRequest={planningTransformRequest} />
         </Suspense>
       </div>
     </div>

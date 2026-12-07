@@ -24,6 +24,9 @@ export function ConfirmEmailPage() {
   const online = useOnline()
   const [params] = useSearchParams()
   const next = safeNext(params.get('next'))
+  /* P02b. Arriving here from a join link means the confirmation is the last thing between this
+     person and a side, so the page says what happens next, BEFORE they type the code. */
+  const joinSlug = params.get('join')
   const [state, setState] = useState<ConfirmationState | null>(null)
   const [code, setCode] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -67,6 +70,19 @@ export function ConfirmEmailPage() {
       setState(s)
       await queryClient.invalidateQueries({ queryKey: ['account'] })
       await queryClient.invalidateQueries({ queryKey: ['plans'] })
+
+      /* The join is finished HERE, not left for the player to go back and repeat. They came
+         from a link, confirmed their address, and are done: whether they are in or waiting is
+         the side's decision, not another step for them. */
+      if (joinSlug) {
+        try {
+          await post(`/join/${joinSlug}`, {})
+        } catch {
+          /* Already on the side, or the link closed while they were confirming. Neither is
+             something they can act on, and the plans page says which it was. */
+        }
+        await queryClient.invalidateQueries({ queryKey: ['plans'] })
+      }
     } catch (err) {
       setError(message(err))
     } finally {
@@ -118,6 +134,32 @@ export function ConfirmEmailPage() {
             {busy ? 'Checking…' : 'Confirm'}
           </Button>
         </form>
+
+        {joinSlug && (
+          /* P02b's "Then" block. A player who has just typed their name into a stranger's
+             link deserves to know which of two things is about to happen, BEFORE it does.
+             Being told "waiting for approval" afterwards reads as a rejection. */
+          <section className="mt-6" data-testid="join-outcomes">
+            <h2 className="text-[15px] font-semibold text-fg">Then</h2>
+            <div className="mt-2 flex flex-col gap-3">
+              <div className="rounded-lg border border-line bg-raised p-4">
+                <p className="text-sm font-semibold text-ok">On the list: you are in</p>
+                <p className="mt-1 text-[13px] text-muted">
+                  Your email was on the side's imported roster. Your page opens with the briefing
+                  and the map.
+                </p>
+              </div>
+              <div className="rounded-lg border border-line bg-raised p-4">
+                <p className="text-sm font-semibold text-warn">Not on the list: waiting for approval</p>
+                <p className="mt-1 text-[13px] text-muted">
+                  A leader or a co-leader approves link joins. Until then you see only the side's
+                  name and the event date, not the OPORD, the map or the nets.
+                </p>
+              </div>
+            </div>
+          </section>
+        )}
+
         <p className="mb-0 mt-5 text-[13px] text-muted">
           Wrong address? It belongs to your BLUFOR account. <Link to="/settings/account">See your account</Link>.
         </p>

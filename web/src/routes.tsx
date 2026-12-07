@@ -1,4 +1,5 @@
 import { Navigate, type RouteObject } from 'react-router'
+import { JoinPage } from '@/pages/JoinPage'
 import { QueryClient } from '@tanstack/react-query'
 import { AppShell } from '@/components/AppShell'
 import { HomeOrLanding, Root, SessionOnly } from '@/components/RouteShells'
@@ -34,6 +35,7 @@ import { AnnouncementsPage } from '@/pages/AnnouncementsPage'
 import { PlayerHomePage } from '@/pages/PlayerHomePage'
 import { MapEditorPage } from '@/pages/MapEditorPage'
 import { MapPage } from '@/pages/MapPage'
+import { PlayerMapPage } from '@/pages/PlayerMapPage'
 import { UnitsPage } from '@/pages/UnitsPage'
 
 export const makeQueryClient = () =>
@@ -68,6 +70,7 @@ export const routes: RouteObject[] = [
       { path: '/reset-password', element: <ResetPasswordPage /> },
       /* A05 (#1010). Outside the session shell: whoever opens this link may not be signed in
        * yet, and the page tells them which address to sign in as. */
+      { path: '/join/:slug', element: <JoinPage /> },
       { path: '/staff-invite/:token', element: <CoLeaderInvitePage /> },
       { element: <SessionOnly />, children: [{ path: '/welcome', element: <WelcomePage /> }] },
       {
@@ -110,6 +113,9 @@ export const routes: RouteObject[] = [
               { path: 'map/edit', element: <RequireStaff><MapEditorPage /></RequireStaff> },
               /* MP1, the map at a glance (#1027). Staff only, like the editor. */
               { path: 'map', element: <RequireStaff><MapPage /></RequireStaff> },
+              /* MP3, the player map view (#1030): anyone on the side; the API filters points and zones
+               * by audience, so no guard. */
+              { path: 'map/player', element: <PlayerMapPage /> },
               /* H01, the Units builder (#1020). Staff only: it edits the structure. The view-only
                * unit-leader screen (H03) is #1021. */
               { path: 'units', element: <RequireStaff><UnitsPage /></RequireStaff> },

@@ -92,12 +92,20 @@ builder.Services.AddScoped<MilsimPlanning.Api.Radio.RadioService>();
 builder.Services.AddScoped<ContentService>();
 builder.Services.AddScoped<MapResourceService>();
 builder.Services.AddScoped<MapService>();
+builder.Services.AddScoped<MapCheckService>();
+// The PDF trace layer (#1029): the request stores, the worker renders and cuts tiles.
+builder.Services.AddScoped<TraceLayerService>();
+builder.Services.AddSingleton<TraceQueue>();
+builder.Services.AddSingleton<ITraceRasterizer, TraceRasterizer>();
+builder.Services.AddSingleton<TraceRenderGate>();
+builder.Services.AddHostedService<TraceWorker>();
 // The tile test fetches a leader-supplied URL from the server, so the client refuses private and
 // loopback addresses and does not follow redirects (MP1, #1027).
 builder.Services.AddHttpClient(HttpTileFetcher.ClientName, c => c.Timeout = TimeSpan.FromSeconds(8))
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, ConnectCallback = PublicOnlyConnect.ConnectAsync });
 builder.Services.AddScoped<ITileFetcher, HttpTileFetcher>();
 builder.Services.AddScoped<MapPackService>();
+builder.Services.AddScoped<PlayerMapService>();
 builder.Services.AddScoped<AnnouncementService>();
 builder.Services.AddScoped<RosterChangeRequestService>();
 
