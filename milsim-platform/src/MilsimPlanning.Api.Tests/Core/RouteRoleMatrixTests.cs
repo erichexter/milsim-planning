@@ -89,7 +89,11 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
             var verbs = endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? new[] { "GET" };
             foreach (string verb in verbs) routes.Add(new Route(verb, template));
         }
-        return routes.DistinctBy(r => r.Key).OrderBy(r => r.Key, StringComparer.Ordinal).ToList();
+        // give-up-place ends the player's place, so every route after it would answer 404 for a reason that has
+        // nothing to do with access. It must come LAST (it used to, by luck of its name; /visit sorts after it).
+        return routes.DistinctBy(r => r.Key)
+            .OrderBy(r => r.Key.EndsWith("/give-up-place", StringComparison.Ordinal))
+            .ThenBy(r => r.Key, StringComparer.Ordinal).ToList();
     }
 
     /// <summary>
@@ -262,6 +266,7 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         ["DELETE api/plans/{planId:guid}/info-sections/{sectionId:guid}"] = _ => null,
         // B01 (#1023). None takes a body: the section is the route and the caller is the editor.
         ["POST api/plans/{planId:guid}/info-sections/outline"] = _ => null,
+        ["POST api/plans/{planId:guid}/info-sections/visit"] = _ => null,
         ["POST api/plans/{planId:guid}/info-sections/{sectionId:guid}/publish"] = _ => null,
         ["POST api/plans/{planId:guid}/info-sections/{sectionId:guid}/lock"] = _ => null,
         ["DELETE api/plans/{planId:guid}/info-sections/{sectionId:guid}/lock"] = _ => null,
@@ -369,6 +374,9 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         // activity and addresses. A plain player must be refused there, and this list proves it.
         "GET api/plans/{planId:guid}/announcements",
         "GET api/plans/{planId:guid}/info-sections",
+        // B02 (#1024): a reader's own "last opened" row. It is theirs by account id, not by a route id.
+        "GET api/plans/{planId:guid}/info-sections/visit",
+        "POST api/plans/{planId:guid}/info-sections/visit",
         "GET api/plans/{planId:guid}/map-resources",
         /* MP3 (#1030): the player map view. PlayerMapTests checks that the audience filter keeps
          * leaders-only and other units' items away from a plain player. */

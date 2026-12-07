@@ -53,6 +53,32 @@ public sealed class ContentService(
         return sections.Where(s => CanSee(role, s)).Select(s => ToDto(s, role)).ToList();
     }
 
+    /// <summary>
+    /// When the caller last opened the briefing. Any role on the side may ask: it is their own row. The page
+    /// compares it with each section's PublishedAt to draw "changed" (B02). It is a separate call from the
+    /// list so that reading the list stays a pure read, and a double fetch cannot wipe the markers.
+    /// </summary>
+    public async Task<BriefingVisitDto> GetVisitAsync(Guid planId, CancellationToken ct = default)
+    {
+        await access.RequireAsync(planId, PlanRole.Player, ct);
+        DateTimeOffset? seen = await db.BriefingVisits.AsNoTracking()
+            .Where(v => v.AccountId == me.AccountId && v.FactionPlanId == planId)
+            .Select(v => (DateTimeOffset?)v.SeenAt).FirstOrDefaultAsync(ct);
+        return new BriefingVisitDto(seen);
+    }
+
+    /// <summary>Records that the caller has now read the briefing. Staff count too: their own markers work the same.</summary>
+    public async Task<BriefingVisitDto> MarkSeenAsync(Guid planId, CancellationToken ct = default)
+    {
+        await access.RequireAsync(planId, PlanRole.Player, ct);
+        BriefingVisit? row = await db.BriefingVisits.FirstOrDefaultAsync(v => v.AccountId == me.AccountId && v.FactionPlanId == planId, ct);
+        DateTimeOffset now = clock.GetUtcNow();
+        if (row is null) db.BriefingVisits.Add(new BriefingVisit { AccountId = me.AccountId, FactionPlanId = planId, SeenAt = now });
+        else row.SeenAt = now;
+        await db.SaveChangesAsync(ct);
+        return new BriefingVisitDto(now);
+    }
+
     public async Task<InfoSectionDto> CreateAsync(Guid planId, CreateInfoSectionRequest request, CancellationToken ct = default)
     {
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);

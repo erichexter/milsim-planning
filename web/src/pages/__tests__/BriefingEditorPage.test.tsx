@@ -35,6 +35,7 @@ function fakeApi(initial: BriefingSection[], opts: { lockRefused?: boolean } = {
     const rel = path.startsWith(BASE) ? path.slice(BASE.length) : null
     if (method === 'GET' && path === '/plan/api/account') return json(ACCOUNT)
     if (rel === '' && method === 'GET') return json(list)
+    if (rel === '/visit') return json({ lastSeenAt: null })
     if (rel === '/outline') {
       list = ['Situation', 'Mission (OPORD)', 'Schedule', 'What to bring', 'Rules'].map((t, i) => sec(`o${i}`, t, { publishedAt: null, publishedBy: null }))
       return json(list, 201)
@@ -269,11 +270,11 @@ describe('Briefing editor (B01)', () => {
     await waitFor(() => expect(screen.getByLabelText('Section title')).toHaveValue('Mission (OPORD)'))
   })
 
-  it('is for staff: a player is turned away and the sections are never requested', async () => {
+  it('is for staff: a player gets the reader (B02), never the editor, and takes no lock', async () => {
     const api = fakeApi([SITUATION])
     renderAt('/plans/p1/briefing', { overview: { ...DEFAULT_OVERVIEW, myRole: 'player' } })
-    await waitFor(() => expect(screen.queryByLabelText('Section title')).toBeNull())
-    expect(screen.queryByRole('heading', { name: 'Briefing', level: 1 })).toBeNull()
-    expect(api.to('GET', '')).toHaveLength(0)
+    expect(await screen.findByTestId('briefing-reader')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Section title')).toBeNull()
+    expect(api.sent.filter((r) => r.path.endsWith('/lock'))).toHaveLength(0)
   })
 })
