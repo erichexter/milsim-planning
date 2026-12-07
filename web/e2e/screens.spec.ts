@@ -91,6 +91,9 @@ const BOARDS: Record<string, string> = {
   CM2: 'cm2-radio-raven-nets-channels-conflicts',
   G01: 'g01-send-raven-to-tracking-check-and-preview',
   G01R: 'g01-send-raven-to-tracking-check-and-preview',
+  G02: 'g02-send-raven-to-tracking-confirm-dialog-desktop-1440',
+  G02B: 'g02b-raven-send-scheduled-on-hold-desktop-1440',
+  G06: 'g06-send-update-to-raven-s-game-desktop-1440',
   G03: 'g03-raven-in-tracking-link-sign-ins-updates',
   G04: 'g04-sending-raven-one-part-failed',
   G05: 'g05-game-day-who-on-raven-is-ready-from-tracking',
@@ -158,6 +161,16 @@ async function shot(page: Page, id: string, w: number) {
   await page.screenshot({ path: `${DIR}/${id}-${w}.png`, fullPage: true })
 }
 
+/** A shot of a dialog. A dialog is fixed to the window, so a full-page shot puts it in the wrong place on a tall page.
+ * This makes the window tall enough for the dialog and takes the window. */
+async function shotDialog(page: Page, id: string, w: number, testId: string) {
+  if (!(id in BOARDS)) throw new Error(`shotDialog() called with '${id}', which is not in BOARDS`)
+  await page.setViewportSize({ width: w, height: w > 600 ? 1000 : 1500 })
+  await expect(page.getByTestId(testId)).toBeVisible()
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: `${DIR}/${id}-${w}.png` })
+}
+
 /** A shot of one element, for a board that is a part of a page (the settings row). */
 async function shotEl(page: Page, id: string, w: number, testId: string) {
   if (!(id in BOARDS)) throw new Error(`shotEl() called with '${id}', which is not in BOARDS`)
@@ -198,6 +211,32 @@ async function signIn(page: Page, email = BARON.email, password = BARON.password
    * POST /auth/enter (ERR_ABORTED in the CI trace for #1197), the page has no session and lands back on
    * the sign-in form, and "My plans" never shows. It is a race in the test, not in the app. */
   await page.waitForFunction(() => !!window.localStorage.getItem('fc_token'))
+}
+
+/** G01 and G02 (#1050, #1054): gives Raven an AO, a passed tile test and a start time once, so the send check has rows to show. */
+async function giveRavenACheck(page: Page): Promise<string | null> {
+  return page.evaluate(async () => {
+    const token = window.localStorage.getItem('fc_token')
+    const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+    const res = await fetch('/plan/api/plans', { headers: h })
+    const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+    const id = body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
+    if (!id) return null
+    const base = `/plan/api/plans/${id}`
+    const summary = (await (await fetch(`${base}/map/summary`, { headers: h })).json()) as { hasAo: boolean }
+    if (!summary.hasAo) {
+      const ring = [[-97.8, 30.25], [-97.784, 30.25], [-97.784, 30.264], [-97.8, 30.264], [-97.8, 30.25]]
+      await fetch(`${base}/map/boundary`, { method: 'PUT', headers: h, body: JSON.stringify({ type: 'Polygon', coordinates: [ring] }) })
+      await fetch(`${base}/map/tile-test`, { method: 'POST', headers: h })
+    }
+    const plan = (await (await fetch(base, { headers: h })).json()) as Record<string, unknown>
+    if (!plan.startsAtTime || !plan.endsAtTime || !plan.timeZone)
+      await fetch(base, {
+        method: 'PUT', headers: h,
+        body: JSON.stringify({ ...plan, startsOn: plan.startsOn ?? '2026-12-12', endsOn: plan.endsOn ?? '2026-12-13', startsAtTime: '09:00', endsAtTime: '13:00', timeZone: 'America/Chicago' }),
+      })
+    return id
+  })
 }
 
 /** Signs in and returns Task Force Raven's id. A hard-coded id shoots an error panel the day it drifts. */
@@ -1107,28 +1146,7 @@ for (const { w, h } of WIDTHS) {
       test.skip(!wanted('G01'), 'not in SHOTS_BOARDS')
       await signIn(page)
       await page.goto('/plan/plans')
-      const planId = await page.evaluate(async () => {
-        const token = window.localStorage.getItem('fc_token')
-        const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
-        const res = await fetch('/plan/api/plans', { headers: h })
-        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
-        const id = body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
-        if (!id) return null
-        const base = `/plan/api/plans/${id}`
-        const summary = (await (await fetch(`${base}/map/summary`, { headers: h })).json()) as { hasAo: boolean }
-        if (!summary.hasAo) {
-          const ring = [[-97.8, 30.25], [-97.784, 30.25], [-97.784, 30.264], [-97.8, 30.264], [-97.8, 30.25]]
-          await fetch(`${base}/map/boundary`, { method: 'PUT', headers: h, body: JSON.stringify({ type: 'Polygon', coordinates: [ring] }) })
-          await fetch(`${base}/map/tile-test`, { method: 'POST', headers: h })
-        }
-        const plan = (await (await fetch(base, { headers: h })).json()) as Record<string, unknown>
-        if (!plan.startsAtTime || !plan.endsAtTime || !plan.timeZone)
-          await fetch(base, {
-            method: 'PUT', headers: h,
-            body: JSON.stringify({ ...plan, startsOn: plan.startsOn ?? '2026-12-12', endsOn: plan.endsOn ?? '2026-12-13', startsAtTime: '09:00', endsAtTime: '13:00', timeZone: 'America/Chicago' }),
-          })
-        return id
-      })
+      const planId = await giveRavenACheck(page)
       if (!planId) throw new Error('this account leads no side, so there is no check to shoot')
       await page.goto(`/plan/plans/${planId}/send`)
       await expect(page.getByTestId('check')).toBeVisible()
@@ -1189,6 +1207,78 @@ for (const { w, h } of WIDTHS) {
         }
       })
     }
+
+    /* G02, G02b and G06 (#1054, #1064 to #1066). G02 is the confirm dialog before a send, so it needs no seed. G02b needs
+     * a send that waits for its time and is on hold, and G06 needs a send that finished with changes since. Both come
+     * from the dev-only /api/dev/game-day route (state=hold, state=changes), which is removed again in `finally`. */
+    async function devState(page: Page, state: string | null): Promise<void> {
+      await page.goto('/plan/plans')
+      await page.evaluate(async (st) => {
+        const res = await fetch(st ? `/plan/api/dev/game-day?state=${st}` : '/plan/api/dev/game-day', { method: st ? 'POST' : 'DELETE' })
+        if (!res.ok) throw new Error(`the dev route answered ${res.status}; is Dev__Seed on?`)
+      }, state)
+    }
+    async function ravenId(page: Page): Promise<string> {
+      const id = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? null
+      })
+      if (!id) throw new Error('this account leads no Raven side')
+      return id
+    }
+
+    test('G02 confirm dialog', async ({ page }) => {
+      test.skip(!wanted('G02'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      try {
+        await devState(page, 'ready')
+        const planId = await giveRavenACheck(page)
+        await page.goto(`/plan/plans/${planId}/send`)
+        await expect(page.getByTestId('continue')).toBeEnabled()
+        await page.getByTestId('continue').click()
+        await expect(page.getByTestId('confirm-dialog')).toBeVisible()
+        await shotDialog(page, 'G02', w, 'confirm-dialog')
+      } finally {
+        await devState(page, null)
+      }
+    })
+
+    test('G02B send on hold', async ({ page }) => {
+      test.skip(!wanted('G02B'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      try {
+        await devState(page, 'hold')
+        const planId = await ravenId(page)
+        await page.goto(`/plan/plans/${planId}/send`)
+        await expect(page.getByTestId('send-scheduled')).toBeVisible()
+        await expect(page.getByTestId('hold-banner')).toBeVisible()
+        await expect(page.getByTestId('send-card')).toHaveAttribute('data-state', 'hold')
+        await shot(page, 'G02B', w)
+      } finally {
+        await devState(page, null)
+      }
+    })
+
+    test('G06 send changes', async ({ page }) => {
+      test.skip(!wanted('G06'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      try {
+        const planId = await giveRavenACheck(page)
+        await devState(page, 'changes')
+        await page.goto(`/plan/plans/${planId}/tracking`)
+        await page.getByTestId('review-and-send').click()
+        await expect(page.getByTestId('send-changes')).toBeVisible()
+        await expect(page.getByTestId('change-list')).toBeVisible()
+        expect(await page.getByTestId('change').count()).toBeGreaterThanOrEqual(5)
+        await expect(page.getByTestId('send-changes-button')).toBeVisible()
+        await page.waitForTimeout(500)
+        await shotDialog(page, 'G06', w, 'send-changes')
+      } finally {
+        await devState(page, null)
+      }
+    })
 
     /* G04, a send that did not finish (#1052). The dev seed has a stopped send on BARON's second plan
      * (OP: COLD STEEL), so this reads a real job from the API, nothing Tracking-side is needed. */
