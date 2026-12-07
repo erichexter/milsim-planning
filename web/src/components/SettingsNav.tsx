@@ -1,12 +1,13 @@
 import { NavLink } from 'react-router'
-import { KeyRound, User } from 'lucide-react'
+import { CreditCard, KeyRound, User } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
-/* The Settings sidebar (S01). Only the sections that exist are listed: the board also draws
- * "Email and notifications", "Plan and billing" and "Connected apps", and a link to a page that
- * is not built yet would be a dead end for the one person who clicks it. */
+/* The Settings sidebar (S01, S02). Only the sections that exist are listed: the board also draws
+ * "Email and notifications" and "Connected apps", and a link to a page that is not built yet would
+ * be a dead end for the one person who clicks it. */
 const SECTIONS = [
   { to: '/settings/account', label: 'Account', Icon: User },
+  { to: '/settings/billing', label: 'Plan and billing', Icon: CreditCard },
   { to: '/settings/tokens', label: 'API tokens', Icon: KeyRound },
 ]
 

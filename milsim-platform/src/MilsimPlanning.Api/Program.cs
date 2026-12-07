@@ -67,12 +67,15 @@ else
 }
 builder.Services.AddScoped<ConfirmedEmailGate>();
 builder.Services.AddScoped<EmailConfirmationService>();
+builder.Services.AddScoped<MilsimPlanning.Api.Accounts.AccountDeletionService>();
+builder.Services.AddScoped<MilsimPlanning.Api.Accounts.AccountBillingService>();
 
 // ── Plans ────────────────────────────────────────────────────────────────────
 builder.Services.AddScoped<IActivityLog, ActivityLog>();
 builder.Services.AddScoped<ActivityService>();
 builder.Services.AddScoped<McpConfirm>();
 builder.Services.AddScoped<FactionPlanService>();
+builder.Services.AddScoped<OverviewService>();
 builder.Services.AddScoped<PlanCopyService>();
 builder.Services.AddScoped<PlanCreation>();
 builder.Services.AddScoped<RosterService>();
@@ -87,6 +90,7 @@ builder.Services.AddScoped<HierarchyService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Radio.RadioService>();
 builder.Services.AddScoped<ContentService>();
 builder.Services.AddScoped<MapResourceService>();
+builder.Services.AddScoped<MapService>();
 builder.Services.AddScoped<AnnouncementService>();
 builder.Services.AddScoped<RosterChangeRequestService>();
 
