@@ -178,6 +178,10 @@ async function signIn(page: Page, email = BARON.email, password = BARON.password
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Password', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Continue' }).click()
+  /* Wait until the sign-in has stored the token. Without this the next page.goto aborts the in-flight
+   * POST /auth/enter (ERR_ABORTED in the CI trace for #1197), the page has no session and lands back on
+   * the sign-in form, and "My plans" never shows. It is a race in the test, not in the app. */
+  await page.waitForFunction(() => !!window.localStorage.getItem('fc_token'))
 }
 
 /** Signs in and returns Task Force Raven's id. A hard-coded id shoots an error panel the day it drifts. */
