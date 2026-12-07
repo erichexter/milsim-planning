@@ -10,18 +10,20 @@ using Microsoft.Extensions.Time.Testing;
 using MilsimPlanning.Api.Auth;
 using MilsimPlanning.Api.Data;
 using MilsimPlanning.Api.Email;
+using MilsimPlanning.Api.Maps;
 
 namespace MilsimPlanning.Api.Tests.Fixtures;
 
 /// <summary>
 /// The real Planning API (real auth handler, real per-plan policy, real Postgres) with only the two
-/// outside systems faked: BLUFOR Tracking's <c>GET /me</c> and the email provider.
+/// outside systems faked: BLUFOR Tracking's <c>GET /me</c>, the email provider, and the map tile server.
 /// </summary>
 public sealed class PlanningApiFactory(string connectionString, IDictionary<string, string?>? extraConfig = null)
     : WebApplicationFactory<Program>
 {
     public FakeTracking Tracking { get; } = new();
     public FakeEmail Email { get; } = new();
+    public FakeTileServer Tiles { get; } = new();
     public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 12, 5, 18, 0, 0, TimeSpan.Zero));
 
     /// <summary>Uploaded files go to a throwaway folder, never into the source tree (the content root).</summary>
@@ -68,6 +70,7 @@ public sealed class PlanningApiFactory(string connectionString, IDictionary<stri
             services.AddSingleton<IEmailService>(Email);
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(Clock);
+            services.AddHttpClient(HttpTileFetcher.ClientName).ConfigurePrimaryHttpMessageHandler(() => Tiles);
         });
     }
 

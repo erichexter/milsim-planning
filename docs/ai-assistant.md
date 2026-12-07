@@ -51,8 +51,14 @@ Today:
 - `import_roster`: your roster from a pasted sheet, a form export, a names-only list, or a CSV or Excel
   file. It is a dry run by default and stores nothing. Importing needs `apply=true` and your confirm. It
   emails nobody, and the assistant never sees phone numbers, order numbers or payment details.
+- `set_map`: the AO, the grid, the base layer, and the points and zones with who sees each one. The lists
+  of points and zones replace the saved ones. "Leaders" points and zones stay in Planning. If one part is
+  refused, nothing changes.
+- `validate_map`: the map rows of the send check. These are the AO, the tile test, the map pack size and
+  the name limits, and what is not sent. A read-only token gets the last tile test and does not run a new
+  one.
 
-Next (M1): set units and move players, write briefing sections, set the map and check the map pack, set
+Next (M1): set units and move players, write briefing sections, set
 radio nets from the legal channel lists, draft an announcement, check send readiness, and send your side
 to Tracking.
 

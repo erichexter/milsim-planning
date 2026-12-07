@@ -1,6 +1,9 @@
+using System.Text.Json.Serialization;
+
 namespace MilsimPlanning.Import;
 
 /// <summary>What the engine decided the uploaded or pasted data is.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum ImportSourceKind
 {
     Unknown = 0,
@@ -17,6 +20,7 @@ public enum ImportSourceKind
 }
 
 /// <summary>A roster field a source column can be mapped to. Payment columns map to <see cref="DoNotImport"/>.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum RosterField
 {
     DoNotImport = 0,
@@ -41,6 +45,7 @@ public enum RosterField
 }
 
 /// <summary>How sure the matcher is that a column means what it says.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum MatchConfidence
 {
     /// <summary>No usable guess. The leader must choose.</summary>
@@ -79,6 +84,7 @@ public sealed record ColumnMapping
 }
 
 /// <summary>Why a row needs a human's attention. Mirrors the tabs on R04.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum RowIssueKind
 {
     /// <summary>The callsign is already another player's. The player is still imported (ADVERSARIAL-REVIEW-2 M3).</summary>
@@ -165,6 +171,11 @@ public sealed record ImportSummary
     public int AfterSideFilter { get; init; }
     /// <summary>Players with an email. The rest are places to claim.</summary>
     public int WithEmail { get; init; }
+    /// <summary>
+    /// Players this import would ADD who have an address of their own: exactly the people the
+    /// "email them the link now" box would mail, and the number printed on it.
+    /// </summary>
+    public int NewWithEmail { get; init; }
     /// <summary>Players with no email, kept as places to claim (C03b).</summary>
     public int PlacesToClaim { get; init; }
 }

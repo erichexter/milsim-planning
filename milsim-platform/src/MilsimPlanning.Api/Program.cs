@@ -84,6 +84,7 @@ builder.Services.AddScoped<MilsimPlanning.Api.Import.ImportCommitService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Import.ClaimService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Staff.StaffService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Roster.RosterListService>();
+builder.Services.AddScoped<MilsimPlanning.Api.Roster.PlayerHomeService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Share.ShareService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Recruiting.RecruitingService>();
 builder.Services.AddScoped<HierarchyService>();
@@ -91,6 +92,14 @@ builder.Services.AddScoped<MilsimPlanning.Api.Radio.RadioService>();
 builder.Services.AddScoped<ContentService>();
 builder.Services.AddScoped<MapResourceService>();
 builder.Services.AddScoped<MapService>();
+builder.Services.AddScoped<MapCheckService>();
+// The tile test fetches a leader-supplied URL from the server, so the client refuses private and
+// loopback addresses and does not follow redirects (MP1, #1027).
+builder.Services.AddHttpClient(HttpTileFetcher.ClientName, c => c.Timeout = TimeSpan.FromSeconds(8))
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, ConnectCallback = PublicOnlyConnect.ConnectAsync });
+builder.Services.AddScoped<ITileFetcher, HttpTileFetcher>();
+builder.Services.AddScoped<MapPackService>();
+builder.Services.AddScoped<PlayerMapService>();
 builder.Services.AddScoped<AnnouncementService>();
 builder.Services.AddScoped<RosterChangeRequestService>();
 

@@ -315,6 +315,16 @@ namespace MilsimPlanning.Api.Data.Migrations
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)");
 
+                    b.Property<int>("MapMaxZoom")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(16);
+
+                    b.Property<int>("MapMinZoom")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(13);
+
                     b.Property<string>("MarshalChannel")
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
@@ -364,6 +374,16 @@ namespace MilsimPlanning.Api.Data.Migrations
 
                     b.Property<int>("Status")
                         .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("TileTestAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TileTestError")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<bool?>("TileTestPassed")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("TimeZone")
                         .HasMaxLength(64)

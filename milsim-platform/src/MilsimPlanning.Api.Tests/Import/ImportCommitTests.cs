@@ -129,7 +129,7 @@ public class ImportCommitTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlF
             $"api/plans/{_planId}/import/preview-text", new { text = paste }))
             .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("columns");
         JsonElement phone = cols.EnumerateArray().First(c => c.GetProperty("sourceColumn").GetString() == "Phone");
-        phone.GetProperty("field").GetInt32().Should().Be(0, "RosterField.DoNotImport: a phone is dropped at mapping");
+        phone.GetProperty("field").GetString().Should().Be("DoNotImport", "a phone is dropped at mapping");
 
         saved.Email.Should().Be("sam@example.com", "the player's own address IS on the list");
         saved.Name.Should().Be("Sam Reed");

@@ -57,6 +57,9 @@ public class MapResourceTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
         JsonElement list = await player.Client.GetFromJsonAsync<JsonElement>(P(""));
         list.EnumerateArray().Select(r => r.GetProperty("isFile").GetBoolean()).Should().Equal(false, true);
         list[0].GetProperty("externalUrl").GetString().Should().Be("https://caltopo.com/m/ABC1");
+        // MP1 shows each file's size; a link has none (#1027).
+        list.EnumerateArray().Select(r => r.GetProperty("sizeBytes").ValueKind == JsonValueKind.Null ? -1 : r.GetProperty("sizeBytes").GetInt64())
+            .Should().Equal(-1, Kmz.Length);
 
         string url = (await player.Client.GetFromJsonAsync<JsonElement>(P($"/{file}/download-url"))).GetProperty("downloadUrl").GetString()!;
         HttpResponseMessage res = await player.Client.GetAsync(url);

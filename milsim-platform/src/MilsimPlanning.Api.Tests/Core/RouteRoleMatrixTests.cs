@@ -196,6 +196,8 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         ["PUT api/plans/{planId:guid}/map/boundary"] = _ => new { type = "Polygon", coordinates = new[] { new[] { new[] { -97.8, 30.2 }, new[] { -97.7, 30.2 }, new[] { -97.7, 30.3 }, new[] { -97.8, 30.2 } } } },
         ["PUT api/plans/{planId:guid}/map/grid"] = _ => new { mode = "Military", cellMeters = 100 },
         ["PUT api/plans/{planId:guid}/map/basemap"] = _ => new { tileUrl = "https://tiles.example.invalid/{z}/{x}/{y}.png", attested = true },
+        ["PUT api/plans/{planId:guid}/map/pack-range"] = _ => new { minZoom = 13, maxZoom = 16 },
+        ["POST api/plans/{planId:guid}/map/tile-test"] = _ => new { },
         ["POST api/plans/{planId:guid}/map/routes"] = _ => new { label = "Axis 2", color = 0xff0000, points = new[] { new { latE7 = 302_000_000, lonE7 = -977_000_000 }, new { latE7 = 302_100_000, lonE7 = -977_100_000 } } },
         ["PUT api/plans/{planId:guid}/map/routes/{wireId:long}"] = _ => new { label = "Axis renamed" },
         ["DELETE api/plans/{planId:guid}/map/routes/{wireId:long}"] = _ => null,
@@ -272,6 +274,7 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         // Recruiting (#1003). The link routes take no body; the settings route takes the two switches.
         ["POST api/plans/{planId:guid}/recruiting/link"] = _ => null,
         ["DELETE api/plans/{planId:guid}/recruiting/link"] = _ => null,
+        ["POST api/plans/{planId:guid}/give-up-place"] = _ => null,
         ["DELETE api/plans/{planId:guid}/radio/nets/{netId:guid}"] = _ => null,
         ["PATCH api/plans/{planId:guid}/recruiting/settings"] = _ => new { cap = 200 },
         ["POST api/plans/{planId:guid}/recruiting/approvals/{rowId:guid}"] = _ => null,
@@ -316,7 +319,14 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         "GET api/plans/{planId:guid}/announcements",
         "GET api/plans/{planId:guid}/info-sections",
         "GET api/plans/{planId:guid}/map-resources",
+        /* MP3 (#1030): the player map view. PlayerMapTests checks that the audience filter keeps
+         * leaders-only and other units' items away from a plain player. */
+        "GET api/plans/{planId:guid}/map/player",
         "GET api/plans/{planId:guid}/my-assignment",
+        /* The player home (#1037): the caller's own row only. Giving up the place is the player's
+         * own act; it sorts after every other route a player may reach, so the walk is not cut short. */
+        "GET api/plans/{planId:guid}/my-home",
+        "POST api/plans/{planId:guid}/give-up-place",
         "GET api/plans/{planId:guid}/units",
 
         /* CM2 (#1032): "players see their own nets". The service filters the nets to the side's
