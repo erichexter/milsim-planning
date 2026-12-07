@@ -37,8 +37,28 @@ public static class SendUpdatePlan
 {
     public static readonly string[] RosterKinds = ["add", "move", "role", "callsign", "remove"];
 
-    /// <summary>True for a change this update can send. Map, briefing, point and start changes are #1066.</summary>
+    /// <summary>True for a change to a player (#1065).</summary>
     public static bool IsRosterKey(string key) => RosterKinds.Contains(Split(key).Kind);
+
+    /// <summary>
+    /// The parts of an update (#1066), in the order they run, and which changes feed each. A part sends its whole area, not
+    /// one row: the map part writes the AO, grid and base layer together, the briefing part writes a whole new version. So
+    /// a part that ends settles its whole area in the baseline (the "area:" markers), whichever rows were ticked.
+    /// </summary>
+    public static readonly string[] PartOrder = ["roster", "rename", "map", "points", "briefing", "start"];
+
+    public static string PartOf(SendChange c) => c.Kind switch
+    {
+        "add" or "move" or "role" or "callsign" or "remove" => "roster",
+        "unitRename" => "rename",
+        "ao" or "grid" or "basemap" => "map",
+        "point" or "zone" => "points",
+        "briefing" => "briefing",
+        "start" => "start",
+        _ => "",   // a kind no part sends (a unit added or removed): never ticked, because the list marks it not sendable
+    };
+
+    public const string AreaMap = "area:map", AreaPoints = "area:points", AreaBriefing = "area:briefing";
 
     public static (string Kind, string Who) Split(string key)
     {
@@ -173,6 +193,17 @@ public static class SendUpdatePlan
         {
             (string kind, string email) = Split(key);
             email = email.ToLowerInvariant();
+            if (kind == "start") { then = then with { StartsOn = now.StartsOn, StartsAt = now.StartsAt, Zone = now.Zone }; continue; }
+            if (key == AreaMap) { then = then with { Ao = now.Ao, Grid = now.Grid, Basemap = now.Basemap }; continue; }
+            if (key == AreaPoints) { then = then with { Points = now.Points, Zones = now.Zones }; continue; }
+            if (key == AreaBriefing) { then = then with { Sections = now.Sections }; continue; }
+            if (kind == "rename")
+            {
+                // Units are matched by id: the saved name moves to the new one for that unit only.
+                if (Guid.TryParse(email, out Guid unitId) && now.Units.FirstOrDefault(u => u.Id == unitId) is { } renamed)
+                    then = then with { Units = [.. then.Units.Select(u => u.Id == unitId ? u with { Name = renamed.Name } : u)] };
+                continue;
+            }
             if (!RosterKinds.Contains(kind)) continue;
             if (kind == "remove") { players.Remove(email); continue; }
             if (!after.TryGetValue(email, out SentPlayer? planned)) continue;

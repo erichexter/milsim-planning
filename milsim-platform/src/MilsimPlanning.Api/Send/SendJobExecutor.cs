@@ -46,7 +46,7 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Send
     ];
 
     /// <summary>The one part of an update (#1065): the roster changes a leader ticked. The map, briefing and start are #1066.</summary>
-    public static readonly (string Key, string Title)[] UpdateParts = [("roster", "Roster changes")];
+    public static readonly (string Key, string Title)[] UpdateParts = [("roster", "Roster changes"), ("rename", "Unit names"), ("start", "Start time")];
 
     private sealed record Result(string Detail, bool Skipped = false);
 
@@ -168,10 +168,13 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Send
     {
         "game" => GameAsync(r),
         "units" => UnitsAsync(r),
-        "map" => MapAsync(r),
-        "points" => PointsAsync(r),
+        "map" => AreaAsync(r, SendUpdatePlan.AreaMap, MapAsync),
+        "points" => AreaAsync(r, SendUpdatePlan.AreaPoints, PointsAsync),
         "roster" => RosterUpdateAsync(r),
+        "briefing" when r.Job.Kind == SendJobKinds.Update => BriefingUpdateAsync(r),
         "briefing" => Task.FromResult(new Result("No sections are marked for Tracking yet.", Skipped: true)),
+        "rename" => RenameUnitsAsync(r),
+        "start" => StartUpdateAsync(r),
         "firstOrder" => FirstOrderAsync(r),
         "emails" => EmailsAsync(r),
         _ => throw new StepFailure($"Unknown part '{key}'."),
@@ -197,6 +200,105 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Send
         UpdateRequest req = JsonSerializer.Deserialize<UpdateRequest>(job.UpdateJson ?? "{}", Web) ?? new([], []);
         SentState now = await SentState.BuildAsync(db, plan, then.SenderEmail, ct);
         return SendUpdatePlan.Settle(then, now, req.DoneKeys ?? []).ToJson();
+    }
+
+    /// <summary>Records what a part settled. The saved baseline moves only for these, so a part that did not run leaves its changes on the list.</summary>
+    private static void AddDone(Run r, IEnumerable<string> keys)
+    {
+        UpdateRequest req = JsonSerializer.Deserialize<UpdateRequest>(r.Job.UpdateJson ?? "{}", Web) ?? new([], []);
+        r.Job.UpdateJson = JsonSerializer.Serialize(req with { DoneKeys = [.. (req.DoneKeys ?? []).Union(keys)] }, Web);
+    }
+
+    /// <summary>Runs a part of the first send as a part of an update too. In an update it settles the whole area the part writes.</summary>
+    private async Task<Result> AreaAsync(Run r, string area, Func<Run, Task<Result>> part)
+    {
+        Result result = await part(r);
+        if (r.Job.Kind == SendJobKinds.Update) AddDone(r, [area]);
+        return result;
+    }
+
+    // ── Update: the start time (#1066) ──────────────────────────────────────────────────────────
+
+    private async Task<Result> StartUpdateAsync(Run r)
+    {
+        DateTimeOffset start = TrackingSendPlan.StartUtc(r.Plan.StartsOn, r.Plan.StartsAtTime, r.Plan.TimeZone)
+            ?? throw new StepFailure("The start date, time or time zone is missing, so the new start cannot be sent.");
+        // One PUT moves the game, and Tracking moves the live walk-up codes with it (EventLifecycleEndpoints.cs:61-72).
+        TrackingEventDetail now = await tracking.GetEventAsync(r.Token, r.EventId, r.Ct);
+        if (now.StartsAt.UtcDateTime != start.UtcDateTime)
+            await tracking.EditEventAsync(r.Token, r.EventId, new EditTrackingEvent(StartsAt: start), r.Ct);
+
+        TrackingEventDetail after = await tracking.GetEventAsync(r.Token, r.EventId, r.Ct);
+        if (after.StartsAt.UtcDateTime != start.UtcDateTime) throw new StepFailure("Tracking does not show the new start time. Retry the failed part.");
+        AddDone(r, ["start"]);
+        return new Result($"{r.Side}'s game starts {start:ddd MMM d, HH:mm} UTC");
+    }
+
+    // ── Update: unit names (#1066, T5) ──────────────────────────────────────────────────────────
+
+    private async Task<Result> RenameUnitsAsync(Run r)
+    {
+        UpdateRequest req = JsonSerializer.Deserialize<UpdateRequest>(r.Job.UpdateJson ?? "{}", Web) ?? new([], []);
+        SentState then = await BaselineAsync(r.Job, r.Ct);
+        SentState now = await SentState.BuildAsync(db, r.Plan, then.SenderEmail, r.Ct);
+        Dictionary<Guid, SentUnit> was = then.Units.ToDictionary(u => u.Id);
+        Dictionary<Guid, Guid> platoonOf = await db.Squads.AsNoTracking().Where(s => s.Platoon.FactionPlanId == r.Plan.Id).ToDictionaryAsync(s => s.Id, s => s.PlatoonId, r.Ct);
+
+        // Only units the leader ticked and that were renamed. Platoons first: a squad is found under its platoon's OLD name.
+        List<(SentUnit Old, SentUnit New)> renames = [.. now.Units
+            .Where(u => req.Keys.Contains($"unit:{u.Id}") && was.TryGetValue(u.Id, out SentUnit? o) && o.Name != u.Name)
+            .Select(u => (Old: was[u.Id], New: u)).OrderBy(x => x.Old.Kind == "Platoon" ? 0 : 1)];
+
+        IReadOnlyList<TrackingUnit> units = await tracking.ListUnitsAsync(r.Token, r.EventId, r.Ct);
+        int renamed = 0, absent = 0;
+        foreach ((SentUnit old, SentUnit renamedTo) in renames)
+        {
+            uint? parent = null;
+            if (old.Kind == "Squad")
+            {
+                SentUnit? platoon = platoonOf.TryGetValue(old.Id, out Guid pid) && was.TryGetValue(pid, out SentUnit? po) ? po : null;
+                // The platoon may be renamed in this same update, so look for it under either name.
+                SentUnit? platoonNow = platoon is null ? null : now.Units.FirstOrDefault(u => u.Id == platoon.Id);
+                parent = units.FirstOrDefault(u => u.Kind == "Platoon" && u.ParentUnitWireId is null && (Same(u.Name, platoon?.Name ?? "") || Same(u.Name, platoonNow?.Name ?? "")))?.WireId;
+                if (parent is null) { absent++; AddDone(r, [$"rename:{old.Id}"]); continue; }   // the platoon is not in Tracking, so neither is the squad
+            }
+            bool Here(string name) => units.FirstOrDefault(u => u.Kind == old.Kind && u.ParentUnitWireId == parent && Same(u.Name, name)) is not null;
+            TrackingUnit? target = units.FirstOrDefault(u => u.Kind == old.Kind && u.ParentUnitWireId == parent && Same(u.Name, old.Name));
+            if (target is null)
+            {
+                // Already renamed (a retry), or never made in Tracking (a unit is made with its first player): nothing to write.
+                if (!Here(renamedTo.Name)) absent++;
+                AddDone(r, [$"rename:{old.Id}"]);
+                continue;
+            }
+            if (Here(renamedTo.Name)) throw new StepFailure($"{renamedTo.Name} already exists next to {old.Name} in Tracking. Rename one of them in Planning.");
+            await tracking.RenameUnitAsync(r.Token, r.EventId, target.WireId, renamedTo.Name, r.Ct);
+            renamed++;
+            AddDone(r, [$"rename:{old.Id}"]);
+        }
+
+        IReadOnlyList<TrackingUnit> after = await tracking.ListUnitsAsync(r.Token, r.EventId, r.Ct);
+        foreach ((SentUnit old, SentUnit renamedTo) in renames)
+        {
+            bool wasThere = units.Any(u => u.Kind == old.Kind && Same(u.Name, old.Name));
+            if (wasThere && !after.Any(u => u.Kind == old.Kind && Same(u.Name, renamedTo.Name)))
+                throw new StepFailure($"Tracking does not show the new name {renamedTo.Name}. Retry the failed part.");
+        }
+        return new Result($"{Count(renamed, "unit")} renamed" + (absent == 0 ? "" : $" · {absent} not in Tracking yet, so nothing to rename"));
+    }
+
+    // ── Update: the Event briefing (#1066, T1) ──────────────────────────────────────────────────
+
+    private async Task<Result> BriefingUpdateAsync(Run r)
+    {
+        // The same sections the baseline counts (published, marked for Tracking, never "co-leaders only").
+        List<InfoSection> sections = await db.InfoSections.AsNoTracking()
+            .Where(s => s.FactionPlanId == r.Plan.Id && s.InTracking && s.PublishedAt != null && s.PublishedAudience != BriefingAudience.CoLeaders)
+            .OrderBy(s => s.Order).ToListAsync(r.Ct);
+        List<BriefingSection> send = [.. sections.Select(s => new BriefingSection(s.PublishedTitle ?? s.Title, s.PublishedBodyMarkdown ?? "", s.PublishedAudience == BriefingAudience.Leaders ? "leaders" : "all"))];
+        TrackingBriefingVersion v = await tracking.PutBriefingAsync(r.Token, r.EventId, send, [], r.Ct);
+        AddDone(r, [SendUpdatePlan.AreaBriefing]);
+        return new Result($"Event briefing version {v.Version}: {Count(send.Count, "section")}");
     }
 
     private async Task<Result> RosterUpdateAsync(Run r)
@@ -238,7 +340,7 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Send
             if (!after.Any(m => m.WireId == wire && m.Revoked))
                 throw new StepFailure($"Tracking does not show {callsign} as removed. Retry the failed part.");
 
-        r.Job.UpdateJson = JsonSerializer.Serialize(req with { DoneKeys = [.. plan.Done] }, Web);
+        AddDone(r, plan.Done);
 
         string held = plan.Held.Count == 0 ? "" : $" · {Count(plan.Held.Count, "move")} kept as Tracking has it until you choose";
         return new Result($"{Count(plan.Rows.Count, "player")} changed · {Count(plan.Revokes.Count, "player")} removed{held}" + (plan.Notes.Count == 0 ? "" : $" · {plan.Notes[0]}"));

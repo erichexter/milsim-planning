@@ -88,6 +88,8 @@ public sealed class FakeTrackingGame
     public IReadOnlyList<string> PointNames(Guid eventId) { lock (_gate) return Find(eventId).Pois.Select(p => p.Body.TryGetProperty("name", out JsonElement n) ? n.GetString() ?? "" : "").ToList(); }
     public IReadOnlyList<string> ZoneLabels(Guid eventId) { lock (_gate) return Find(eventId).Zones.Select(z => z.TryGetProperty("label", out JsonElement n) ? n.GetString() ?? "" : "").ToList(); }
     public IReadOnlyList<(string Email, string Role, string? Unit)> Roster(Guid eventId) { lock (_gate) return Find(eventId).Members.Select(m => (m.Email, Roles[m.Role], m.Unit)).ToList(); }
+    public DateTimeOffset StartOf(Guid eventId) { lock (_gate) return Find(eventId).StartsAt; }
+    public string? BoundaryOf(Guid eventId) { lock (_gate) return Find(eventId).Boundary?.GetRawText(); }
     public IReadOnlyList<string> UnitNames(Guid eventId) { lock (_gate) return Find(eventId).Units.Select(u => $"{u.Kind}:{u.Name}").ToList(); }
 
     /// <summary>A game that already exists, owned by the sender, as if they had made it earlier in Tracking itself.</summary>
@@ -219,12 +221,17 @@ public sealed class FakeTrackingGame
         if (g is null) return new HttpResponseMessage(HttpStatusCode.NotFound);
         string rest = m.Groups["rest"].Value;
 
+        Match ru = Regex.Match(rest, @"^/units/(?<w>\d+)$");
+        if (method == "PUT" && ru.Success) return RenameUnit(g, int.Parse(ru.Groups["w"].Value), body);
+
         Match rv = Regex.Match(rest, @"^/members/(?<w>\d+)/revoke$");
         if (method == "POST" && rv.Success) return Revoke(g, int.Parse(rv.Groups["w"].Value), body);
 
         return (method, rest) switch
         {
             ("GET", "") => Json(200, Detail(g)),
+            ("PUT", "") => EditEvent(g, body),
+            ("PUT", "/briefing") => PutBriefing(g, body),
             ("POST", "/units") => AddUnit(g, body),
             ("GET", "/units") => Json(200, g.Units.Select(UnitJson)),
             ("POST", "/roster") => Import(g, body),
@@ -287,6 +294,45 @@ public sealed class FakeTrackingGame
     };
 
     private static object UnitJson(Unit u) => new { wireId = u.Wire, name = u.Name, kind = u.Kind, parentUnitWireId = u.Parent };
+
+    /// <summary>PUT /events/{id}: the start moves, and the live walk-up codes move with it (EventLifecycleEndpoints.cs:61-72).</summary>
+    private HttpResponseMessage EditEvent(Game g, string body)
+    {
+        using JsonDocument d = JsonDocument.Parse(body);
+        if (d.RootElement.TryGetProperty("startsAt", out JsonElement s) && s.ValueKind == JsonValueKind.String && s.GetDateTimeOffset() != g.StartsAt)
+        {
+            DateTimeOffset was = g.StartsAt;
+            g.StartsAt = s.GetDateTimeOffset();
+            for (int i = 0; i < g.Codes.Count; i++) g.Codes[i] = (g.Codes[i].Id, g.Codes[i].Kind, g.Codes[i].MaxUses, g.Codes[i].ExpiresAt + (g.StartsAt - was));
+        }
+        EditCalls++;
+        return Json(200, new { id = g.Id, wireId = g.Wire, name = g.Name, location = g.Location, startsAt = g.StartsAt, state = g.State });
+    }
+
+    public int EditCalls { get; private set; }
+
+    /// <summary>T5: rename one unit. Two siblings may not share a name, as in Tracking's create.</summary>
+    private HttpResponseMessage RenameUnit(Game g, int wire, string body)
+    {
+        Unit? u = g.Units.FirstOrDefault(x => x.Wire == wire);
+        if (u is null) return new HttpResponseMessage(HttpStatusCode.NotFound);
+        using JsonDocument d = JsonDocument.Parse(body);
+        string name = (d.RootElement.GetProperty("name").GetString() ?? "").Trim();
+        if (g.Units.Any(x => x != u && x.Kind == u.Kind && x.Parent == u.Parent && string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase)))
+            return Json(409, new { error = "A unit with that name exists.", reason = "unitNameTaken" });
+        u.Name = name;
+        // The members keep the label they were imported with, as they do in Tracking until its next import.
+        return Json(200, UnitJson(u));
+    }
+
+    /// <summary>The bodies of every Event briefing version put, so a test can read what was sent.</summary>
+    public List<string> Briefings { get; } = [];
+
+    private HttpResponseMessage PutBriefing(Game g, string body)
+    {
+        Briefings.Add(body);
+        return Json(200, new { version = Briefings.Count, publishedAt = DateTimeOffset.UnixEpoch });
+    }
 
     private HttpResponseMessage AddUnit(Game g, string body)
     {
