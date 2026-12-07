@@ -99,6 +99,7 @@ public class McpTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture>, 
             ["list_my_plans"] = true,
             ["create_faction_plan"] = false,
             ["import_roster"] = false,
+            ["set_radio_plan"] = false,
         });
     }
 

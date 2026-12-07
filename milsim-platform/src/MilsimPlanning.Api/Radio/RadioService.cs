@@ -220,6 +220,58 @@ public sealed class RadioService(AppDbContext db, IPlanAccess access, ICurrentUs
         return await ViewAsync(planId, ct);
     }
 
+    /// <summary>
+    /// The whole radio plan at once, for an AI assistant (MCP <c>set_radio_plan</c>, #1033): the region,
+    /// the event's marshal net, and the full list of nets, which replaces the current one.
+    ///
+    /// <para><b>ALL OR NOTHING.</b> Every net is checked with the same rules as the editor before
+    /// anything is written, so one illegal channel leaves the plan exactly as it was rather than half
+    /// replaced. <paramref name="nets"/> null means "leave the nets alone".</para>
+    /// </summary>
+    public async Task<RadioView> ReplaceAsync(Guid planId, RadioSettingsRequest settings, IReadOnlyList<NetRequest>? nets, CancellationToken ct = default)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        FactionPlan plan = await db.FactionPlans.FirstAsync(p => p.Id == planId, ct);
+        RadioRegion region = RadioChannels.Region(settings.Region ?? plan.RadioRegion)
+            ?? throw new ApiProblemException(400, "badRegion", "Choose a region: United States or Europe.");
+
+        string? marshal = null;
+        if (!string.IsNullOrWhiteSpace(settings.MarshalChannel))
+            marshal = (RadioChannels.Find(region, settings.MarshalChannel)
+                ?? throw new ApiProblemException(400, "channelNotInRegion", $"The marshal channel is not on the {region.Name} list.")).Id;
+
+        if (nets is null)
+        {
+            if (region.Id != plan.RadioRegion) return await SettingsAsync(planId, settings, ct);
+        }
+        else
+        {
+            if (nets.Count > MaxNets)
+                throw new ApiProblemException(409, "tooManyNets", $"A side can have at most {MaxNets} nets.");
+            DateTimeOffset now = clock.GetUtcNow();
+            var built = new List<RadioNet>();
+            for (int i = 0; i < nets.Count; i++)
+            {
+                var net = new RadioNet { FactionPlanId = planId, Order = i + 1, CreatedAt = now };
+                await ApplyAsync(planId, region, net, nets[i], ct);   // throws before anything is written
+                built.Add(net);
+            }
+            db.RadioNets.RemoveRange(await db.RadioNets.Where(n => n.FactionPlanId == planId).ToListAsync(ct));
+            db.RadioNets.AddRange(built);
+            if (region.Id != plan.RadioRegion) activity.Record(planId, "radio.regionChanged", $"Region set to {region.Name}");
+            activity.Record(planId, "radio.planReplaced",
+                $"Set {built.Count} nets: {string.Join(", ", built.Select(n => $"{n.Name} {Label(region, n.PrimaryChannel)}"))}");
+            plan.RadioRegion = region.Id;
+        }
+
+        if (marshal != plan.MarshalChannel)
+            activity.Record(planId, "radio.marshalSet",
+                marshal is null ? "Cleared the event's marshal net" : $"Marked {Label(region, marshal)} as the event's marshal net");
+        plan.MarshalChannel = marshal;
+        await db.SaveChangesAsync(ct);
+        return await ViewAsync(planId, ct);
+    }
+
     /// <summary>The CHIRP CSV of the nets this reader can see.</summary>
     public async Task<string> ChirpAsync(Guid planId, CancellationToken ct = default)
     {
