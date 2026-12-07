@@ -263,6 +263,7 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
          * Send:Enabled is off in this host, so even the owner cannot reach Tracking from here. */
         ["POST api/plans/{planId:guid}/send"] = _ => new { },
         ["POST api/plans/{planId:guid}/send/retry"] = _ => null,
+        ["POST api/plans/{planId:guid}/send/emails/{playerId:guid}/resend"] = _ => null,
         ["POST api/plans/{planId:guid}/send/token"] = _ => null,
         ["DELETE api/plans/{planId:guid}/send/token"] = _ => null,
         // C06 (#1039): from the owner's other plan, briefing only (the seed plan already has units).

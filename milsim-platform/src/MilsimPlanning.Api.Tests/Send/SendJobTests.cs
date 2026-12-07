@@ -105,9 +105,9 @@ public class SendJobTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtur
         // 5. Points and zones: shown below. 6. The first order.
         orders.Should().Be(1);
 
-        job.GetProperty("steps").EnumerateArray().Select(s => s.GetProperty("state").GetString()).Should().Equal("done", "done", "done", "done", "skipped", "done");
+        job.GetProperty("steps").EnumerateArray().Select(s => s.GetProperty("state").GetString()).Should().Equal("done", "done", "done", "done", "skipped", "done", "done");
         job.GetProperty("steps").EnumerateArray().Select(s => s.GetProperty("title").GetString())
-            .Should().Equal("Game and co-leaders", "Units and roster", "AO boundary, grid, base layer", "Points and zones", "Event briefing", "First order and our email");
+            .Should().Equal("Game and co-leaders", "Units and roster", "AO boundary, grid, base layer", "Points and zones", "Event briefing", "First order", "Emails and walk-up code");
         job.GetProperty("steps")[1].GetProperty("detail").GetString().Should().Be("3 platoons, 2 squads · 4 players");
         job.GetProperty("log").EnumerateArray().Select(l => l.GetProperty("text").GetString()).Should().Contain("Raven is in BLUFOR Tracking");
 
@@ -309,7 +309,7 @@ public class SendJobTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtur
         await StartAsync();
         JsonElement stopped = await WaitAsync("stopped", "done");
         stopped.GetProperty("state").GetString().Should().Be("stopped");
-        stopped.GetProperty("steps").EnumerateArray().Select(s => s.GetProperty("state").GetString()).Should().Equal("done", "done", "done", "failed", "pending", "pending");
+        stopped.GetProperty("steps").EnumerateArray().Select(s => s.GetProperty("state").GetString()).Should().Equal("done", "done", "done", "failed", "pending", "pending", "pending");
         stopped.GetProperty("canRetry").GetBoolean().Should().BeTrue();
         int boundaryBefore = TrackingCalls.Count(c => c.Method == "PUT" && c.PathAndQuery.EndsWith("/boundary"));
 
@@ -613,7 +613,7 @@ public class SendJobRestartTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
             var c = game.Counts(id);
             (c.Units, c.Pois, c.Zones, c.Orders, c.Members).Should().Be((5, 3, 1, 1, 6), "finished once, with nothing twice");
             (await second.DbAsync(db => db.SendSteps.Where(s => s.SendJob.FactionPlanId == planId).OrderBy(s => s.Order).Select(s => s.State).ToListAsync()))
-                .Should().Equal(SendStepState.Done, SendStepState.Done, SendStepState.Done, SendStepState.Done, SendStepState.Skipped, SendStepState.Done);
+                .Should().Equal(SendStepState.Done, SendStepState.Done, SendStepState.Done, SendStepState.Done, SendStepState.Skipped, SendStepState.Done, SendStepState.Done);
         }
         finally { if (Directory.Exists(keys)) Directory.Delete(keys, true); }
     }

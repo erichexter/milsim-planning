@@ -49,6 +49,15 @@ public class SendJob
     /// </summary>
     public string KnownGamesJson { get; set; } = "[]";
 
+    /// <summary>
+    /// The walk-up code Tracking made for this game (README step 7), kept so a retry of the emails part
+    /// does not make a second one. Only the id, the cap and the expiry: Tracking shows the code itself
+    /// once, and Planning has no use for it, so it is never stored.
+    /// </summary>
+    public Guid? JoinCodeId { get; set; }
+    public int? JoinCodeUses { get; set; }
+    public DateTimeOffset? JoinCodeExpiresAt { get; set; }
+
     public SendJobState State { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? FinishedAt { get; set; }
@@ -95,4 +104,22 @@ public class SendLogEntry
     public DateTimeOffset At { get; set; }
     public string Text { get; set; } = "";
     public SendJob SendJob { get; set; } = null!;
+}
+
+/// <summary>
+/// Planning's own "your side is in BLUFOR Tracking" email to one player (#1055, review 2 M7): Tracking's
+/// own invite cannot be sent to one person, has no store links, and sends nothing without a key. One
+/// row for each player on a side, so "did this person get it" is a lookup and a resend is one row.
+/// <see cref="SentAt"/> is set only when the mail service accepted it; <see cref="LastError"/> says why not.
+/// </summary>
+public class SendEmail
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid FactionPlanId { get; set; }
+    public Guid SendJobId { get; set; }
+    public Guid EventPlayerId { get; set; }
+    public DateTimeOffset? SentAt { get; set; }
+    public int Attempts { get; set; }
+    public string? LastError { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
 }

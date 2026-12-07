@@ -255,11 +255,20 @@ public sealed class SendCheckService(
 
     private static string Reason(CapViolation v) => v.Message.TrimEnd('.').ToLowerInvariant().Replace("a callsign ", "");
 
+    /// <summary>The size of the walk-up code for a roster: roster + 10%, at least 1, at most Tracking's cap. The check and the send use this one function.</summary>
+    public static int WalkUpUses(int roster) => Math.Clamp(WalkUpWanted(roster), 1, WalkUpMaxUses);
+    
+    /// <summary>
+    /// Whole-number arithmetic on purpose: 100 * 1.1 is 110.00000000000001 in floating point, and rounding
+    /// that up asked for 111 uses for a roster of 100. Ten percent more, rounded up, is (11n + 9) / 10.
+    /// </summary>
+    private static int WalkUpWanted(int roster) => (int)(((long)roster * 11 + 9) / 10);
+
     private static SendCheckRow WalkUpRow(int roster)
     {
         const string title = "Walk-up code fits";
-        int wanted = (int)Math.Ceiling(roster * (1 + WalkUpExtra));
-        int uses = Math.Clamp(wanted, 1, WalkUpMaxUses);
+        int wanted = WalkUpWanted(roster);
+        int uses = WalkUpUses(roster);
         string detail = $"Invite code: {uses} uses (roster + 10%, max {WalkUpMaxUses})";
         return new("walkUp", "ok", title, wanted > WalkUpMaxUses ? $"{detail}. The side is bigger than that; the rest sign in with their emails." : detail, null, null, []);
     }
