@@ -38,4 +38,34 @@ public static class SendRosterRows
         }
         return (rows, problems);
     }
+
+    /// <summary>
+    /// The confirmed co-leaders of the side, with the callsign each gets (Q18). The sender is the owner already
+    /// and is never re-imported. One place, so the send job and the merge preview name the same people.
+    /// </summary>
+    public static async Task<List<(string Email, string Callsign)>> CoLeadersAsync(AppDbContext db, Guid planId, Guid senderAccountId, CancellationToken ct)
+    {
+        List<Guid> staff = await db.FactionStaff.AsNoTracking()
+            .Where(s => s.FactionPlanId == planId && s.Role == StaffRole.CoLeader && s.AccountId != senderAccountId)
+            .Select(s => s.AccountId).ToListAsync(ct);
+        if (staff.Count == 0) return [];
+        List<Account> accounts = await db.Accounts.AsNoTracking().Where(a => staff.Contains(a.Id)).ToListAsync(ct);
+        var rows = await db.EventPlayers.AsNoTracking().Where(p => p.FactionPlanId == planId && p.Callsign != null)
+            .Select(p => new { p.AccountId, p.Callsign }).ToListAsync(ct);
+        var taken = rows.Select(p => MilsimPlanning.Import.Rules.CallsignRules.NormalizeForComparison(p.Callsign!)).ToHashSet();
+        var result = new List<(string, string)>();
+        foreach (Account a in accounts.Where(a => a.IsEmailConfirmed).OrderBy(a => a.Email))
+        {
+            string? own = rows.FirstOrDefault(p => p.AccountId == a.Id)?.Callsign;
+            // A callsign already on the roster is theirs and is not "taken" against themselves.
+            if (own is not null) taken.Remove(MilsimPlanning.Import.Rules.CallsignRules.NormalizeForComparison(own));
+            result.Add((a.Email, TrackingSendPlan.CoLeaderCallsign(own, a.DisplayName, a.Email, taken)));
+        }
+        return result;
+    }
+
+    /// <summary>A co-leader goes in as Faction leader, with no unit. The merge decides what Tracking already has.</summary>
+    public static List<TrackingRosterRow> CoLeaderRows(IEnumerable<(string Email, string Callsign)> coLeaders) =>
+        coLeaders.Select(c => new TrackingRosterRow(c.Email, c.Callsign, null, "FactionLeader")).ToList();
+
 }
