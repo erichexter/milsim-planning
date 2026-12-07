@@ -771,6 +771,33 @@ export interface TrackingRunnersView {
   marked: { playerId: string; name: string; callsign: string | null; squad: string | null }[]
 }
 
+/** G05 (#1069). Before game day `gameDay` is false and there are no rows and no counts (null, not zero). */
+export interface GameDayRow {
+  playerId: string | null
+  name: string
+  detail: string | null
+  callsign: string
+  unit: string | null
+  state: 'noAccount' | 'notCheckedIn' | 'checkedIn'
+}
+export interface GameDayView {
+  sent: boolean
+  gameDay: boolean
+  sideName: string
+  day: string | null
+  gateOpensAt: string | null
+  timeZone: string | null
+  gameName: string | null
+  gameState: string | null
+  read: 'ok' | 'unavailable'
+  readProblem: string | null
+  checkedIn: number | null
+  notCheckedIn: number | null
+  walkUps: number | null
+  total: number | null
+  rows: GameDayRow[]
+}
+
 /** One line of G06's list (#1064). `sendable` is false for a change Tracking cannot take yet: shown greyed, not counted. */
 export interface SendChange {
   key: string

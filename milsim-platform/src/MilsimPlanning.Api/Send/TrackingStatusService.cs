@@ -126,7 +126,7 @@ public sealed class TrackingStatusService(
         string stateWord = gameState switch { "Active" or "Paused" => "Live in Tracking", "Ended" => "Ended in Tracking", _ => "In Tracking" };
 
         // Game day: the plan's own day, in its zone. Before it, no check-in count leaves this class.
-        CheckedInView? gameDay = read == "ok" && inTracking is { } total && IsGameDay(plan, startsAt) ? new CheckedInView(checkedIn, total) : null;
+        CheckedInView? gameDay = read == "ok" && inTracking is { } total && IsGameDay(clock, plan, startsAt) ? new CheckedInView(checkedIn, total) : null;
 
         TrackingCoverageView? coverage = everyone ? null : await CoverageAsync(plan, players, liveEmails, ct);
 
@@ -147,7 +147,7 @@ public sealed class TrackingStatusService(
             [.. players.Select(p => new TrackingRunnersPolicy.Member(p.Name, p.Callsign, p.Email, p.SquadId, p.UnitRole, p.IsTracker))], liveEmails);
     }
 
-    private bool IsGameDay(FactionPlan plan, DateTimeOffset? startsAt)
+    internal static bool IsGameDay(TimeProvider clock, FactionPlan plan, DateTimeOffset? startsAt)
     {
         TimeZoneInfo zone = plan.TimeZone is { Length: > 0 } id && TimeZoneInfo.TryFindSystemTimeZoneById(id, out TimeZoneInfo? z) ? z : TimeZoneInfo.Utc;
         DateOnly today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).DateTime);

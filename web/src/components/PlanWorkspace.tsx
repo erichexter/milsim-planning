@@ -5,6 +5,7 @@ import {
   BookOpen,
   ChevronLeft,
   Home,
+  QrCode,
   Layers,
   Map,
   Megaphone,
@@ -140,6 +141,21 @@ function PlanSidebar({ planId, view }: { planId: string; view: OverviewView }) {
           <Icon size={17} aria-hidden /> {label}
         </NavLink>
       ))}
+
+      {/* G05 (#1069): the check-in list exists only once the side is in Tracking. */}
+      {view.facts.status === 'InTracking' && (
+        <NavLink
+          to={link('game-day')}
+          className={({ isActive }) =>
+            cn(
+              'flex items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-[14px] no-underline',
+              isActive ? 'bg-raised font-semibold text-fg' : 'text-muted hover:bg-raised hover:text-fg',
+            )
+          }
+        >
+          <QrCode size={17} aria-hidden /> Game day
+        </NavLink>
+      )}
 
       {SOON.map(({ label, icon: Icon }) => (
         <span
