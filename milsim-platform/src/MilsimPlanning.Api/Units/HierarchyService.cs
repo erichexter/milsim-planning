@@ -113,6 +113,25 @@ public sealed class HierarchyService(AppDbContext db, IPlanAccess access, ICurre
         if (job is not null) await notifications.EnqueueAsync(job, ct);
     }
 
+    /// <summary>
+    /// What a single move would do, without doing it (#1251, M5): the names, and whether the "your squad
+    /// changed" email would go. It uses the same test as <see cref="MoveToSquadAsync"/>, so the preview
+    /// and the move cannot disagree. A move to a platoon HQ never emails.
+    /// </summary>
+    public async Task<MovePreview> PreviewMoveAsync(Guid planId, Guid playerId, Guid? squadId, Guid? platoonId, CancellationToken ct = default)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        EventPlayer player = await PlayerAsync(planId, playerId, ct);
+        Squad? from = player.SquadId is { } oldId ? await SquadAsync(planId, oldId, ct) : null;
+        Squad? squad = squadId is { } sid ? await SquadAsync(planId, sid, ct) : null;
+        Platoon? platoon = platoonId is { } pid ? await PlatoonAsync(planId, pid, ct) : null;
+
+        bool squadMove = platoon is null;
+        bool changes = !(player.SquadId == squad?.Id && (squad is not null || player.PlatoonId is null));
+        bool bound = player.AccountId is not null && player.Email is not null;
+        return new MovePreview(player.Name, Describe(from), platoon is null ? Describe(squad) : $"{platoon.Name} HQ", squadMove && changes && bound);
+    }
+
     /// <summary>The platoon's HQ slot (command element): sets the platoon and clears the squad.</summary>
     public async Task AssignToPlatoonAsync(Guid planId, Guid playerId, Guid? platoonId, CancellationToken ct = default)
     {
@@ -351,3 +370,6 @@ public sealed class HierarchyService(AppDbContext db, IPlanAccess access, ICurre
 
     private static string Describe(Squad? squad) => squad is null ? "(unassigned)" : $"{squad.Name}, {squad.Platoon.Name}";
 }
+
+/// <summary>A move, described before it happens. <see cref="WillEmail"/> is true when the player is told by email.</summary>
+public sealed record MovePreview(string Player, string From, string To, bool WillEmail);
