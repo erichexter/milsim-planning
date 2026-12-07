@@ -360,6 +360,8 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
 
         // "Not him" on C03b (#1002). No body: the place is the route and the caller is the leader.
         ["DELETE api/plans/{planId:guid}/recruiting/places/{placeId:guid}/claim"] = _ => null,
+        // A new claim link for one open place (#1228). No body.
+        ["POST api/plans/{planId:guid}/recruiting/places/{placeId:guid}/link"] = _ => null,
 
         /* Not a staff route: the caller is somebody who was offered a place. A stranger gets 404,
          * the same as every other plan route, so the matrix can check it the same way. */
@@ -398,6 +400,10 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         "GET api/plans/{planId:guid}",
         // NOT the overview (E01/E02, #1009): it is for unit leaders and up, because it carries staff
         // activity and addresses. A plain player must be refused there, and this list proves it.
+        /* The shell's own view (#1245), NOT the overview above. It has the same shape but carries no counts,
+         * activity, readiness rows, email or join link, so every member of the side may read it. Without it
+         * the workspace shell cannot load for a player. OverviewTests checks what it leaves out. */
+        "GET api/plans/{planId:guid}/overview/player",
         "GET api/plans/{planId:guid}/announcements",
         "GET api/plans/{planId:guid}/info-sections",
         // B02 (#1024): a reader's own "last opened" row. It is theirs by account id, not by a route id.
