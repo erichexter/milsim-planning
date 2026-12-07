@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Check, Filter, FileText, Upload, Users, AlertTriangle, Type, Bot } from 'lucide-react'
 import { Button, Card, Note } from '@/components/ui'
 import { ColumnsMatched, ColumnMatchTable } from '@/components/ColumnMatch'
-import { ApiError, get } from '@/lib/api'
+import { ApiError, get, post, type RecruitingView } from '@/lib/api'
 import {
   commitImport, previewFile, previewText,
   type ImportPreview, type Overrides, type PlayerRow, type RosterField,
@@ -188,7 +188,18 @@ export function PlanStepPeoplePage() {
     setFailed(null)
     try {
       if (withImport && preview && !preview.isFatal) await commitImport(planId, preview, emailNow)
-      navigate(`/plans/${planId}/recruiting`)
+      /* C04 PROMISES A LIVE LINK, so there has to be one. The link used to be made only when a
+         leader pressed "Open the link" on the Recruiting page, so a new account reached C04 with
+         no link card at all.
+      
+         ONLY WHEN THERE IS NONE. Opening the link also clears a manual close, so doing it
+         blindly would reopen a link a leader had shut on purpose if they came back to this step. */
+      const current = await get<RecruitingView>(`/plans/${planId}/recruiting`)
+      if (!current.slug) await post(`/plans/${planId}/recruiting/link`)
+
+      /* C04, "Raven is ready", not the Recruiting page. The leader has just made the side, so the
+         first thing they should see is that it worked and what to do next. */
+      navigate(`/plans/${planId}/ready`)
     } catch (e: unknown) {
       setFailed(e instanceof ApiError ? e.message : 'That did not save. Try again.')
     } finally {

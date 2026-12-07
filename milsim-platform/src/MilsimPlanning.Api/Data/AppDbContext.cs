@@ -39,6 +39,14 @@ public class AppDbContext : DbContext
     public DbSet<MapPoi> MapPois => Set<MapPoi>();
     public DbSet<MapTraceLayer> MapTraceLayers => Set<MapTraceLayer>();
 
+    /// <summary>The sender's Tracking API token, sealed (#1049). Never plaintext.</summary>
+    public DbSet<SenderToken> SenderTokens => Set<SenderToken>();
+
+    /// <summary>The send of a side to Tracking, its parts and its log (#1051).</summary>
+    public DbSet<SendJob> SendJobs => Set<SendJob>();
+    public DbSet<SendStep> SendSteps => Set<SendStep>();
+    public DbSet<SendLogEntry> SendLog => Set<SendLogEntry>();
+
     /// <summary>One row per MCP tool call (#984). Separate from the plan activity log: see McpToolCall.</summary>
     public DbSet<McpToolCall> McpToolCalls => Set<McpToolCall>();
     /// <summary>Previews waiting for a confirm call (#1016). Hashes only.</summary>
@@ -176,6 +184,44 @@ public class AppDbContext : DbContext
             e.HasIndex(t => t.TokenHash).IsUnique();
             e.HasIndex(t => t.AccountId);
             e.HasOne(t => t.Account).WithMany().HasForeignKey(t => t.AccountId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // The sender's Tracking token (#1049). One live token for each sender on each plan, enforced here.
+        builder.Entity<SenderToken>(e =>
+        {
+            e.Property(t => t.Name).HasMaxLength(100);
+            e.Property(t => t.Hint).HasMaxLength(16);
+            e.Property(t => t.Cipher).HasMaxLength(2000);
+            e.Property(t => t.RevokeReason).HasMaxLength(32);
+            e.HasIndex(t => new { t.FactionPlanId, t.AccountId }).IsUnique().HasFilter("\"RevokedAt\" IS NULL");
+            // The revoke at sign-in looks a sender's rows up by account.
+            e.HasIndex(t => t.AccountId);
+            e.HasOne(t => t.FactionPlan).WithMany().HasForeignKey(t => t.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(t => t.Account).WithMany().HasForeignKey(t => t.AccountId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // The send job (#1051). The filtered unique index IS the sender lock: one live job for each plan.
+        builder.Entity<SendJob>(e =>
+        {
+            e.Property(j => j.Error).HasMaxLength(500);
+            e.Property(j => j.KnownGamesJson).HasMaxLength(8000);
+            e.HasIndex(j => j.FactionPlanId).IsUnique().HasFilter("\"State\" <> 3");
+            e.HasIndex(j => new { j.FactionPlanId, j.CreatedAt });
+            e.HasOne(j => j.FactionPlan).WithMany().HasForeignKey(j => j.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(j => j.Steps).WithOne(x => x.SendJob).HasForeignKey(x => x.SendJobId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(j => j.Log).WithOne(x => x.SendJob).HasForeignKey(x => x.SendJobId).OnDelete(DeleteBehavior.Cascade);
+        });
+        builder.Entity<SendStep>(e =>
+        {
+            e.Property(x => x.Key).HasMaxLength(24);
+            e.Property(x => x.Detail).HasMaxLength(500);
+            e.Property(x => x.Error).HasMaxLength(500);
+            e.HasIndex(x => new { x.SendJobId, x.Key }).IsUnique();
+        });
+        builder.Entity<SendLogEntry>(e =>
+        {
+            e.Property(x => x.Text).HasMaxLength(300);
+            e.HasIndex(x => new { x.SendJobId, x.At });
         });
 
         builder.Entity<EmailDelivery>(e =>

@@ -1,3 +1,6 @@
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
@@ -44,6 +47,37 @@ builder.Services.AddHttpClient<ITrackingClient, TrackingClient>(c =>
     c.Timeout = TimeSpan.FromSeconds(5);
 });
 builder.Services.AddHttpClient("tracking-health");
+// The send to Tracking (#1048): Planning's typed client for Tracking's game API, on loopback. 30 s: a
+// roster import of a few hundred rows is slower than a /me. The caller's token is per call, never here.
+builder.Services.AddSingleton<MilsimPlanning.Api.Send.TrackingApiOptions>();
+
+// ── Data Protection: the key ring that seals the sender's Tracking token (#1049) ─────────────────
+// The keys go to DataProtection:KeysPath, a folder OUTSIDE the repo and outside the container's own
+// layer (a mounted volume). Without a path the ring is the framework default, which is not kept across
+// a container's life; where RequirePersistentKeys is on (Production), the token service then refuses to
+// seal anything, so no token is stored that a restart would lose.
+builder.Services.AddDataProtection().SetApplicationName("BLUFOR.Planning");
+// Read when the key ring is first used, not while the host is being built: the settings are then final
+// (the test host adds its own after this point), and the same code runs in every environment.
+builder.Services.AddOptions<KeyManagementOptions>().Configure<IConfiguration, ILoggerFactory>((o, cfg, logs) =>
+{
+    string? path = cfg["DataProtection:KeysPath"];
+    if (!string.IsNullOrWhiteSpace(path)) o.XmlRepository = new FileSystemXmlRepository(new DirectoryInfo(path), logs);
+});
+builder.Services.AddSingleton(sp =>
+{
+    var cfg = sp.GetRequiredService<IConfiguration>();
+    return new MilsimPlanning.Api.Send.SenderTokenKeys(
+        Persistent: !string.IsNullOrWhiteSpace(cfg["DataProtection:KeysPath"]),
+        RequirePersistent: cfg.GetValue("DataProtection:RequirePersistentKeys", false));
+});
+builder.Services.AddSingleton<MilsimPlanning.Api.Send.SenderTokenProtector>();
+builder.Services.AddScoped<MilsimPlanning.Api.Send.SenderTokenService>();
+builder.Services.AddHttpClient<MilsimPlanning.Api.Send.ITrackingApi, MilsimPlanning.Api.Send.TrackingApiClient>(c =>
+{
+    c.BaseAddress = new Uri((builder.Configuration["Tracking:BaseUrl"] ?? "http://127.0.0.1:5199").TrimEnd('/') + "/");
+    c.Timeout = TimeSpan.FromSeconds(30);
+});
 builder.Services.AddAuthentication(TrackingAuthHandler.SchemeName)
     .AddScheme<AuthenticationSchemeOptions, TrackingAuthHandler>(TrackingAuthHandler.SchemeName, _ => { });
 builder.Services.AddAuthorization();
@@ -93,6 +127,12 @@ builder.Services.AddScoped<ContentService>();
 builder.Services.AddScoped<MapResourceService>();
 builder.Services.AddScoped<MapService>();
 builder.Services.AddScoped<MapCheckService>();
+builder.Services.AddScoped<MilsimPlanning.Api.Send.SendCheckService>();
+// The send job (#1051): the request starts it, the runner does it, and Send:Enabled (off by default) opens it.
+builder.Services.AddScoped<MilsimPlanning.Api.Send.SendJobService>();
+builder.Services.AddScoped<MilsimPlanning.Api.Send.SendJobExecutor>();
+builder.Services.AddSingleton<MilsimPlanning.Api.Send.SendJobQueue>();
+builder.Services.AddHostedService<MilsimPlanning.Api.Send.SendJobRunner>();
 // The PDF trace layer (#1029): the request stores, the worker renders and cuts tiles.
 builder.Services.AddScoped<TraceLayerService>();
 builder.Services.AddSingleton<TraceQueue>();

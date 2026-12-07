@@ -5,6 +5,7 @@ using MilsimPlanning.Api.Data.Entities;
 using MilsimPlanning.Api.Infrastructure;
 using MilsimPlanning.Api.Notifications;
 using MilsimPlanning.Api.Plans;
+using MilsimPlanning.Api.Send;
 
 namespace MilsimPlanning.Api.Staff;
 
@@ -242,6 +243,8 @@ public sealed class StaffService(
                 "The faction leader cannot be removed. Transfer the side first.");
 
         db.FactionStaff.Remove(row);
+        // Their Tracking send token goes at their next sign-in (#1049), in the same save as the removal.
+        await SenderTokenService.QueueRevokeAsync(db, planId, accountId, SenderTokenService.ReasonStaffRemoved, clock.GetUtcNow(), ct);
         activity.Record(planId, "staff.removed", accountId.ToString());
         await db.SaveChangesAsync(ct);
     }
@@ -268,6 +271,8 @@ public sealed class StaffService(
          * this in two saves would hit it halfway and leave the side with two owners or none. */
         current.Role = StaffRole.CoLeader;
         next.Role = StaffRole.Owner;
+        // The old owner's Tracking send token goes at their next sign-in; the new owner makes their own (#1049).
+        await SenderTokenService.QueueRevokeAsync(db, planId, current.AccountId, SenderTokenService.ReasonOwnerChanged, clock.GetUtcNow(), ct);
 
         activity.Record(planId, "staff.ownershipTransferred", toAccountId.ToString());
         await db.SaveChangesAsync(ct);
@@ -420,6 +425,8 @@ public sealed class StaffService(
             current.Role = StaffRole.CoLeader;
             next.Role = StaffRole.Owner;
             request.CompletedAt = now;
+            // The scheduled send moves to a token of the new owner's own: the old one goes at their next sign-in (#1049).
+            await SenderTokenService.QueueRevokeAsync(db, planId, current.AccountId, SenderTokenService.ReasonOwnerChanged, now, ct);
 
             activity.Record(planId, "staff.takeoverCompleted",
                 $"{request.RequestedByAccountId} took over after 72 hours of silence");

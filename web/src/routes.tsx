@@ -24,6 +24,7 @@ import { CoLeaderInvitePage } from '@/pages/CoLeaderInvitePage'
 import { FactionSettingsPage } from '@/pages/FactionSettingsPage'
 import { RecruitingPage } from '@/pages/RecruitingPage'
 import { RosterPage } from '@/pages/RosterPage'
+import { ReadyPage } from '@/pages/ReadyPage'
 import { RosterImportPage } from '@/pages/RosterImportPage'
 import { PlanStepPeoplePage } from '@/pages/PlanStepPeoplePage'
 import { OverviewPage } from '@/pages/OverviewPage'
@@ -36,6 +37,7 @@ import { PlayerHomePage } from '@/pages/PlayerHomePage'
 import { MapEditorPage } from '@/pages/MapEditorPage'
 import { MapPage } from '@/pages/MapPage'
 import { PlayerMapPage } from '@/pages/PlayerMapPage'
+import { SendPage } from '@/pages/SendPage'
 import { UnitsPage } from '@/pages/UnitsPage'
 
 export const makeQueryClient = () =>
@@ -116,6 +118,11 @@ export const routes: RouteObject[] = [
               /* MP3, the player map view (#1030): anyone on the side; the API filters points and zones
                * by audience, so no guard. */
               { path: 'map/player', element: <PlayerMapPage /> },
+              /* C04 (#1008): where Plan my side ends. Staff only, like the Recruiting page it summarises.
+               * Appended at the END of the group, in issue order. */
+              { path: 'ready', element: <RequireStaff><ReadyPage /></RequireStaff> },
+              /* G01 (#1050): the send check and preview. Staff only: the API refuses a unit leader, and E03 shows. */
+              { path: 'send', element: <RequireStaff><SendPage /></RequireStaff> },
               /* H01 (#1020) for staff, H03 (#1021) for a unit leader. UnitsPage picks by role, so no guard: the
                * API refuses a leader's edit anyway. */
               { path: 'units', element: <UnitsPage /> },

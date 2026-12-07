@@ -326,6 +326,18 @@ public sealed class RadioService(AppDbContext db, IPlanAccess access, ICurrentUs
         return units;
     }
 
+    /// <summary>
+    /// The side's radio conflicts, for the send check (G01). The same planner as the Radio page, so the check
+    /// and the page cannot name different conflicts. It checks no access: the caller has done that.
+    /// </summary>
+    public async Task<IReadOnlyList<RadioConflict>> ConflictsForAsync(Guid planId, CancellationToken ct = default)
+    {
+        FactionPlan plan = await db.FactionPlans.AsNoTracking().FirstAsync(p => p.Id == planId, ct);
+        RadioRegion region = RadioChannels.Region(plan.RadioRegion) ?? RadioChannels.Us;
+        List<RadioNet> nets = await db.RadioNets.AsNoTracking().Where(n => n.FactionPlanId == planId).ToListAsync(ct);
+        return RadioPlanner.Conflicts(region, plan.MarshalChannel, nets.Select(Shape).ToList());
+    }
+
     private static NetChannels Shape(RadioNet n) => new(n.Id, n.Name, n.PrimaryChannel, n.AlternateChannel);
     private static ChannelDto? Dto(RadioChannel? c) => c is null ? null : new(c.Id, c.Label, c.FrequencyMHz, c.NeedsLicense, c.LowPower);
     private static ChannelDto Unknown(string id) => new(id, id, 0m, false, false);

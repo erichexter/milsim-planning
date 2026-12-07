@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router'
-import { publicGet, type JoinPageView } from '../lib/api'
+import { get, post, publicGet, type JoinPageView, type MyJoinState } from '../lib/api'
 import { JoinForm } from '../components/JoinForm'
+import { JoinStates } from '../components/JoinStates'
 import { BluforMark } from '../components/ui'
 
 function dates(view: JoinPageView): string | null {
@@ -20,12 +21,18 @@ function dates(view: JoinPageView): string | null {
 export function JoinPage() {
   const { slug = '' } = useParams()
   const [view, setView] = useState<JoinPageView | null>(null)
+  const [mine, setMine] = useState<MyJoinState | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     publicGet<JoinPageView>(`/join/${slug}`)
       .then(setView)
       .catch(() => { setError('That link does not work.') })
+
+    /* ONLY FOR SOMEBODY SIGNED IN. The page works without this and most people arriving from a
+       Facebook post have no account at all, so a failure here is the normal case and must not
+       touch what they see. */
+    get<MyJoinState>(`/join/${slug}/me`).then(setMine).catch(() => { setMine(null) })
   }, [slug])
 
   if (error) {
@@ -47,6 +54,26 @@ export function JoinPage() {
   /* The board uses the long name once, in the hero, and the short one everywhere below it.
      A player reads "Task Force Raven" at the top and "Raven" six times after that. */
   const short = view.shortName ?? view.sideName
+  /* THE ACTION BUTTONS DO REAL THINGS. For a while this mounted JoinStates with no handler, so
+     "Confirm my place", "No thanks", "Leave the waitlist" and "Join the waitlist" all rendered
+     and did nothing. Every component test passed because each supplied its own spy; only
+     pressing the button on the real page shows it. */
+  async function act(what: 'accept' | 'leave' | 'join') {
+    if (!mine) return
+    const path =
+      what === 'join' ? `/join/${slug}`
+      : what === 'accept' ? `/join/offers/${mine.planId}/accept`
+      : `/join/offers/${mine.planId}/leave`
+    if (what !== 'join' && !mine.planId) return
+    await post(path, what === 'join' ? {} : undefined)
+    /* ASK AGAIN rather than guess the next state. Declining an offer hands the place to the
+       next person and puts this one back at a number; only the server knows which. */
+    setMine(await get<MyJoinState>(`/join/${slug}/me`))
+  }
+
+  const states = mine
+    ? <JoinStates state={mine} invitedBy={view.invitedBy} onAction={act} />
+    : null
 
   return (
     <main data-testid="join-page">
@@ -98,7 +125,7 @@ export function JoinPage() {
               <h2 className="text-lg font-semibold text-fg">{short} places</h2>
               <div className="mt-2 rounded-lg border border-line bg-raised p-4">
                 <p className="font-medium text-fg">
-                  {view.placesLeft} places left on {short}
+                  {view.placesLeft} {view.placesLeft === 1 ? 'place' : 'places'} left on {short}
                 </p>
                 <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-line">
                   <div
@@ -141,27 +168,39 @@ export function JoinPage() {
         </div>
 
         <aside className="rounded-lg border border-line bg-panel p-5" data-testid="join-form">
-          <h2 className="text-lg font-semibold text-fg">Join {short}</h2>
-          {view.isOpen && (
+          {/* NO "JOIN RAVEN" HEADING OVER "YOU JOINED RAVEN". Somebody already on the side,
+              or waiting, is not being asked to sign up, and a sign-up heading above their own
+              state reads as though the join did not take. */}
+          {!states && <h2 className="text-lg font-semibold text-fg">Join {short}</h2>}
+          {!states && view.isOpen && (
             <p className="mt-2 text-sm text-muted">
               One account for BLUFOR Planning and BLUFOR Tracking. New or returning: use the email
               you signed up with.
             </p>
           )}
 
-          <JoinForm
-            slug={slug}
-            sideName={short}
-            isOpen={view.isOpen}
-            invitedBy={view.invitedBy}
-          />
+          {/* A STATE REPLACES THE FORM. Showing somebody who is already on the side a form to
+              join it again is how a person ends up unsure whether their place is real. */}
+          {states ? (
+            states
+          ) : (
+            <JoinForm
+              slug={slug}
+              sideName={short}
+              isOpen={view.isOpen}
+              invitedBy={view.invitedBy}
+            />
+          )}
 
           {/* WHO SEES WHAT, said before anybody types anything. A player handing over a name and
-              a callsign deserves to know where each one goes, while they can still decide. */}
+              a callsign deserves to know where each one goes, while they can still decide.
+              Not shown to somebody who has already decided. */}
+          {!states && (
           <p className="mt-5 text-xs text-muted" data-testid="who-sees-what">
             Players on {short} see your name, callsign, team and squad. {short}'s
             co-leaders and your unit leaders see your email. OPFOR sees nothing.
           </p>
+          )}
         </aside>
       </div>
     </main>

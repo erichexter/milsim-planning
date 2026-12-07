@@ -33,8 +33,13 @@ public sealed class RecruitingService(
         await SettleOffersAsync(planId, ct);
         FactionPlan plan = await PlanAsync(planId, ct);
 
+        /* PEOPLE, NOT NAMES. An unclaimed place has no address, so nobody is behind it yet, and
+         * it is counted below as a place to claim. Grouping every row by status counted it twice:
+         * once here as somebody on the side, once as a place. The board reads "164 on Raven, 17
+         * places to claim" as two different things, and the roster screen already excludes
+         * places, so this one number disagreed with it about how big the side is. */
         var counts = await db.EventPlayers
-            .Where(p => p.FactionPlanId == planId)
+            .Where(p => p.FactionPlanId == planId && p.Email != null)
             .GroupBy(p => p.Status)
             .Select(g => new { Status = g.Key, Count = g.Count() })
             .ToListAsync(ct);
@@ -174,6 +179,59 @@ public sealed class RecruitingService(
             Taken: taken,
             ClosesAt: plan.JoinLinkClosesAt,
             ApproveOffListJoins: plan.ApproveOffListJoins);
+    }
+
+    /// <summary>
+    /// Where the person asking stands with this side (#1006).
+    ///
+    /// <para>Signed in, and about themselves only. A person who is not on the side at all gets
+    /// the public facts and a status of "none", which is what P03's "full" and "closed" cards
+    /// are drawn for.</para>
+    /// </summary>
+    public async Task<MyJoinState> MyStateAsync(string slug, CancellationToken ct)
+    {
+        Account account = await gate.RequireAsync(ct);
+
+        FactionPlan? plan = await db.FactionPlans.AsNoTracking()
+            .FirstOrDefaultAsync(p => p.JoinSlug == slug, ct);
+        if (plan is null) throw new ApiProblemException(404, "noSuchLink", "That link does not work.");
+
+        DateTimeOffset now = clock.GetUtcNow();
+        int taken = await PlacesTakenAsync(plan.Id, ct);
+
+        EventPlayer? mine = await db.EventPlayers.AsNoTracking()
+            .FirstOrDefaultAsync(p => p.FactionPlanId == plan.Id && p.Email == account.Email, ct);
+
+        int? position = null;
+        if (mine is { Status: RosterStatus.Waitlisted })
+        {
+            /* COUNTED THE SAME WAY THE OFFERS ARE HANDED OUT: longest wait first, then id. A
+             * position worked out any other way is a number that does not predict anything, and
+             * the one thing a person on a waitlist can be told is that waiting is how you get
+             * in. */
+            DateTimeOffset theirs = mine.JoinedByLinkAt ?? DateTimeOffset.MaxValue;
+            position = 1 + await db.EventPlayers.AsNoTracking()
+                .Where(p => p.FactionPlanId == plan.Id
+                            && p.Status == RosterStatus.Waitlisted
+                            && ((p.JoinedByLinkAt ?? DateTimeOffset.MaxValue) < theirs
+                                || ((p.JoinedByLinkAt ?? DateTimeOffset.MaxValue) == theirs && p.Id.CompareTo(mine.Id) < 0)))
+                .CountAsync(ct);
+        }
+
+        return new MyJoinState(
+            PlanId: mine is null ? null : plan.Id,
+            SideName: plan.SideName,
+            ShortName: plan.ShortName,
+            EventName: plan.EventName,
+            Status: mine?.Status.ToString() ?? "none",
+            LinkIsOpen: IsLinkOpen(plan, now),
+            LinkClosedAt: plan.JoinLinkClosedAt ?? plan.JoinLinkClosesAt,
+            SideIsFull: plan.Cap is { } cap && taken >= cap,
+            WaitlistWhenFull: plan.WaitlistWhenFull,
+            WaitlistPosition: position,
+            OfferExpiresAt: mine?.OfferExpiresAt,
+            Callsign: mine?.Callsign,
+            SentToTracking: plan.Status == PlanStatus.InTracking);
     }
 
     /// <summary>
@@ -354,6 +412,47 @@ public sealed class RecruitingService(
     }
 
     /// <summary>Take an offered place.</summary>
+    /// <summary>
+    /// "No thanks" on P03b, and "Leave the waitlist" above it. Both let somebody out.
+    ///
+    /// <para>DECLINING AN OFFER FREES THE PLACE AT ONCE. The alternative is letting it sit until
+    /// the offer expires, which holds a place nobody wants while the next person on the list
+    /// waits for a timer. Saying no is the fastest way to help them.</para>
+    ///
+    /// <para>Leaving the waitlist is the same action from a different state, so it is one
+    /// method: a person is telling the side they are not coming.</para>
+    /// </summary>
+    public async Task LeaveAsync(Guid planId, CancellationToken ct)
+    {
+        Account account = await gate.RequireAsync(ct);
+
+        /* The caller's own row first, as AcceptOfferAsync does, so a real plan id and a made-up
+         * one answer the same way. */
+        EventPlayer? row = await db.EventPlayers
+            .FirstOrDefaultAsync(p => p.FactionPlanId == planId && p.Email == account.Email, ct);
+
+        if (row is null)
+            throw new ApiProblemException(404, "notOnThisSide", "You are not on this side.");
+
+        if (row.Status is not (RosterStatus.Waitlisted or RosterStatus.Offered))
+        {
+            /* SOMEBODY ON THE SIDE DOES NOT LEAVE THROUGH THIS DOOR. Taking a confirmed player
+             * off their side with one unconfirmed tap is a different action with a different
+             * screen, and the boards do not draw it here. */
+            throw new ApiProblemException(409, "notWaiting",
+                "You are not waiting for a place on this side.");
+        }
+
+        bool wasOffered = row.Status == RosterStatus.Offered;
+        row.Status = RosterStatus.Lapsed;
+        row.OfferExpiresAt = null;
+        await db.SaveChangesAsync(ct);
+
+        /* A DECLINED OFFER IS A FREE PLACE NOW. Settling hands it to the next person on the
+         * waitlist in the same request, rather than leaving it until a timer notices. */
+        if (wasOffered) await SettleOffersAsync(planId, ct);
+    }
+
     public async Task<JoinOutcome> AcceptOfferAsync(Guid planId, CancellationToken ct)
     {
         Account account = await gate.RequireAsync(ct);
@@ -535,6 +634,30 @@ public sealed record JoinPageView(
     DateTimeOffset? ClosesAt = null, bool ApproveOffListJoins = true);
 
 public sealed record JoinOutcome(Guid PlanId, RosterStatus Status, bool AlreadyOnTheList);
+
+/// <summary>
+/// Where one person stands with one side (#1006, boards P03, P03b and P04).
+///
+/// <para>THIS IS ABOUT THE PERSON ASKING, and nobody else. A waitlist position is their own place
+/// in the queue, not a list of who is ahead of them. Somebody waiting may not see the roster.</para>
+/// </summary>
+public sealed record MyJoinState(
+    Guid? PlanId,
+    string SideName,
+    string? ShortName,
+    string EventName,
+    string Status,
+    bool LinkIsOpen,
+    DateTimeOffset? LinkClosedAt,
+    bool SideIsFull,
+    bool WaitlistWhenFull,
+    /* P03b: "You are 3rd on the waitlist." Their own number, counted the same way the offers
+     * are handed out, so the number means what it says. */
+    int? WaitlistPosition,
+    DateTimeOffset? OfferExpiresAt,
+    string? Callsign,
+    /* P04's third line: "When BARON sends Raven, Raven opens in BLUFOR Tracking; we email you." */
+    bool SentToTracking);
 
 /// <summary>One row of C03b (#1002).</summary>
 public sealed record PlaceRow(
