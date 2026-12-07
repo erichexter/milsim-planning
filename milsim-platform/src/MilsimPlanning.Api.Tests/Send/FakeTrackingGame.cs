@@ -51,6 +51,7 @@ public sealed class FakeTrackingGame
         public Guid Id = Guid.NewGuid(); public int Wire; public string Name = ""; public string? Location; public DateTimeOffset StartsAt; public string State = "Scheduled";
         public string OwnerEmail = ""; public List<Member> Members = []; public List<Unit> Units = []; public List<Poi> Pois = []; public List<JsonElement> Zones = [];
         public Dictionary<string, JsonElement> Orders = []; public List<(Guid Id, string Kind, int MaxUses, DateTimeOffset ExpiresAt)> Codes = []; public Dictionary<Guid, int> CodeUses = []; public JsonElement? Boundary; public JsonElement Grid = Default.Grid; public JsonElement? Basemap;
+        public Dictionary<string, string> Planning = [];
     }
     private static class Default
     {
@@ -266,6 +267,7 @@ public sealed class FakeTrackingGame
         string? callsign = r.TryGetProperty("callsign", out JsonElement c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
         Game g = NewGame(name, r.TryGetProperty("location", out JsonElement l) && l.ValueKind == JsonValueKind.String ? l.GetString() : null,
             r.GetProperty("startsAt").GetDateTimeOffset(), OwnerEmail, callsign ?? "Player-1A2B");
+        if (!TakePlanning(g, r, out HttpResponseMessage? refused)) return refused!;
         return Json(201, new
         {
             id = g.Id, wireId = g.Wire, name = g.Name, location = g.Location, startsAt = g.StartsAt, state = g.State,
@@ -299,6 +301,7 @@ public sealed class FakeTrackingGame
     private HttpResponseMessage EditEvent(Game g, string body)
     {
         using JsonDocument d = JsonDocument.Parse(body);
+        if (!TakePlanning(g, d.RootElement, out HttpResponseMessage? refused)) return refused!;
         if (d.RootElement.TryGetProperty("startsAt", out JsonElement s) && s.ValueKind == JsonValueKind.String && s.GetDateTimeOffset() != g.StartsAt)
         {
             DateTimeOffset was = g.StartsAt;
@@ -310,6 +313,20 @@ public sealed class FakeTrackingGame
     }
 
     public int EditCalls { get; private set; }
+
+    /// <summary>T3: the four planning fields, with Tracking's one rule: a URL must start with the Planning prefix.</summary>
+    private bool TakePlanning(Game g, JsonElement r, out HttpResponseMessage? refused)
+    {
+        refused = null;
+        foreach (string f in new[] { "planningEventId", "planningUrl", "planningSide", "planningEventName" })
+            if (r.TryGetProperty(f, out JsonElement v) && v.ValueKind != JsonValueKind.Null) g.Planning[f] = v.ToString();
+        if (g.Planning.TryGetValue("planningUrl", out string? u) && !u.StartsWith("https://blufor.hexception.com/plan/", StringComparison.Ordinal))
+        { g.Planning.Remove("planningUrl"); refused = Json(400, new { error = "Bad plan link.", reason = "planningUrl" }); return false; }
+        return true;
+    }
+
+    /// <summary>What the game holds of the Planning link (T3); empty when none was sent.</summary>
+    public IReadOnlyDictionary<string, string> PlanningOf(Guid id) { lock (_gate) return new Dictionary<string, string>(_games.Single(g => g.Id == id).Planning); }
 
     /// <summary>T5: rename one unit. Two siblings may not share a name, as in Tracking's create.</summary>
     private HttpResponseMessage RenameUnit(Game g, int wire, string body)

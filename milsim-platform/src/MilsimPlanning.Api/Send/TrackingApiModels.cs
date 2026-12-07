@@ -1,14 +1,35 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace MilsimPlanning.Api.Send;
 
 // ── Requests: what Planning sends. Names and shapes are Tracking's (airsoft-app 10db35a). ─────────
 
 public sealed record CreateTrackingEvent(string Name, string? Location, DateTimeOffset StartsAt, int SessionCount = 1,
-    int? CenterLatE7 = null, int? CenterLonE7 = null, string? Callsign = null);
+    int? CenterLatE7 = null, int? CenterLonE7 = null, string? Callsign = null, TrackingPlanningLink? Link = null)
+{
+    // Flat on the wire (T3): four optional fields. Absent, not null, when there is no link, so a Tracking
+    // without events.planningLink sees the same body as before.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Guid? PlanningEventId => Link?.EventId;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? PlanningUrl => Link?.Url;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? PlanningSide => Link?.Side;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? PlanningEventName => Link?.EventName;
+    [JsonIgnore] public TrackingPlanningLink? Link { get; init; } = Link;
+}
+
+/// <summary>T3: where a game was planned. <c>Url</c> must start with <see cref="TrackingCaps.PlanningUrlPrefix"/>; Tracking refuses any other.</summary>
+public sealed record TrackingPlanningLink(Guid EventId, string Url, string Side, string EventName);
 
 /// <summary>Every field optional: Tracking's edit is a patch (absent = unchanged).</summary>
-public sealed record EditTrackingEvent(string? Name = null, string? Location = null, DateTimeOffset? StartsAt = null, int? SessionCount = null);
+public sealed record EditTrackingEvent(string? Name = null, string? Location = null, DateTimeOffset? StartsAt = null, int? SessionCount = null,
+    TrackingPlanningLink? Link = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Guid? PlanningEventId => Link?.EventId;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? PlanningUrl => Link?.Url;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? PlanningSide => Link?.Side;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? PlanningEventName => Link?.EventName;
+    [JsonIgnore] public TrackingPlanningLink? Link { get; init; } = Link;
+}
 
 public sealed record TrackingRosterRow(string Email, string Callsign, string? Unit, string Role, int? PlatoonColor = null);
 
@@ -115,6 +136,9 @@ public static class TrackingFeatures
 
     /// <summary>T1 (BUILD-PLAN section 4). Tracking master does not have it, so every briefing call asks /meta first.</summary>
     public const string Briefing = "events.briefing";
+
+    /// <summary>T3 (BUILD-PLAN section 4): the four <c>planning*</c> fields on a game. Until /meta lists it, the send leaves the link out.</summary>
+    public const string PlanningLink = "events.planningLink";
 
     /// <summary>T5 (BUILD-PLAN section 4): <c>PUT /events/{id}/units/{wire}</c>. Until /meta lists it, G06 greys out a unit rename.</summary>
     public const string UnitsRename = "units.rename";
