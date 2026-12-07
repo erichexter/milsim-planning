@@ -48,7 +48,8 @@ public class ImportPreviewTests(PostgreSqlFixture pg) : IClassFixture<PostgreSql
     [Fact]
     public async Task A_preview_reads_the_rows_and_writes_nothing()
     {
-        (Person owner, Guid planId) = await _f.NewPlanAsync();
+        // The short name is what the Team column is matched against (#1227): the fixture says Raven.
+        (Person owner, Guid planId) = await _f.NewPlanAsync(shortName: "Raven");
 
         using HttpResponseMessage res =
             await owner.Client.PostAsync($"api/plans/{planId}/import/preview", File(Csv, "roster.csv"));

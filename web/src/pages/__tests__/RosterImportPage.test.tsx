@@ -54,7 +54,7 @@ beforeEach(() => {
 
 interface Calls { preview: string[]; commit: string[] }
 
-function mount(preview: ImportPreview = PREVIEW) {
+function mount(preview: ImportPreview = PREVIEW, links: { name: string; token: string }[] = []) {
   const calls: Calls = { preview: [], commit: [] }
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url
@@ -68,7 +68,7 @@ function mount(preview: ImportPreview = PREVIEW) {
     }
     if (url.startsWith('/plan/api/plans/p1/import/commit')) {
       calls.commit.push(url)
-      return json({ added: 6, updated: 31, placesToClaim: 0, links: [], emailed: 0 })
+      return json({ added: 6, updated: 31, placesToClaim: links.length, links, emailed: 0 })
     }
     throw new Error(`Unexpected fetch: ${url}`)
   })
@@ -183,5 +183,42 @@ describe('Import players from a CSV: match columns and check rows (#1001)', () =
     await userEvent.click(within(await screen.findByTestId('email-now')).getByRole('checkbox'))
     await userEvent.click(screen.getByRole('button', { name: 'Add 6, update 31' }))
     expect(calls.commit[0]).toContain('email=true')
+  })
+  it('shows each claim link after the import, with copy one, copy all and download (#1228)', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const createObjectURL = vi.fn(() => 'blob:x')
+    Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, configurable: true })
+    Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true })
+
+    mount(PREVIEW, [{ name: 'Dana Ruiz', token: 'tokA' }, { name: 'Omar Haddad', token: 'tokB' }])
+    await upload()
+    await userEvent.click(await screen.findByRole('button', { name: 'Check 40 rows' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add 6, update 31' }))
+
+    const box = await screen.findByTestId('claim-links')
+    expect(within(box).getByText(/\/plan\/claim\/tokA/)).toBeInTheDocument()
+    expect(within(box).getByText(/\/plan\/claim\/tokB/)).toBeInTheDocument()
+
+    await userEvent.click(within(box).getByRole('button', { name: 'Copy the link for Omar Haddad' }))
+    expect(writeText).toHaveBeenLastCalledWith(expect.stringMatching(/\/plan\/claim\/tokB$/))
+
+    await userEvent.click(within(box).getByRole('button', { name: /Copy all/ }))
+    const all = String(writeText.mock.calls.at(-1)?.[0])
+    expect(all).toContain('Dana Ruiz\t')
+    expect(all).toContain('/plan/claim/tokA')
+    expect(all).toContain('/plan/claim/tokB')
+
+    await userEvent.click(within(box).getByRole('button', { name: /Download/ }))
+    expect(createObjectURL).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows no claim link box when the import made no places to claim', async () => {
+    mount()
+    await upload()
+    await userEvent.click(await screen.findByRole('button', { name: 'Check 40 rows' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add 6, update 31' }))
+    await screen.findByTestId('import-done')
+    expect(screen.queryByTestId('claim-links')).not.toBeInTheDocument()
   })
 })

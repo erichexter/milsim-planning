@@ -70,7 +70,9 @@ public sealed class ImportService(AppDbContext db, IPlanAccess access)
 
         return new ImportOptions
         {
-            SideFilter = allSides ? null : plan.ShortName,
+            /* A plan with no short name is ordinary (#1227, M1). Falling back to the side name keeps the
+             * filter on, so a ticket export for two sides never lands whole on one roster. */
+            SideFilter = allSides ? null : string.IsNullOrWhiteSpace(plan.ShortName) ? plan.SideName : plan.ShortName,
             /* OfType<string>() rather than a cast: it drops the nulls instead of promising there
               * are none. A plan with no short name is ordinary, and the library must not be handed
               * a null synonym to match sides against. */

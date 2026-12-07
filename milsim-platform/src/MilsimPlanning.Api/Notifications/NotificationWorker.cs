@@ -77,6 +77,9 @@ public sealed class NotificationWorker(INotificationQueue queue, IServiceProvide
             case TakeoverRequestedJob takeover:
                 await email.SendAsync(BuildTakeoverRequested(takeover), ct);
                 break;
+            case JoinDecisionJob decision:
+                await email.SendAsync(BuildJoinDecision(decision), ct);
+                break;
             case SendOnHoldJob hold:
                 await email.SendAsync(BuildSendOnHold(hold), ct);
                 break;
@@ -123,6 +126,48 @@ public sealed class NotificationWorker(INotificationQueue queue, IServiceProvide
             HeaderSafe(subject),
             EmailHtml.Paragraphs(subject, $"{line1}\n\n{line2}\n\n{line3}", "BLUFOR Planning."),
             $"{line1}\n\n{line2}\n\n{line3}\n\nBLUFOR Planning.");
+    }
+
+    /// <summary>
+    /// The email behind "we email you" on the join screens (#1232). Each kind says what happened and
+    /// what to do next. An offer also says when it ends, because it lapses and the next person moves up.
+    /// </summary>
+    internal static OutgoingEmail BuildJoinDecision(JoinDecisionJob job)
+    {
+        string subject;
+        string line1;
+        string line2;
+        switch (job.Kind)
+        {
+            case "approved":
+                subject = $"You are on {job.SideName}";
+                line1 = $"A leader approved you for {job.SideName} at {job.EventName}.";
+                line2 = "You are on the side. Open the link to see your squad and the briefing.";
+                break;
+            case "offered":
+                string until = job.OfferExpiresAt is { } t ? t.UtcDateTime.ToString("dddd d MMMM, HH:mm 'UTC'") : "soon";
+                subject = $"A place opened on {job.SideName}";
+                line1 = $"A place opened on {job.SideName} at {job.EventName}, and it is held for you.";
+                line2 = $"Open the link and accept it before {until}. After that the place goes to the next person.";
+                break;
+            case "waitlisted":
+                subject = $"{job.SideName} is full: you are on the waitlist";
+                line1 = $"A leader approved you for {job.SideName} at {job.EventName}, but the side filled up first.";
+                line2 = "You are on the waitlist. We email you again if a place opens.";
+                break;
+            default:
+                subject = $"Your request to join {job.SideName}";
+                line1 = $"A leader did not accept your request to join {job.SideName} at {job.EventName}.";
+                line2 = "Your event ticket is not affected. Ask the leader if you have a question.";
+                break;
+        }
+
+        string greeting = $"Hello {job.RecipientName},";
+        string text = $"{greeting}\n\n{line1}\n\n{line2}" + (job.JoinUrl is null ? "" : $"\n\n{job.JoinUrl}") + "\n\nBLUFOR Planning.";
+        string[] html = job.JoinUrl is null
+            ? [greeting, line1, line2, "BLUFOR Planning."]
+            : [greeting, line1, line2, job.JoinUrl, "BLUFOR Planning."];
+        return new OutgoingEmail(job.RecipientEmail, HeaderSafe(subject), EmailHtml.Paragraphs(subject, html), text);
     }
 
     /// <summary>G02b: a scheduled send is on hold. It names the row, the time it must pass by, and where to fix it.</summary>
