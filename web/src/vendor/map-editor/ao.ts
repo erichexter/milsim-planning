@@ -3,7 +3,7 @@
  * Every change for Planning is marked PLANNING CHANGE; everything else is Tracking's code as it was.
  * Do not fix things here: fix them in airsoft-app, then copy again. */
 import maplibregl from './maplibre'; // PLANNING CHANGE: the CSP build, see maplibre.ts
-import { usngFor } from './usng';
+import { usngFor } from '@erichexter/map-editor/map/usng'; // PLANNING CHANGE: from the package, same file
 import type { GeoPolygon, GridConfig, GridLabelSize, Route, Zone, Structure, Street } from './api';
 
 export { usngFor };
@@ -11,7 +11,7 @@ import {
   placeLabels, labelRect, longestSegmentPerName, cullTactical,
   TACTICAL_PRIORITY, TACTICAL_BUDGET, TERRAIN_BUDGET,
   type LabelKind, type Rect, type TacticalCandidate,
-} from './labelCull';
+} from '@erichexter/map-editor/map/labelCull'; // PLANNING CHANGE: from the package, same file
 
 // WEB-5 — AO map overlays shared by the Editor (authoring) and Gameplan (read-only render):
 //   1. the play-area boundary  — a bright outline plus a dimmed shade over everything OUTSIDE it,

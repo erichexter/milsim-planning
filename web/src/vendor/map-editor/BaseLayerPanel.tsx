@@ -7,7 +7,7 @@ import { api, type EventBasemap } from './api';
 import {
   type BasemapErrors, type BasemapField, type BasemapForm, parseZoom, probeTileUrl, probeZoom, problemCount, summaryLine,
   urlHasKey, validateBasemapForm, NAME_MAX, ATTRIBUTION_MAX,
-} from './eventBasemapForm';
+} from '@erichexter/map-editor/map/eventBasemapForm'; // PLANNING CHANGE: from the package, same file
 
 const DOCS_URL = 'https://hexception.com/apps/blufor/docs/base-layer';
 const EMPTY_FORM: BasemapForm = { tileUrl: '', name: '', attribution: '', minZoom: '0', maxZoom: '18' };

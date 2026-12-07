@@ -14,6 +14,7 @@
     "shots": "node ../tools/shots.mjs"
   },
   "dependencies": {
+    "@erichexter/map-editor": "0.1.0",
     "@fontsource/inter": "5.2.5",
     "@fontsource/jetbrains-mono": "5.2.5",
     "@tanstack/react-query": "^5.90.21",

@@ -129,6 +129,15 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, wolf-prime]
     timeout-minutes: 15
+    # A job's own `permissions` replace the workflow's, so contents is named again. This job needs no
+    # pull-requests write; it needs packages read to install @erichexter/map-editor (#1046).
+    permissions:
+      contents: read
+      packages: read
+    env:
+      # web/.npmrc reads this to sign in to GitHub Packages for the @erichexter scope. The token is the
+      # job's own and can read only what the package's "Manage Actions access" lets this repository read.
+      NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     defaults:
       run:
         working-directory: web
@@ -171,7 +180,14 @@ jobs:
     runs-on: [self-hosted, Linux, X64, wolf-prime]
     needs: [api, web]
     timeout-minutes: 25
+    # Same as the web job: the install and the image build both need to read @erichexter/map-editor. This
+    # job also posts the screenshot comment, so pull-requests stays write.
+    permissions:
+      contents: read
+      packages: read
+      pull-requests: write
     env:
+      NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       COMPOSE_PROJECT_NAME: planning-ci-${{ github.run_id }}-${{ github.run_attempt }}
       # Empty = Docker picks a free loopback port for each.
       PLANNING_DEV_PORT: ''
