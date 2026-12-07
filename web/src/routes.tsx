@@ -34,6 +34,7 @@ import { AnnouncementsPage } from '@/pages/AnnouncementsPage'
 import { PlayerHomePage } from '@/pages/PlayerHomePage'
 import { MapEditorPage } from '@/pages/MapEditorPage'
 import { MapPage } from '@/pages/MapPage'
+import { UnitsPage } from '@/pages/UnitsPage'
 
 export const makeQueryClient = () =>
   new QueryClient({
@@ -109,6 +110,9 @@ export const routes: RouteObject[] = [
               { path: 'map/edit', element: <RequireStaff><MapEditorPage /></RequireStaff> },
               /* MP1, the map at a glance (#1027). Staff only, like the editor. */
               { path: 'map', element: <RequireStaff><MapPage /></RequireStaff> },
+              /* H01, the Units builder (#1020). Staff only: it edits the structure. The view-only
+               * unit-leader screen (H03) is #1021. */
+              { path: 'units', element: <RequireStaff><UnitsPage /></RequireStaff> },
             ],
           },
           /* C03 and C03c (#1001), step 3 of Plan my side. It is a WIZARD step, not a

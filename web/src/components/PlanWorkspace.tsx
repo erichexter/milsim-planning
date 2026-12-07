@@ -41,12 +41,14 @@ const NAV: NavItem[] = [
   { to: '', label: 'Overview', icon: Home, end: true },
   { to: 'recruiting', label: 'Recruiting', icon: UserPlus },
   { to: 'roster', label: 'Roster', icon: Users },
+  /* H01, the Units builder (#1020). Editing is staff only (RequireStaff on the route); the link shows
+   * for everyone on the side because H03 (#1021) adds a read-only view for a unit leader. */
+  { to: 'units', label: 'Units', icon: Layers },
   { to: 'map', label: 'Map', icon: Map },
 ]
 
 /** Drawn greyed, not linked: it tells a leader the feature is coming without offering a dead link. */
 const SOON: { label: string; icon: LucideIcon }[] = [
-  { label: 'Units', icon: Layers },
   { label: 'Briefing', icon: BookOpen },
   { label: 'Radio', icon: Radio },
   { label: 'Announcements', icon: Megaphone },
@@ -197,7 +199,6 @@ function PlanTabs({ planId, view }: { planId: string; view: OverviewView }) {
             {label}
           </NavLink>
         ))}
-        <span className="whitespace-nowrap border-b-2 border-transparent pb-2 text-[15px] text-muted/45">Units</span>
       </nav>
     </div>
   )

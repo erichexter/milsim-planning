@@ -333,6 +333,32 @@ export interface UnitsTree {
   platoons: { id: string; name: string; isCommandElement: boolean; squads: { id: string; name: string; players: unknown[] }[] }[]
 }
 
+/* The Units builder hierarchy (H01, #1020): GET /plans/{id}/units → RosterHierarchyDto. One player row
+ * never carries an email; the page shows a callsign and a name only. */
+export interface UnitPlayer {
+  id: string
+  name: string
+  callsign: string | null
+  teamAffiliation: string | null
+  role: string | null
+}
+export interface UnitSquad {
+  id: string
+  name: string
+  players: UnitPlayer[]
+}
+export interface UnitPlatoon {
+  id: string
+  name: string
+  isCommandElement: boolean
+  hqPlayers: UnitPlayer[]
+  squads: UnitSquad[]
+}
+export interface UnitsHierarchy {
+  platoons: UnitPlatoon[]
+  unassignedPlayers: UnitPlayer[]
+}
+
 export interface ConfirmationState {
   confirmed: boolean
   email: string
