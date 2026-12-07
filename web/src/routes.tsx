@@ -36,6 +36,7 @@ import { PlayerHomePage } from '@/pages/PlayerHomePage'
 import { MapEditorPage } from '@/pages/MapEditorPage'
 import { MapPage } from '@/pages/MapPage'
 import { PlayerMapPage } from '@/pages/PlayerMapPage'
+import { SendPage } from '@/pages/SendPage'
 
 export const makeQueryClient = () =>
   new QueryClient({
@@ -115,6 +116,8 @@ export const routes: RouteObject[] = [
               /* MP3, the player map view (#1030): anyone on the side; the API filters points and zones
                * by audience, so no guard. */
               { path: 'map/player', element: <PlayerMapPage /> },
+              /* G01 (#1050): the send check and preview. Staff only: the API refuses a unit leader, and E03 shows. */
+              { path: 'send', element: <RequireStaff><SendPage /></RequireStaff> },
             ],
           },
           /* C03 and C03c (#1001), step 3 of Plan my side. It is a WIZARD step, not a

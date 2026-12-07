@@ -98,6 +98,8 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
     /// </summary>
     private async Task<Seed> SeedAsync()
     {
+        // The owner's own Tracking games (#1050): send/games asks Tracking for them, so Tracking must answer.
+        _f.TrackingApi.On("GET events/mine", 200, "[]");
         (Person owner, Guid planId) = await _f.NewPlanAsync(confirmOwner: true);
 
         Guid sectionId = (await (await owner.Client.PostAsJsonAsync($"api/plans/{planId}/info-sections",

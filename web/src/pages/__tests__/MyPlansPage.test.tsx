@@ -62,6 +62,30 @@ describe('My plans: O04 loading, O05 error, the list', () => {
     expect(screen.getAllByText(/OP: KESTREL RIDGE · Dec 12–13, 2099 · Kestrel Ranch/)).toHaveLength(2)
   })
 
+  it('draws the readiness on a side I lead, in one wording, and on no other row (#1050)', async () => {
+    const ready = { requiredTotal: 8, requiredReady: 8, toLookAt: 2, text: 'Ready · 2 to look at' }
+    const notYet = { requiredTotal: 7, requiredReady: 1, toLookAt: 0, text: '1 of 7 ready' }
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({
+        'GET /plan/api/account': () => json(ACCOUNT),
+        'GET /plan/api/plans': () =>
+          json({
+            lead: [{ ...RAVEN, readiness: ready }, { ...RAVEN, id: 'p3', startsOn: '2099-12-20', endsOn: '2099-12-21', readiness: notYet }],
+            helpPlan: [{ ...RAVEN, id: 'p2', sideName: 'Viper Company', myRole: 'coLeader', readiness: null }],
+            playIn: [],
+          }),
+      }),
+    )
+    renderAt('/plans')
+    const texts = await screen.findAllByTestId('readiness-text')
+    expect(texts.map((t) => t.textContent)).toEqual(['Ready · 2 to look at', '1 of 7 ready'])
+    // The bar says it too, for a screen reader: required rows that are ready, of all of them.
+    const bars = screen.getAllByRole('progressbar', { name: 'Ready to send' })
+    expect(bars.map((b) => [b.getAttribute('aria-valuenow'), b.getAttribute('aria-valuemax')])).toEqual([['8', '8'], ['1', '7']])
+    // The side I only help with has none: a co-leader's row is not theirs to send.
+    expect(screen.getAllByTestId('readiness')).toHaveLength(2)
+  })
+
   it('a signed-out visitor is sent to sign in', async () => {
     localStorage.clear()
     const { router } = renderAt('/plans')
