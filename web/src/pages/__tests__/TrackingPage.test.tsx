@@ -71,6 +71,18 @@ describe('G03: the side in Tracking (#1056)', () => {
     expect(screen.queryByTestId('no-signin-note')).toBeNull()
   })
 
+  it('before game day the card subtitle says before game day (#1212)', async () => {
+    show()
+    expect(await screen.findByTestId('players-subtitle')).toHaveTextContent('From BLUFOR Tracking · before game day')
+  })
+
+  it('on game day the card subtitle does not say before game day (#1212)', async () => {
+    show({ gameDay: { checkedIn: 132, total: 164 } })
+    const sub = await screen.findByTestId('players-subtitle')
+    expect(sub).toHaveTextContent('From BLUFOR Tracking · game day')
+    expect(sub).not.toHaveTextContent(/before game day/i)
+  })
+
   it.each([['In Tracking'], ['Live in Tracking']])('uses the state word %s', async (word) => {
     show({ stateWord: word })
     expect(await screen.findByTestId('state-word')).toHaveTextContent(new RegExp(`^${word}$`))
