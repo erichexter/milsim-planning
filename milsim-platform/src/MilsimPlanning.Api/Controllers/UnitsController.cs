@@ -22,9 +22,37 @@ public sealed class UnitsController(HierarchyService units) : ControllerBase
     public async Task<IActionResult> CreatePlatoon(Guid planId, CreatePlatoonRequest body, CancellationToken ct) =>
         StatusCode(StatusCodes.Status201Created, await units.CreatePlatoonAsync(planId, body, ct));
 
+    [HttpPut("platoons/{platoonId:guid}")]
+    public async Task<IActionResult> RenamePlatoon(Guid planId, Guid platoonId, RenameUnitRequest body, CancellationToken ct)
+    {
+        await units.RenamePlatoonAsync(planId, platoonId, body, ct);
+        return NoContent();
+    }
+
+    [HttpDelete("platoons/{platoonId:guid}")]
+    public async Task<IActionResult> DeletePlatoon(Guid planId, Guid platoonId, CancellationToken ct)
+    {
+        await units.DeletePlatoonAsync(planId, platoonId, ct);
+        return NoContent();
+    }
+
     [HttpPost("platoons/{platoonId:guid}/squads")]
     public async Task<IActionResult> CreateSquad(Guid planId, Guid platoonId, CreateSquadRequest body, CancellationToken ct) =>
         StatusCode(StatusCodes.Status201Created, await units.CreateSquadAsync(planId, platoonId, body, ct));
+
+    [HttpPut("squads/{squadId:guid}")]
+    public async Task<IActionResult> RenameSquad(Guid planId, Guid squadId, RenameUnitRequest body, CancellationToken ct)
+    {
+        await units.RenameSquadAsync(planId, squadId, body, ct);
+        return NoContent();
+    }
+
+    [HttpDelete("squads/{squadId:guid}")]
+    public async Task<IActionResult> DeleteSquad(Guid planId, Guid squadId, CancellationToken ct)
+    {
+        await units.DeleteSquadAsync(planId, squadId, ct);
+        return NoContent();
+    }
 
     [HttpPatch("players/{playerId:guid}/role")]
     public async Task<IActionResult> SetRole(Guid planId, Guid playerId, SetPlayerRoleRequest body, CancellationToken ct)

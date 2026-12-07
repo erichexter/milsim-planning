@@ -19,7 +19,7 @@ public sealed class HierarchyService(AppDbContext db, IPlanAccess access, ICurre
     public async Task<PlatoonCreated> CreatePlatoonAsync(Guid planId, CreatePlatoonRequest request, CancellationToken ct = default)
     {
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
-        string name = Problems.Required(request.Name, "name", "a platoon name", 100);
+        string name = Problems.Required(request.Name, "name", "a platoon name", UnitLimits.MaxName);
 
         int maxOrder = await db.Platoons.Where(p => p.FactionPlanId == planId).MaxAsync(p => (int?)p.Order, ct) ?? 0;
         var platoon = new Platoon { FactionPlanId = planId, Name = name, Order = maxOrder + 1, IsCommandElement = request.IsCommandElement };
@@ -29,10 +29,34 @@ public sealed class HierarchyService(AppDbContext db, IPlanAccess access, ICurre
         return new PlatoonCreated(platoon.Id, platoon.Name, platoon.IsCommandElement);
     }
 
+    /// <summary>Rename a platoon (H01). The Tracking label cap is checked here.</summary>
+    public async Task RenamePlatoonAsync(Guid planId, Guid platoonId, RenameUnitRequest request, CancellationToken ct = default)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        string name = Problems.Required(request.Name, "name", "a platoon name", UnitLimits.MaxName);
+        Platoon platoon = await PlatoonAsync(planId, platoonId, ct);
+        platoon.Name = name;
+        activity.Record(planId, "platoon.renamed", name);
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Delete a platoon and its squads (H01). The players in it are not deleted: the database sets their
+    /// platoon and squad to null, so they return to "Not assigned" rather than vanish.
+    /// </summary>
+    public async Task DeletePlatoonAsync(Guid planId, Guid platoonId, CancellationToken ct = default)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        Platoon platoon = await PlatoonAsync(planId, platoonId, ct);
+        db.Platoons.Remove(platoon);
+        activity.Record(planId, "platoon.deleted", platoon.Name);
+        await db.SaveChangesAsync(ct);
+    }
+
     public async Task<SquadCreated> CreateSquadAsync(Guid planId, Guid platoonId, CreateSquadRequest request, CancellationToken ct = default)
     {
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
-        string name = Problems.Required(request.Name, "name", "a squad name", 100);
+        string name = Problems.Required(request.Name, "name", "a squad name", UnitLimits.MaxName);
         Platoon platoon = await db.Platoons.FirstOrDefaultAsync(p => p.Id == platoonId && p.FactionPlanId == planId, ct)
             ?? throw Problems.NotFound("platoon");
 
@@ -42,6 +66,30 @@ public sealed class HierarchyService(AppDbContext db, IPlanAccess access, ICurre
         activity.Record(planId, "squad.created", $"{name} in {platoon.Name}");
         await db.SaveChangesAsync(ct);
         return new SquadCreated(squad.Id, platoonId, squad.Name);
+    }
+
+    /// <summary>Rename a squad (H01). The Tracking label cap is checked here.</summary>
+    public async Task RenameSquadAsync(Guid planId, Guid squadId, RenameUnitRequest request, CancellationToken ct = default)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        string name = Problems.Required(request.Name, "name", "a squad name", UnitLimits.MaxName);
+        Squad squad = await SquadAsync(planId, squadId, ct);
+        squad.Name = name;
+        activity.Record(planId, "squad.renamed", name);
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Delete a squad (H01). Its players are not deleted: the database sets their squad to null, so they
+    /// stay on the side and return to their platoon's unassigned players.
+    /// </summary>
+    public async Task DeleteSquadAsync(Guid planId, Guid squadId, CancellationToken ct = default)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        Squad squad = await SquadAsync(planId, squadId, ct);
+        db.Squads.Remove(squad);
+        activity.Record(planId, "squad.deleted", squad.Name);
+        await db.SaveChangesAsync(ct);
     }
 
     public async Task SetPlayerRoleAsync(Guid planId, Guid playerId, SetPlayerRoleRequest request, CancellationToken ct = default)
@@ -122,6 +170,93 @@ public sealed class HierarchyService(AppDbContext db, IPlanAccess access, ICurre
         await db.SaveChangesAsync(ct);
         foreach (SquadChangeJob job in jobs) await notifications.EnqueueAsync(job, ct);
         return players.Count;
+    }
+
+    /// <summary>
+    /// Set the whole unit structure at once (#1022, the assistant's <c>set_units</c>). The list is the
+    /// side's platoons and squads in order: a unit with an id is kept and renamed, a unit with no id is
+    /// made, and a unit left out is deleted. Players in a deleted unit are not deleted; the database
+    /// returns them to "Not assigned". Nothing changes if any name is refused or any id is not on the side.
+    /// </summary>
+    public async Task<RosterHierarchyDto> SetUnitsAsync(Guid planId, IReadOnlyList<SetUnitsPlatoon> platoons, CancellationToken ct = default)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        platoons ??= [];
+
+        // Validate every name BEFORE any change, so a bad one anywhere leaves the side untouched.
+        foreach (SetUnitsPlatoon p in platoons)
+        {
+            Problems.Required(p.Name, "name", "a platoon name", UnitLimits.MaxName);
+            foreach (SetUnitsSquad s in p.Squads ?? []) Problems.Required(s.Name, "name", "a squad name", UnitLimits.MaxName);
+        }
+
+        List<Platoon> existing = await db.Platoons
+            .Include(p => p.Squads)
+            .Where(p => p.FactionPlanId == planId)
+            .ToListAsync(ct);
+
+        // Every id the caller names must already be on THIS side, or the whole call is refused.
+        var existingPlatoons = existing.ToDictionary(p => p.Id);
+        var existingSquads = existing.SelectMany(p => p.Squads).ToDictionary(s => s.Id);
+        foreach (SetUnitsPlatoon p in platoons)
+        {
+            if (p.Id is { } pid && !existingPlatoons.ContainsKey(pid)) throw Problems.NotFound("platoon");
+            foreach (SetUnitsSquad s in p.Squads ?? [])
+                if (s.Id is { } sid && !existingSquads.ContainsKey(sid)) throw Problems.NotFound("squad");
+        }
+
+        // Delete platoons the caller left out. The cascade removes their squads and frees their players.
+        var keptPlatoonIds = platoons.Where(p => p.Id is not null).Select(p => p.Id!.Value).ToHashSet();
+        foreach (Platoon p in existing.Where(p => !keptPlatoonIds.Contains(p.Id)))
+            db.Platoons.Remove(p);
+
+        int order = 0;
+        foreach (SetUnitsPlatoon p in platoons)
+        {
+            string name = p.Name!.Trim();
+            Platoon platoon;
+            if (p.Id is { } pid)
+            {
+                platoon = existingPlatoons[pid];
+                platoon.Name = name;
+                platoon.IsCommandElement = p.IsCommandElement;
+                platoon.Order = ++order;
+            }
+            else
+            {
+                platoon = new Platoon { FactionPlanId = planId, Name = name, IsCommandElement = p.IsCommandElement, Order = ++order };
+                db.Platoons.Add(platoon);
+            }
+
+            List<SetUnitsSquad> squads = p.Squads ?? [];
+            var keptSquadIds = squads.Where(s => s.Id is not null).Select(s => s.Id!.Value).ToHashSet();
+            // Delete squads the caller left out of this platoon.
+            foreach (Squad s in platoon.Squads.Where(s => !keptSquadIds.Contains(s.Id)).ToList())
+                db.Squads.Remove(s);
+
+            int squadOrder = 0;
+            foreach (SetUnitsSquad s in squads)
+            {
+                string squadName = s.Name!.Trim();
+                if (s.Id is { } sid)
+                {
+                    Squad squad = existingSquads[sid];
+                    /* A squad id from a DIFFERENT platoon is still refused: moving a squad between
+                     * platoons is not what "set" means, and it would strand the squad's players. */
+                    if (squad.PlatoonId != platoon.Id) throw Problems.NotFound("squad");
+                    squad.Name = squadName;
+                    squad.Order = ++squadOrder;
+                }
+                else
+                {
+                    db.Squads.Add(new Squad { Platoon = platoon, Name = squadName, Order = ++squadOrder });
+                }
+            }
+        }
+
+        activity.Record(planId, "units.set", $"{platoons.Count} platoons");
+        await db.SaveChangesAsync(ct);
+        return await GetRosterHierarchyAsync(planId, ct);
     }
 
     /// <summary>HIER-06: the side's units and who is in them. Anyone on the side may look.</summary>

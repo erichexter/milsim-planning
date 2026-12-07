@@ -3,6 +3,32 @@ namespace MilsimPlanning.Api.Units;
 public sealed record CreatePlatoonRequest(string? Name, bool IsCommandElement = false);
 public sealed record CreateSquadRequest(string? Name);
 
+/// <summary>Rename a platoon or a squad (H01).</summary>
+public sealed record RenameUnitRequest(string? Name);
+
+/// <summary>
+/// One squad in a declarative <c>set_units</c> call (#1022). <see cref="Id"/> names an existing squad to
+/// keep and rename; null makes a new one. A squad left out of the list is deleted.
+/// </summary>
+public sealed record SetUnitsSquad(Guid? Id, string? Name);
+
+/// <summary>
+/// One platoon in a declarative <c>set_units</c> call (#1022). <see cref="Id"/> names an existing platoon
+/// to keep; null makes a new one. A platoon left out of the list is deleted, with its squads.
+/// </summary>
+public sealed record SetUnitsPlatoon(Guid? Id, string? Name, bool IsCommandElement, List<SetUnitsSquad>? Squads);
+
+/// <summary>
+/// BLUFOR Tracking's caps on a unit, checked here so a side never fails the send with a 500 later
+/// (ADVERSARIAL-REVIEW-2 item 19). A unit label over 32 characters fails the whole Tracking import, so
+/// each platoon and squad name is held to 32. Tracking's separate 64-character unit name is looser and
+/// is met by anything that fits 32.
+/// </summary>
+public static class UnitLimits
+{
+    public const int MaxName = 32;
+}
+
 /// <summary>Null unassigns.</summary>
 public sealed record AssignSquadRequest(Guid? SquadId);
 
