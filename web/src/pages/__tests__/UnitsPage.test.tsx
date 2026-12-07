@@ -29,7 +29,15 @@ const TREE = {
       squads: [
         { id: 'viper', name: '1-1 Viper', players: [player('duke', 'DUKE', 'Sam Patel', null, 'Squad leader')] },
         { id: 'saber', name: '1-3 Saber', players: full },
+        { id: 'dagger', name: '1-2 Dagger', players: [player('kite', 'KITE', 'Ivy Fox', 'Bravo-6'), player('duke2', 'ECHO', 'Tom Reed')] },
       ],
+    },
+    {
+      id: 'plt2',
+      name: '2nd Platoon',
+      isCommandElement: false,
+      hqPlayers: [],
+      squads: [{ id: 'lance', name: '2-1 Lance', players: [player('lynx', 'LYNX', 'Zoe Park', null, 'Squad leader')] }],
     },
   ],
   unassignedPlayers: [
@@ -178,6 +186,83 @@ describe('Units builder H01 (#1020)', () => {
     await user.click(screen.getByRole('button', { name: 'Add' }))
 
     expect(await screen.findByTestId('units-error')).toHaveTextContent('32 characters')
+  })
+
+  /* H02 (#1021). The sheet is the phone's way to move a player. A test DOM has no CSS, so it renders
+   * beside the desktop menu; the Playwright test at 390 checks which one a phone really shows. */
+  describe('the phone move sheet (H02)', () => {
+    const openSheet = async (user: ReturnType<typeof userEvent.setup>, id = 'bishop') => {
+      await screen.findByTestId('units-page')
+      await user.click(within(screen.getByTestId(`player-${id}`)).getByTestId(`move-${id}`))
+      return await screen.findByTestId('move-sheet')
+    }
+
+    it('names the player and says where they are now', async () => {
+      const user = userEvent.setup()
+      mount()
+      const sheet = await openSheet(user)
+      expect(within(sheet).getByRole('heading', { name: 'Move BISHOP' })).toBeInTheDocument()
+      expect(sheet).toHaveTextContent('Kai Lund · not assigned · Bravo-6')
+    })
+
+    it('shows each squad count, the club-mates it holds, and the word "full"', async () => {
+      const user = userEvent.setup()
+      mount()
+      const sheet = await openSheet(user)
+      // KITE is in Bravo-6 and sits in 1-2 Dagger, so Dagger holds one club-mate of BISHOP.
+      expect(within(sheet).getByRole('radio', { name: /1-2 Dagger/ })).toHaveAccessibleName(/2\/10 · 1 from Bravo-6/)
+      expect(within(sheet).getByRole('radio', { name: /1-3 Saber/ })).toBeDisabled()
+      expect(within(sheet).getByRole('radio', { name: /1-3 Saber/ })).toHaveAccessibleName(/10\/10 · full/)
+    })
+
+    it('moves only after a squad is chosen and Move to is pressed', async () => {
+      const user = userEvent.setup()
+      const { calls } = mount()
+      const sheet = await openSheet(user)
+      const confirm = within(sheet).getByTestId('sheet-confirm')
+      expect(confirm).toBeDisabled()
+      expect(confirm).toHaveTextContent('Choose where to move')
+
+      await user.click(within(sheet).getByRole('radio', { name: /1-2 Dagger/ }))
+      expect(confirm).toHaveTextContent('Move to 1-2 Dagger')
+      // Choosing is not moving: nothing was sent yet.
+      expect(calls.filter((c) => c.key.includes('/players/'))).toHaveLength(0)
+
+      await user.click(confirm)
+      expect(calls.find((c) => c.key === `PUT ${B}/players/bishop/squad`)?.body).toEqual({ squadId: 'dagger' })
+    })
+
+    it('reaches every squad on the side through the platoon select', async () => {
+      const user = userEvent.setup()
+      mount()
+      const sheet = await openSheet(user)
+      const select = within(sheet).getByTestId('sheet-platoon')
+      const reachable = new Set<string>()
+      for (const platoon of TREE.platoons) {
+        await user.selectOptions(select, platoon.id)
+        for (const squad of platoon.squads) {
+          expect(within(sheet).getByRole('radio', { name: new RegExp(squad.name) })).toBeInTheDocument()
+          reachable.add(squad.id)
+        }
+      }
+      const all = TREE.platoons.flatMap((p) => p.squads.map((q) => q.id))
+      // A completeness guard: an empty loop would pass every assertion above.
+      expect(all.length).toBeGreaterThanOrEqual(4)
+      expect([...reachable].sort()).toEqual([...all].sort())
+    })
+
+    it('moves a player back to Not assigned, and Cancel sends nothing', async () => {
+      const user = userEvent.setup()
+      const { calls } = mount()
+      let sheet = await openSheet(user, 'kite')
+      await user.click(within(sheet).getByRole('button', { name: 'Cancel' }))
+      expect(calls).toHaveLength(0)
+
+      sheet = await openSheet(user, 'kite')
+      await user.click(within(sheet).getByRole('radio', { name: /Not assigned/ }))
+      await user.click(within(sheet).getByTestId('sheet-confirm'))
+      expect(calls.find((c) => c.key === `PUT ${B}/players/kite/platoon`)?.body).toEqual({ platoonId: null })
+    })
   })
 
   it('holds a unit name field to the 32-character Tracking cap', async () => {

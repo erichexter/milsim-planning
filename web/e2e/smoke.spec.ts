@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { ATLAS, BARON } from './fixture'
+import { ATLAS, BARON, VIPER } from './fixture'
 
 // M0 smoke test against the real Planning image, an nginx edge playing the tunnel, and a fake Tracking.
 // BUILD-PLAN 6.3 acceptance: one session across /airsoft and /plan, refresh across tabs, CSP blocks
@@ -657,4 +657,96 @@ test('H01: a native drag moves a player into another squad', async ({ page }) =>
       body: JSON.stringify({ squadId: fromId }),
     })
   }, pick)
+})
+
+/*
+ * H02 and H03 at 390 wide (#1021). A phone cannot drag, so a tap opens the move sheet and the sheet must
+ * reach every squad. A unit leader gets the view-only page and no edit control. Both pages must also fit
+ * the screen: a page that scrolls sideways hides squads, which is what "every squad reachable" rules out.
+ */
+test.describe('Units at 390 wide', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
+
+  const overflowsSideways = (page: Page) =>
+    page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)
+
+  test('H02: a tap opens the move sheet, and the sheet moves a player into any squad', async ({ page }) => {
+    await signIn(page, BARON.email, BARON.password)
+    await page.goto('/plan/plans')
+    await expect(page.getByRole('heading', { name: 'My plans' })).toBeVisible()
+
+    const pick = await page.evaluate(async () => {
+      const token = window.localStorage.getItem('fc_token')
+      const h = { Authorization: `Bearer ${token}` }
+      const plans = (await (await fetch('/plan/api/plans', { headers: h })).json()) as {
+        lead: { id: string; sideName?: string; eventName?: string }[]
+      }
+      const planId =
+        plans.lead.find((x) => x.eventName?.includes('KESTREL RIDGE'))?.id ??
+        plans.lead.find((x) => x.sideName?.includes('Raven'))?.id ??
+        plans.lead[0]?.id
+      if (!planId) return null
+      const tree = (await (await fetch(`/plan/api/plans/${planId}/units`, { headers: h })).json()) as {
+        platoons: { id: string; squads: { id: string; name: string; players: { id: string }[] }[] }[]
+      }
+      const squads = tree.platoons.flatMap((p) => p.squads.map((s) => ({ ...s, platoonId: p.id })))
+      const from = squads.find((s) => s.players.length > 0)
+      const to = squads.find((s) => from && s.id !== from.id && s.players.length < 10)
+      return from && to
+        ? { planId, playerId: from.players[0].id, fromId: from.id, toId: to.id, toName: to.name, toPlatoonId: to.platoonId }
+        : null
+    })
+    if (!pick) throw new Error('the Raven seed has no two squads to move a player between')
+
+    await page.goto(`/plan/plans/${pick.planId}/units`)
+    await expect(page.getByTestId('units-page')).toBeVisible()
+    expect(await overflowsSideways(page), 'the page scrolls sideways at 390').toBe(false)
+
+    // A plain tap on the row opens the sheet, and the desktop menu stays hidden.
+    await page.getByTestId(`player-${pick.playerId}`).click()
+    const sheet = page.getByTestId('move-sheet')
+    await expect(sheet).toBeVisible()
+    await expect(page.getByTestId('move-menu')).toBeHidden()
+
+    // Switch to the platoon that holds the target squad, pick it, and confirm.
+    await sheet.getByTestId('sheet-platoon').selectOption(pick.toPlatoonId)
+    await sheet.getByRole('radio', { name: new RegExp(pick.toName) }).check()
+    await sheet.getByTestId('sheet-confirm').click()
+
+    await expect(page.getByTestId(`squad-${pick.toId}`).getByTestId(`player-${pick.playerId}`)).toBeVisible()
+
+    await page.evaluate(async ({ planId, playerId, fromId }) => {
+      const token = window.localStorage.getItem('fc_token')
+      await fetch(`/plan/api/plans/${planId}/players/${playerId}/squad`, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ squadId: fromId }),
+      })
+    }, pick)
+  })
+
+  test('H03: a squad leader sees the units, view only, with no way to edit', async ({ page }) => {
+    await signIn(page, VIPER.email, VIPER.password)
+    await page.goto('/plan/plans')
+    await expect(page.getByRole('heading', { name: 'My plans' })).toBeVisible()
+    const planId = await page.evaluate(async () => {
+      const token = window.localStorage.getItem('fc_token')
+      const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+      const body = (await res.json()) as { lead: { id: string; sideName: string }[]; playIn: { id: string; sideName: string }[] }
+      const all = [...(body.lead ?? []), ...(body.playIn ?? [])]
+      return all.find((x) => x.sideName.includes('Raven'))?.id ?? all[0]?.id ?? null
+    })
+    if (!planId) throw new Error('VIPER is on no side, so there is no H03 to check')
+
+    await page.goto(`/plan/plans/${planId}/units`)
+    await expect(page.getByTestId('units-view-only')).toBeVisible()
+    await expect(page.getByTestId('view-only-note')).toContainText('View only.')
+    expect(await overflowsSideways(page), 'the page scrolls sideways at 390').toBe(false)
+
+    // The builder's controls are absent, not just hidden.
+    await expect(page.getByTestId('units-page')).toHaveCount(0)
+    await expect(page.getByTestId('add-platoon')).toHaveCount(0)
+    expect(await page.locator('[draggable]').count()).toBe(0)
+    await expect(page.getByRole('button', { name: /move|rename|delete/i })).toHaveCount(0)
+  })
 })

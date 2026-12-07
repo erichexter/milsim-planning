@@ -14,6 +14,8 @@ import {
 } from '@/lib/api'
 import { usePlan } from '@/hooks/usePlan'
 import { cn } from '@/lib/utils'
+import { SQUAD_SIZE } from '@/lib/units'
+import { UnitsViewOnly } from './UnitsViewOnly'
 
 /*
  * Board H01, the Units builder (#1020). A faction leader drags players into squads, or selects
@@ -24,14 +26,6 @@ import { cn } from '@/lib/utils'
  * This page EDITS, so the route guards it with RequireStaff. The view-only unit-leader screen (H03)
  * is #1021.
  */
-
-/*
- * The squad-size cap. Faction settings will carry a per-plan size (#1010); until the API returns one,
- * the page uses the board's 10. It drives two things only, both cosmetic-plus-safe: a squad at or over
- * the cap shows the WORD "full" (not amber alone — ADVERSARIAL-REVIEW-2 item 25), and it refuses a
- * drop. The server does not cap a squad, so a larger seeded squad still renders; it just reads "11/10".
- */
-const SQUAD_SIZE = 10
 
 type Dest =
   | { kind: 'squad'; id: string }
@@ -67,7 +61,18 @@ function PlayerLabel({ player }: { player: UnitPlayer }) {
   )
 }
 
+/**
+ * H01 for the faction leader and co-leaders, H03 for everyone else on the side. The overview already
+ * told us the reader's role, so a unit leader never sees the builder flash first. The API enforces
+ * the same line: it answers a unit leader's edit with 403 whatever this page shows.
+ */
 export function UnitsPage() {
+  const plan = usePlan()
+  const staff = plan.myRole === 'owner' || plan.myRole === 'coLeader'
+  return staff ? <UnitsBuilder /> : <UnitsViewOnly />
+}
+
+function UnitsBuilder() {
   const { planId = '' } = useParams()
   const plan = usePlan()
   const [tree, setTree] = useState<UnitsHierarchy | null>(null)
@@ -129,7 +134,7 @@ export function UnitsPage() {
     })
   }, [])
 
-  if (error && !tree) return <p className="p-6 text-sm text-danger" data-testid="units-error">{error}</p>
+  if (error && !tree) return <p className="p-6 text-sm text-err" data-testid="units-error">{error}</p>
   if (!tree) return <p className="p-6 text-sm text-muted">Loading the units…</p>
 
   const totals = countAll(tree)
@@ -171,7 +176,7 @@ export function UnitsPage() {
         <span>Squad size {SQUAD_SIZE} · set in Faction settings</span>
       </div>
 
-      {error && <p className="mt-3 text-sm text-danger" data-testid="units-error">{error}</p>}
+      {error && <p className="mt-3 text-sm text-err" data-testid="units-error">{error}</p>}
 
       <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-[320px_1fr]">
         <NotAssigned
@@ -371,9 +376,13 @@ function PlayerRow(props: {
         props.onDragState(true)
       }}
       onDragEnd={() => { props.onDragState(false) }}
-      onClick={(e) => { if (e.metaKey || e.ctrlKey) props.onToggle(player.id, true) }}
+      onClick={(e) => {
+        if (e.metaKey || e.ctrlKey) props.onToggle(player.id, true)
+        /* H02: on a phone a plain tap opens the move sheet. A phone cannot drag a row and cannot Ctrl-click. */
+        else if (isPhone()) props.onMenu(player.id)
+      }}
       className={cn(
-        'group relative flex cursor-grab items-center gap-2 rounded-md px-1.5 py-1',
+        'group relative flex cursor-grab items-center gap-2 rounded-md px-1.5 py-2 md:py-1',
         selected ? 'bg-link/15 ring-1 ring-link' : 'hover:bg-raised',
       )}
       aria-selected={selected}
@@ -390,6 +399,15 @@ function PlayerRow(props: {
       >
         Move to <ChevronDown size={12} aria-hidden />
       </button>
+      {props.menuOpen && (
+        <MoveSheet
+          tree={props.tree}
+          player={player}
+          count={props.selectionSize}
+          onPick={(dest) => { void props.onMove(props.idsFor(player.id), dest) }}
+          onClose={() => { props.onMenu(null) }}
+        />
+      )}
       {props.menuOpen && (
         <MoveMenu
           tree={props.tree}
@@ -413,7 +431,7 @@ function MoveMenu(props: {
     <div
       role="menu"
       data-testid="move-menu"
-      className="absolute right-0 top-full z-20 mt-1 max-h-72 w-56 overflow-y-auto rounded-lg border border-line bg-bg p-1 shadow-lg"
+      className="absolute right-0 top-full z-20 mt-1 hidden max-h-72 w-56 overflow-y-auto rounded-lg border border-line bg-bg p-1 shadow-lg md:block"
     >
       <div className="px-2 py-1 text-[11px] text-muted">
         {props.countHint > 1 ? `Move ${props.countHint} players to…` : 'Move to…'}
@@ -434,6 +452,139 @@ function MoveMenu(props: {
         </div>
       ))}
     </div>
+  )
+}
+
+/** True on a phone-width screen. matchMedia is missing in a test DOM, where nothing counts as a phone. */
+function isPhone(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 767px)').matches
+}
+
+/** Where a player is now, for the sheet's sub-line ("not assigned", a squad name, or a platoon HQ). */
+function locate(tree: UnitsHierarchy, playerId: string): { platoonId: string | null; where: string } {
+  for (const p of tree.platoons) {
+    if (p.hqPlayers.some((x) => x.id === playerId)) return { platoonId: p.id, where: `${p.name} HQ` }
+    for (const s of p.squads) if (s.players.some((x) => x.id === playerId)) return { platoonId: p.id, where: s.name }
+  }
+  return { platoonId: null, where: 'not assigned' }
+}
+
+const sameDest = (a: Dest | null, b: Dest) => a !== null && a.kind === b.kind && (a.kind === 'none' || (b.kind !== 'none' && a.id === b.id))
+
+/** One radio row in the move sheet. A 44-px-high row, so a thumb hits it (WCAG 2.2 target size). */
+function SheetRow(props: { selected: boolean; onSelect: () => void; title: string; detail?: string; disabled?: boolean; full?: boolean }) {
+  return (
+    <label
+      className={cn(
+        'flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border px-3 py-2',
+        props.selected ? 'border-link bg-link/10' : 'border-transparent',
+        props.disabled && 'cursor-not-allowed opacity-60',
+      )}
+    >
+      <input type="radio" name="move-target" disabled={props.disabled} checked={props.selected} onChange={props.onSelect} className="size-4 accent-link" />
+      <span className="min-w-0">
+        <span className="block text-[15px] font-semibold text-fg">{props.title}</span>
+        {props.detail && <span className={cn('block text-[12.5px]', props.full ? 'text-warn' : 'text-muted')}>{props.detail}</span>}
+      </span>
+    </label>
+  )
+}
+
+/*
+ * H02, the phone's move sheet (#1021). A phone cannot drag a row, so a tap opens this sheet: pick a
+ * squad of ONE platoon, switch platoon with the select, then press Move to. The two-step pick (choose,
+ * then confirm) stops a thumb-slip from moving someone, and it shows each squad's count, how many
+ * club-mates it holds, and the word "full", so the leader decides with the facts in front of them.
+ * Every squad on the side is reachable: the select lists every platoon.
+ */
+function MoveSheet(props: {
+  tree: UnitsHierarchy
+  player: UnitPlayer
+  count: number
+  onPick: (dest: Dest) => void
+  onClose: () => void
+}) {
+  const { tree, player } = props
+  const here = locate(tree, player.id)
+  const firstWithSquads = tree.platoons.find((p) => p.squads.length > 0) ?? tree.platoons[0]
+  const [platoonId, setPlatoonId] = useState<string>(here.platoonId ?? firstWithSquads?.id ?? '')
+  const [choice, setChoice] = useState<Dest | null>(null)
+  const platoon = tree.platoons.find((p) => p.id === platoonId)
+  const team = player.teamAffiliation
+
+  const label =
+    choice === null ? null
+    : choice.kind === 'none' ? 'Not assigned'
+    : choice.kind === 'platoon' ? `${platoon?.name ?? 'the platoon'} HQ`
+    : platoon?.squads.find((s) => s.id === choice.id)?.name ?? 'the squad'
+
+  const pick = (dest: Dest) => ({ selected: sameDest(choice, dest), onSelect: () => { setChoice(dest) } })
+
+  return (
+    <>
+      <div className="fixed inset-0 z-30 bg-black/60 md:hidden" onClick={props.onClose} aria-hidden />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={props.count > 1 ? `Move ${props.count} players` : `Move ${player.callsign ?? player.name}`}
+        data-testid="move-sheet"
+        className="fixed inset-x-0 bottom-0 z-40 max-h-[85vh] cursor-default overflow-y-auto rounded-t-2xl border-t border-line bg-raised p-5 md:hidden"
+        onClick={(e) => { e.stopPropagation() }}
+        onDragStart={(e) => { e.preventDefault(); e.stopPropagation() }}
+      >
+        <h2 className="text-[18px] font-bold text-fg">
+          {props.count > 1 ? `Move ${props.count} players` : `Move ${player.callsign ?? player.name}`}
+        </h2>
+        {props.count === 1 && (
+          <p className="mt-0.5 text-[13px] text-muted">
+            {player.name} · {here.where} · {team ?? 'no team'}
+          </p>
+        )}
+
+        <select
+          aria-label="Platoon"
+          data-testid="sheet-platoon"
+          value={platoonId}
+          onChange={(e) => { setPlatoonId(e.target.value); setChoice(null) }}
+          className="mt-4 w-full rounded-lg border border-line bg-bg px-3 py-3 text-[14px] text-fg"
+        >
+          {tree.platoons.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name} · {p.squads.length} {p.squads.length === 1 ? 'squad' : 'squads'}
+            </option>
+          ))}
+        </select>
+
+        <div className="mt-3 space-y-1" role="radiogroup" aria-label="Where to">
+          {platoon && <SheetRow {...pick({ kind: 'platoon', id: platoon.id })} title={`${platoon.name} HQ`} />}
+          {platoon?.squads.map((s) => {
+            const n = s.players.length
+            const isFull = n >= SQUAD_SIZE
+            const mates = team ? s.players.filter((x) => x.teamAffiliation === team).length : 0
+            const detail = `${n}/${SQUAD_SIZE}${isFull ? ' · full' : ''}${mates > 0 ? ` · ${mates} from ${team}` : ''}`
+            return <SheetRow key={s.id} {...pick({ kind: 'squad', id: s.id })} title={s.name} detail={detail} disabled={isFull} full={isFull} />
+          })}
+          <SheetRow {...pick({ kind: 'none' })} title="Not assigned" />
+        </div>
+
+        <button
+          type="button"
+          disabled={choice === null}
+          data-testid="sheet-confirm"
+          onClick={() => { if (choice) { props.onPick(choice); props.onClose() } }}
+          className="mt-4 w-full rounded-lg bg-button px-4 py-3 text-[15px] font-semibold text-ink disabled:opacity-50"
+        >
+          {label ? `Move to ${label}` : 'Choose where to move'}
+        </button>
+        <button
+          type="button"
+          onClick={props.onClose}
+          className="mt-2 w-full rounded-lg border border-line px-4 py-3 text-[15px] font-semibold text-fg"
+        >
+          Cancel
+        </button>
+      </div>
+    </>
   )
 }
 
@@ -680,7 +831,7 @@ function UnitName(props: {
     return (
       <span className="flex items-center gap-2">
         <span className="text-[12px] text-warn">Delete? {props.deleteHint}</span>
-        <button type="button" disabled={working} onClick={() => void guard(props.onDelete)} data-testid={`${props.testid}-delete-confirm`} className="text-[12px] font-semibold text-danger disabled:opacity-50">Delete</button>
+        <button type="button" disabled={working} onClick={() => void guard(props.onDelete)} data-testid={`${props.testid}-delete-confirm`} className="text-[12px] font-semibold text-err disabled:opacity-50">Delete</button>
         <button type="button" onClick={() => { setMode('view') }} className="text-[12px] text-muted">Keep</button>
       </span>
     )
@@ -689,8 +840,8 @@ function UnitName(props: {
   return (
     <span className="group/name flex items-center gap-1.5">
       <span className={props.titleClass} data-testid={props.testid}>{props.name}</span>
-      <button type="button" onClick={() => { setValue(props.name); setMode('rename') }} data-testid={`${props.testid}-rename`} className="text-[11px] text-muted opacity-0 hover:text-link group-hover/name:opacity-100">Rename</button>
-      <button type="button" onClick={() => { setMode('confirm') }} data-testid={`${props.testid}-delete`} className="text-[11px] text-muted opacity-0 hover:text-danger group-hover/name:opacity-100">Delete</button>
+      <button type="button" onClick={() => { setValue(props.name); setMode('rename') }} data-testid={`${props.testid}-rename`} className="text-[11px] text-muted hover:text-link focus-visible:opacity-100 md:opacity-0 md:group-hover/name:opacity-100">Rename</button>
+      <button type="button" onClick={() => { setMode('confirm') }} data-testid={`${props.testid}-delete`} className="text-[11px] text-muted hover:text-err focus-visible:opacity-100 md:opacity-0 md:group-hover/name:opacity-100">Delete</button>
     </span>
   )
 }

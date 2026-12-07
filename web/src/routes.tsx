@@ -123,9 +123,9 @@ export const routes: RouteObject[] = [
               { path: 'ready', element: <RequireStaff><ReadyPage /></RequireStaff> },
               /* G01 (#1050): the send check and preview. Staff only: the API refuses a unit leader, and E03 shows. */
               { path: 'send', element: <RequireStaff><SendPage /></RequireStaff> },
-              /* H01, the Units builder (#1020). Staff only: it edits the structure. The view-only
-               * unit-leader screen (H03) is #1021. */
-              { path: 'units', element: <RequireStaff><UnitsPage /></RequireStaff> },
+              /* H01 (#1020) for staff, H03 (#1021) for a unit leader. UnitsPage picks by role, so no guard: the
+               * API refuses a leader's edit anyway. */
+              { path: 'units', element: <UnitsPage /> },
             ],
           },
           /* C03 and C03c (#1001), step 3 of Plan my side. It is a WIZARD step, not a

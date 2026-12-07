@@ -66,6 +66,37 @@ public class HierarchyTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
         (await _f.RowAsync(playerRow)).SquadId.Should().BeNull();
     }
 
+    /// <summary>
+    /// H03 (#1021): a unit leader sees the units but cannot edit them. The older test above covers the
+    /// create and move routes; this one covers rename and delete, and a SQUAD leader as well as a platoon
+    /// leader. Every refusal must be a real 403 (the ids exist and the bodies are valid), and the owner
+    /// and the leaders' own reads are the controls: without them "403 for everybody" would pass.
+    /// </summary>
+    [Fact]
+    public async Task Unit_leaders_can_read_the_units_but_cannot_rename_or_delete_them()
+    {
+        (Guid platoonId, Guid squadId) = await _f.AddUnitsAsync(_planId, "1st Platoon", "1-1 Viper");
+        (Person knox, _) = await _f.NewPlayerAsync(_planId, "Marcus Lee", "KNOX", Api.Data.Entities.UnitRole.PlatoonLeader);
+        (Person viper, _) = await _f.NewPlayerAsync(_planId, "Dana Ruiz", "VIPER", Api.Data.Entities.UnitRole.SquadLeader);
+
+        foreach (Person leader in new[] { knox, viper })
+        {
+            (await leader.Client.GetAsync(P("units"))).StatusCode.Should().Be(HttpStatusCode.OK, "a unit leader may look");
+
+            (await leader.Client.PutAsJsonAsync(P($"platoons/{platoonId}"), new { name = "Renamed" })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await leader.Client.PutAsJsonAsync(P($"squads/{squadId}"), new { name = "Renamed" })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await leader.Client.DeleteAsync(P($"squads/{squadId}"))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await leader.Client.DeleteAsync(P($"platoons/{platoonId}"))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+
+        // Nothing changed, so each 403 was a refusal and not a lucky miss.
+        (await _f.DbAsync(db => db.Platoons.Where(p => p.Id == platoonId).Select(p => p.Name).SingleAsync())).Should().Be("1st Platoon");
+        (await _f.DbAsync(db => db.Squads.Where(s => s.Id == squadId).Select(s => s.Name).SingleAsync())).Should().Be("1-1 Viper");
+
+        // Control: the owner can do the same calls.
+        (await _owner.Client.PutAsJsonAsync(P($"squads/{squadId}"), new { name = "Renamed" })).StatusCode.Should().Be(HttpStatusCode.NoContent);
+    }
+
     [Fact]
     public async Task Assigning_moving_and_unassigning_a_player()
     {
