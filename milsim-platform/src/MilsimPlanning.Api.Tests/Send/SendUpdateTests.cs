@@ -103,6 +103,37 @@ public class SendUpdateTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
         (await KeysAsync()).Should().NotContain($"role:{dana}", "what was sent leaves the list");
     }
 
+    /// <summary>
+    /// #1287 B1. The real field-move route sets only the unit id, so the roster shows the OLD text beside the NEW id.
+    /// The fake used to change both together, and that hid the gap. These tests use the real behavior.
+    /// </summary>
+    [Fact]
+    public async Task A_field_move_that_changes_only_the_unit_id_is_still_a_conflict_and_is_never_overwritten()
+    {
+        string kai = "kai@example.com";
+        await PlanningAsync(kai, p => { p.SquadId = null; p.PlatoonId = _side.SecondPlatoon; });
+        string stale = _game.UnitTextOf(_eventId, kai)!;
+
+        _game.MoveMember(_eventId, kai, "1st Platoon/1-1 Viper");
+        _game.UnitTextOf(_eventId, kai).Should().Be(stale, "the real route leaves the text alone: this is the gap B1 found");
+
+        JsonElement review = await (await _owner.Client.GetAsync(Api("changes/review"))).JsonAsync();
+        review.GetProperty("conflicts").EnumerateArray().Single().GetProperty("trackingUnit").GetString().Should().Be("1st Platoon/1-1 Viper");
+
+        (await UpdateAsync([$"move:{kai}"])).Should().Be("done");   // no choice made
+        _game.MemberOf(_eventId, kai)!.Value.Unit.Should().Be("1st Platoon/1-1 Viper", "no choice was made, so the field move stays");
+    }
+
+    [Fact]
+    public async Task Control_a_Tracking_that_changes_text_and_id_together_gives_the_same_answer()
+    {
+        string kai = "kai@example.com";
+        await PlanningAsync(kai, p => { p.SquadId = null; p.PlatoonId = _side.SecondPlatoon; });
+        _game.MoveMemberTextAndId(_eventId, kai, "1st Platoon/1-1 Viper");
+        JsonElement review = await (await _owner.Client.GetAsync(Api("changes/review"))).JsonAsync();
+        review.GetProperty("conflicts").GetArrayLength().Should().Be(1);
+    }
+
     [Fact]
     public async Task A_move_that_clashes_with_a_field_move_is_shown_and_held_until_a_leader_chooses()
     {
