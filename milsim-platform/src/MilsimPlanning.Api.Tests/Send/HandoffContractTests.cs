@@ -1,0 +1,337 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using MilsimPlanning.Api.Data.Entities;
+using MilsimPlanning.Api.Send;
+using MilsimPlanning.Api.Tests.Core;
+using MilsimPlanning.Api.Tests.Fixtures;
+
+namespace MilsimPlanning.Api.Tests.Send;
+
+/// <summary>
+/// The G09 handoff contract (#1059): the 21 rows of design/2026-12/boards/g09, each checked by READING
+/// the game back through Tracking's own GET routes (<c>/events/mine</c>, <c>/events/{id}</c>, <c>/units</c>,
+/// <c>/roster</c>, <c>/ao-config</c>, <c>/pois?asMember=</c>, <c>/zones</c>, <c>/join-codes</c>) and not
+/// through the job's own report of what it did. NOTHING HERE REACHES A REAL TRACKING: the GETs are
+/// answered by <see cref="FakeTrackingGame"/>, which keeps Tracking's rules.
+///
+/// <para>WHY A TABLE. A row nobody tests is a row that drifts. <see cref="Rows"/> names every row once and
+/// says which test checks it, or which open issue builds the part that is not there yet. A guard test
+/// fails when a row is missing, so a new row cannot be added to the board and forgotten.</para>
+///
+/// <para>ROWS NOT CHECKED HERE are rows whose Planning part does not exist yet (update, withdraw, briefing,
+/// unit rename, the link back). Each names its issue. They are NOT claimed as verified: #1059 stays open
+/// until they are.</para>
+/// </summary>
+public class HandoffContractTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture>, IAsyncLifetime
+{
+    /// <summary>Row number → (what the row is, where it is checked). A name starting "#" is an open issue.</summary>
+    public static readonly (int Row, string Name, string CheckedBy)[] Rows =
+    [
+        (1, "Faction plan (one side)", nameof(Row01_the_game_exists_and_the_sender_owns_it_as_FactionLeader)),
+        (2, "End time, time zone", "n/a: Tracking has StartsAt only (NEW WORK on the board; the start is row 1)"),
+        (3, "Co-leaders", nameof(Row03_a_confirmed_co_leader_is_FactionLeader_and_an_unconfirmed_one_stops_the_send)),
+        (4, "Platoons, squads", nameof(Row04_units_are_platoons_and_squads_with_squads_under_their_platoon)),
+        (5, "Roster: callsign, unit, role", nameof(Row05_every_sent_player_has_callsign_unit_and_role_and_nobody_else_is_there)),
+        (6, "AO, grid, base layer", nameof(Row06_the_AO_boundary_grid_and_base_layer_read_back) + " and " + nameof(Row06_an_event_map_base_layer_reads_back_as_an_https_XYZ_template)),
+        (7, "Points, zones", nameof(Row07_each_member_reads_only_the_points_meant_for_them_and_no_leaders_only_item_exists)),
+        (8, "Briefing sections, nets, files", "#1040 (Tracking route) and #1043; the send step is skipped until then"),
+        (9, "Download reminder", nameof(Row09_one_first_order_exists_and_a_second_run_adds_none)),
+        (10, "Player email", nameof(Row10_each_sent_player_is_mailed_once_and_Tracking_holds_no_extra_member)),
+        (11, "Walk-ups", nameof(Row11_one_invite_code_has_roster_plus_ten_percent_and_expires_a_day_after_start)),
+        (12, "Move a player after sending", "#1065"),
+        (13, "Role change after sending", "#1065"),
+        (14, "Remove a player after sending", "#1065"),
+        (15, "Start moved", "#1066"),
+        (16, "Unit rename", "#1071 and #1066"),
+        (17, "Game-day view (G05)", "#1056 checks the counts; see TrackingStatusTests"),
+        (18, "Link back to the plan", "#1070 (Tracking T3 is not built)"),
+        (19, "Withdraw", "#1068"),
+        (20, "Scheduled sends", nameof(Row20_the_send_runs_with_the_senders_own_token_and_never_the_session)),
+        (21, "Send into a game you own", nameof(Row21_sending_into_an_owned_game_reads_back_as_the_same_game_and_a_foreign_game_is_refused)),
+    ];
+
+    private PlanningApiFactory _f = null!;
+    private FakeTrackingGame _game = null!;
+    private Person _owner = null!;
+    private Guid _planId;
+    private ReadySide _side = null!;
+
+    public async Task InitializeAsync()
+    {
+        _f = new PlanningApiFactory(pg.ConnectionString, new Dictionary<string, string?> { ["Send:Enabled"] = "true" });
+        _game = new FakeTrackingGame();
+        _f.TrackingApi.Game = _game;
+        (_owner, _planId) = await _f.NewPlanAsync();
+        _game.OwnerEmail = _owner.Email.ToLowerInvariant();
+        _side = await SendFixture.ReadyAsync(_f, _owner, _planId);
+    }
+
+    public async Task DisposeAsync() => await _f.DisposeAsync();
+
+    // ── helpers: send, then read ONLY through Tracking's GET routes ─────────────────────────────
+
+    private async Task SendAndWaitAsync(object? body = null)
+    {
+        HttpResponseMessage res = await _owner.Client.PostAsJsonAsync($"api/plans/{_planId}/send", body ?? new { });
+        res.StatusCode.Should().Be(HttpStatusCode.Accepted, await res.Content.ReadAsStringAsync());
+        DateTime until = DateTime.UtcNow.AddSeconds(60);
+        while (true)
+        {
+            JsonElement job = await (await _owner.Client.GetAsync($"api/plans/{_planId}/send")).JsonAsync();
+            string state = job.GetProperty("state").GetString()!;
+            if (state is "done" or "stopped") { state.Should().Be("done", job.ToString()); return; }
+            if (DateTime.UtcNow > until) throw new TimeoutException(job.ToString());
+            await Task.Delay(100);
+        }
+    }
+
+    /// <summary>One GET on Tracking's own route. Fails the test on anything but 200, so an empty read cannot pass.</summary>
+    private JsonElement Get(string path)
+    {
+        HttpResponseMessage r = _game.Handle("GET", path, "");
+        r.StatusCode.Should().Be(HttpStatusCode.OK, $"GET {path}");
+        return JsonDocument.Parse(r.Content.ReadAsStringAsync().Result).RootElement.Clone();
+    }
+
+    private Guid TheGame() => _game.GameIds().Should().ContainSingle().Subject;
+
+    private record Seen(int Wire, string Email, string Callsign, string? Unit, string Role, bool Revoked);
+
+    private List<Seen> RosterRead(Guid id) => Get($"/events/{id}/roster").EnumerateArray().Select(m => new Seen(
+        m.GetProperty("wireId").GetInt32(), m.GetProperty("email").GetString()!, m.GetProperty("callsign").GetString()!,
+        m.GetProperty("unit").ValueKind == JsonValueKind.String ? m.GetProperty("unit").GetString() : null,
+        m.GetProperty("role").GetString()!, m.GetProperty("revoked").GetBoolean())).ToList();
+
+    private IReadOnlyList<string> PointsSeenBy(Guid id, string email)
+    {
+        Seen who = RosterRead(id).Single(m => m.Email == email.ToLowerInvariant());
+        return Get($"/events/{id}/pois?asMember={who.Wire}").GetProperty("pois").EnumerateArray().Select(p => p.GetProperty("name").GetString()!).ToList();
+    }
+
+    // ── the table guard ──────────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void The_table_names_all_21_rows_once_and_each_names_a_test_or_an_open_issue()
+    {
+        Rows.Select(r => r.Row).Should().Equal(Enumerable.Range(1, 21), "the board has 21 rows");
+        Rows.Should().OnlyContain(r => r.CheckedBy.Length > 0 && r.Name.Length > 0);
+
+        // A row that names a test names one that is really here: a renamed test cannot leave a dead entry.
+        var methods = typeof(HandoffContractTests).GetMethods().Select(m => m.Name).ToHashSet();
+        foreach (var (row, _, by) in Rows.Where(r => r.CheckedBy.StartsWith("Row", StringComparison.Ordinal)))
+            foreach (string name in by.Split(" and "))
+                methods.Should().Contain(name, $"row {row}");
+        Rows.Count(r => r.CheckedBy.StartsWith("Row", StringComparison.Ordinal)).Should().BeGreaterThanOrEqualTo(10, "ten rows are checked by a test today");
+    }
+
+    // ── rows ─────────────────────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Row01_the_game_exists_and_the_sender_owns_it_as_FactionLeader()
+    {
+        await SendAndWaitAsync();
+        Guid id = TheGame();
+
+        JsonElement mine = Get("/events/mine");
+        JsonElement g = mine.EnumerateArray().Should().ContainSingle().Subject;
+        g.GetProperty("id").GetGuid().Should().Be(id);
+        (g.GetProperty("ownerIsMe").GetBoolean(), g.GetProperty("role").GetString()).Should().Be((true, "FactionLeader"));
+
+        JsonElement detail = Get($"/events/{id}");
+        detail.GetProperty("name").GetString().Should().Be("OP: KESTREL RIDGE · Raven");
+        // Saturday 09:00 in Chicago in December is 15:00 UTC: Tracking holds one instant.
+        detail.GetProperty("startsAt").GetDateTimeOffset().Should().Be(new DateTimeOffset(2026, 12, 12, 15, 0, 0, TimeSpan.Zero));
+        RosterRead(id).Should().Contain(m => m.Email == _owner.Email.ToLowerInvariant() && m.Role == "FactionLeader");
+    }
+
+    [Fact]
+    public async Task Row03_a_confirmed_co_leader_is_FactionLeader_and_an_unconfirmed_one_stops_the_send()
+    {
+        // Control: a co-leader whose email nobody confirmed. Planning refuses to send while one exists, so
+        // no unconfirmed address can gain a role in Tracking (B2). Without this, "confirmed only" is untested.
+        Person unconfirmed = await _f.NewCoLeaderAsync(_planId);
+        HttpResponseMessage refused = await _owner.Client.PostAsJsonAsync($"api/plans/{_planId}/send", new { });
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await refused.ReasonAsync()).Should().Be("notReady");
+        _game.GameIds().Should().BeEmpty("nothing was sent");
+
+        await _f.ConfirmEmailAsync(unconfirmed.Client, unconfirmed.Email);
+        await SendAndWaitAsync();
+        List<Seen> roster = RosterRead(TheGame());
+        roster.Single(m => m.Email == _side.Atlas.Email.ToLowerInvariant()).Role.Should().Be("FactionLeader");
+        roster.Single(m => m.Email == unconfirmed.Email.ToLowerInvariant()).Role.Should().Be("FactionLeader");
+        // A rostered PLATOON leader whose email is not confirmed goes in as Soldier (row 5 checks Sam).
+        roster.Count(m => m.Role == "FactionLeader").Should().Be(3, "the sender and two confirmed co-leaders");
+    }
+
+    [Fact]
+    public async Task Row04_units_are_platoons_and_squads_with_squads_under_their_platoon()
+    {
+        await SendAndWaitAsync();
+        var units = Get($"/events/{TheGame()}/units").EnumerateArray().ToList();
+        units.Should().HaveCount(5);
+
+        int Wire(string name) => units.Single(u => u.GetProperty("name").GetString() == name).GetProperty("wireId").GetInt32();
+        units.Where(u => u.GetProperty("kind").GetString() == "Platoon").Select(u => u.GetProperty("name").GetString())
+            .Should().BeEquivalentTo("1st Platoon", "2nd Platoon", "3rd Platoon");
+        foreach (string squad in new[] { "1-1 Viper", "1-2 Cobra" })
+        {
+            JsonElement u = units.Single(x => x.GetProperty("name").GetString() == squad);
+            u.GetProperty("kind").GetString().Should().Be("Squad");
+            u.GetProperty("parentUnitWireId").GetInt32().Should().Be(Wire("1st Platoon"));
+        }
+        units.Single(u => u.GetProperty("name").GetString() == "3rd Platoon").GetProperty("kind").GetString().Should().Be("Platoon", "an empty platoon is still a unit");
+    }
+
+    [Fact]
+    public async Task Row05_every_sent_player_has_callsign_unit_and_role_and_nobody_else_is_there()
+    {
+        await SendAndWaitAsync();
+        List<Seen> roster = RosterRead(TheGame());
+        roster.Should().HaveCount(6, "the owner, Atlas and four players: an empty read would pass every line below");
+
+        Seen dana = roster.Single(m => m.Email == _side.Dana.Email.ToLowerInvariant());
+        (dana.Callsign, dana.Unit, dana.Role).Should().Be(("VIPER", "1st Platoon/1-1 Viper", "SquadLeader"));
+        Seen sam = roster.Single(m => m.Email == "sam@example.com");
+        (sam.Callsign, sam.Unit, sam.Role).Should().Be(("MAKO", "2nd Platoon", "Soldier"), "Sam's email is not confirmed");
+        roster.Single(m => m.Email == "larry@example.com").Unit.Should().BeNull();
+
+        // The caveat on the board: a unit label over 32 characters fails the whole import in Tracking.
+        roster.Where(m => m.Unit is not null).Should().OnlyContain(m => m.Unit!.Length <= 32);
+        roster.Should().OnlyContain(m => m.Callsign.Length > 0 && m.Callsign.Length <= 32 && !m.Callsign.Contains('@'));
+
+        // Never sent: an unclaimed place (no email), a waitlisted person.
+        roster.Select(m => m.Email).Should().NotContain("w@example.com").And.NotContain(e => e.Length == 0);
+        roster.Select(m => m.Callsign).Should().NotContain("WAIT").And.NotContain("Name only");
+    }
+
+    [Fact]
+    public async Task Row06_the_AO_boundary_grid_and_base_layer_read_back()
+    {
+        await SendAndWaitAsync();
+        JsonElement ao = Get($"/events/{TheGame()}/ao-config");
+
+        ao.GetProperty("boundary").GetRawText().Should().Contain("-97.753");
+        JsonElement grid = ao.GetProperty("grid");
+        (grid.GetProperty("mode").GetString(), grid.GetProperty("cellMeters").GetInt32()).Should().Be(("Military", 100));
+
+        // The default base layer is Satellite, which Tracking already has: nothing is sent, Tracking holds none.
+        ao.GetProperty("basemap").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task Row06_an_event_map_base_layer_reads_back_as_an_https_XYZ_template()
+    {
+        (await _owner.Client.PutAsJsonAsync($"api/plans/{_planId}/map/basemap", new { tileUrl = "https://tiles.example.invalid/{z}/{x}/{y}.png", attested = true })).EnsureSuccessStatusCode();
+        await SendAndWaitAsync();
+
+        JsonElement basemap = Get($"/events/{TheGame()}/ao-config").GetProperty("basemap");
+        basemap.ValueKind.Should().Be(JsonValueKind.Object, "a null base layer would pass the next line only by accident");
+        basemap.GetProperty("tileUrl").GetString().Should().Be("https://tiles.example.invalid/{z}/{x}/{y}.png");
+    }
+
+    [Fact]
+    public async Task Row07_each_member_reads_only_the_points_meant_for_them_and_no_leaders_only_item_exists()
+    {
+        await SendAndWaitAsync();
+        Guid id = TheGame();
+
+        // Dana is in Viper (1st Platoon): side, platoon and squad. Kai is in Cobra (1st Platoon): not the Viper point.
+        PointsSeenBy(id, _side.Dana.Email).Should().BeEquivalentTo("Rally point", "Platoon cache", "Squad RP");
+        PointsSeenBy(id, "kai@example.com").Should().BeEquivalentTo("Rally point", "Platoon cache");
+        // Sam is in 2nd Platoon, Larry in no unit: only the side's point.
+        PointsSeenBy(id, "sam@example.com").Should().BeEquivalentTo("Rally point");
+        PointsSeenBy(id, "larry@example.com").Should().BeEquivalentTo("Rally point");
+
+        // Leaders only never reaches Tracking, for ANY member, and the control says the item exists in Planning.
+        foreach (Seen m in RosterRead(id))
+            Get($"/events/{id}/pois?asMember={m.Wire}").GetRawText().Should().NotContain("Leaders cache");
+        _game.PointNames(id).Should().NotContain("Leaders cache").And.NotContain("Empty platoon point");
+        _game.ZoneLabels(id).Should().BeEquivalentTo("Raven spawn");
+        Get($"/events/{id}/zones").GetRawText().Should().NotContain("Leaders zone").And.NotContain("1st Platoon zone", "a zone has no audience in Tracking, so a platoon's zone stays home");
+        (await _f.DbAsync(db => db.MapPois.CountAsync(p => p.FactionPlanId == _planId && p.LeadersOnly))).Should().BeGreaterThan(0, "control: the leaders-only point is in Planning");
+    }
+
+    [Fact]
+    public async Task Row09_one_first_order_exists_and_a_second_run_adds_none()
+    {
+        await SendAndWaitAsync();
+        _game.Counts(TheGame()).Orders.Should().Be(1);
+
+        // Run the same job again with every part pending, as after a crash: the order has a client id, so Tracking makes it once.
+        int posts = _f.TrackingApi.Requests.Count(r => r.Method == "POST" && r.PathAndQuery.EndsWith("/orders"));
+        await _f.DbAsync(async db =>
+        {
+            SendJob j = await db.SendJobs.Include(x => x.Steps).SingleAsync(x => x.FactionPlanId == _planId);
+            foreach (SendStep st in j.Steps) st.State = SendStepState.Pending;
+            j.State = SendJobState.Queued;
+            await db.SaveChangesAsync();
+            return 0;
+        });
+        using (IServiceScope scope = _f.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<SendJobExecutor>().RunAsync(
+                await _f.DbAsync(db => db.SendJobs.Where(j => j.FactionPlanId == _planId).Select(j => j.Id).SingleAsync()), default);
+
+        _f.TrackingApi.Requests.Count(r => r.Method == "POST" && r.PathAndQuery.EndsWith("/orders")).Should().Be(posts + 1, "the run did post the order again");
+        _game.Counts(TheGame()).Orders.Should().Be(1, "and Tracking kept one");
+    }
+
+    [Fact]
+    public async Task Row10_each_sent_player_is_mailed_once_and_Tracking_holds_no_extra_member()
+    {
+        await SendAndWaitAsync();
+        var mails = _f.Email.Sent.Where(m => m.Subject.Contains("is in BLUFOR Tracking")).ToList();
+        mails.Should().HaveCount(4);
+        mails.Select(m => m.To.ToLowerInvariant()).Should().OnlyHaveUniqueItems();
+
+        // Planning mails; Tracking only marks rows. Every mailed person is a member Tracking holds, and the sender is mailed no one.
+        HashSet<string> members = RosterRead(TheGame()).Select(m => m.Email).ToHashSet();
+        mails.Select(m => m.To.ToLowerInvariant()).Should().OnlyContain(e => members.Contains(e));
+        mails.Select(m => m.To).Should().NotContain(e => e.Equals(_owner.Email, StringComparison.OrdinalIgnoreCase));
+        RosterRead(TheGame()).Should().HaveCount(6, "mailing adds nobody to the game");
+    }
+
+    [Fact]
+    public async Task Row11_one_invite_code_has_roster_plus_ten_percent_and_expires_a_day_after_start()
+    {
+        await SendAndWaitAsync();
+        JsonElement codes = Get($"/events/{TheGame()}/join-codes");
+        JsonElement code = codes.EnumerateArray().Should().ContainSingle().Subject;
+        code.GetProperty("kind").GetString().Should().Be("invite");
+        code.GetProperty("maxUses").GetInt32().Should().Be(7, "6 places plus 10 percent, rounded up, never above 300");
+        code.GetProperty("expiresAt").GetDateTimeOffset().Should().Be(new DateTimeOffset(2026, 12, 13, 15, 0, 0, TimeSpan.Zero));
+        code.GetProperty("unitId").ValueKind.Should().Be(JsonValueKind.Null, "a walk-up has no unit");
+    }
+
+    [Fact]
+    public async Task Row20_the_send_runs_with_the_senders_own_token_and_never_the_session()
+    {
+        await SendAndWaitAsync();
+        string secret = _f.TrackingApi.Tokens!.All.Single().Secret;
+        string session = _owner.Client.DefaultRequestHeaders.Authorization!.Parameter!;
+        var calls = _f.TrackingApi.Requests.Where(r => r.PathAndQuery.StartsWith("/events") && r.PathAndQuery != "/events/mine").ToList();
+        calls.Should().NotBeEmpty().And.OnlyContain(c => c.Authorization == $"Bearer {secret}");
+        calls.Should().NotContain(c => c.Authorization == $"Bearer {session}");
+    }
+
+    [Fact]
+    public async Task Row21_sending_into_an_owned_game_reads_back_as_the_same_game_and_a_foreign_game_is_refused()
+    {
+        Guid mine = _game.AddOwnedGame("Raven ahead of time", new DateTimeOffset(2026, 12, 12, 15, 0, 0, TimeSpan.Zero));
+        await SendAndWaitAsync(new { into = mine.ToString() });
+
+        _game.GameIds().Should().ContainSingle().Which.Should().Be(mine, "no second game was made");
+        Get("/events/mine").EnumerateArray().Should().ContainSingle().Which.GetProperty("ownerIsMe").GetBoolean().Should().BeTrue();
+        RosterRead(mine).Single(m => m.Email == _owner.Email.ToLowerInvariant()).Role.Should().Be("FactionLeader");
+        RosterRead(mine).Should().HaveCountGreaterThan(1, "control: the side's roster did go into that game");
+
+        // A game the sender does not own is refused before anything starts.
+        HttpResponseMessage res = await _owner.Client.PostAsJsonAsync($"api/plans/{_planId}/send", new { into = Guid.NewGuid().ToString() });
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await res.ReasonAsync()).Should().Be("notYourGame");
+    }
+}
