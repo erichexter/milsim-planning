@@ -358,6 +358,15 @@ public static class ImportEngine
         var errors = issues.Count(i => i.Kind == RowIssueKind.NothingToKeep);
         var withEmail = players.Count(p => !p.IsPlaceToClaim);
 
+        /* THE NUMBER ON THE "EMAIL THEM THE LINK NOW" BOX (#1001).
+         *
+         * Not NewPlayers, which counts places to claim as well, and a place to claim has no address
+         * to send to. Not WithEmail either, which counts people already on the side who have had
+         * the link before. A box that says "email the 164 players" and mails 147 of them is a box
+         * nobody can check. */
+        var newWithEmail = players.Count(p =>
+            !p.IsPlaceToClaim && p.Email is not null && !existingEmails.Contains(p.Email));
+
         var summary = new ImportSummary
         {
             NewPlayers = players.Count - updates,
@@ -367,6 +376,7 @@ public static class ImportEngine
             SourceRowCount = sourceRowCount,
             AfterSideFilter = afterFilter,
             WithEmail = withEmail,
+            NewWithEmail = newWithEmail,
             PlacesToClaim = players.Count - withEmail,
         };
 
@@ -568,6 +578,16 @@ public static class ImportEngine
             seen.TryAdd(CallsignRules.NormalizeForComparison(existing), "someone already on the roster");
         }
 
+        /* Whose callsign each of those is, by address. A row that brings a player's own callsign back
+         * is that player, not a second claim on it. */
+        var ownerEmail = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (callsign, email) in opts.CallsignOwners)
+        {
+            var normalizedEmail = EmailRules.Normalize(email);
+            if (string.IsNullOrWhiteSpace(callsign) || normalizedEmail is null) continue;
+            ownerEmail[CallsignRules.NormalizeForComparison(callsign)] = normalizedEmail;
+        }
+
         // First pass: every callsign a real player actually holds, across the WHOLE file.
         //
         // Suggestions have to be checked against this rather than against the rows seen so far, because a
@@ -597,7 +617,13 @@ public static class ImportEngine
             {
                 var normalized = CallsignRules.NormalizeForComparison(c.Callsign);
 
-                if (seen.TryGetValue(normalized, out var owner))
+                /* THE PLAYER'S OWN CALLSIGN IS NOT A DUPLICATE. Same address, same callsign: this
+                 * row updates the person who already holds it. */
+                var isOwnCallsign = c.Email is not null
+                    && ownerEmail.TryGetValue(normalized, out var holder)
+                    && string.Equals(holder, c.Email, StringComparison.Ordinal);
+
+                if (!isOwnCallsign && seen.TryGetValue(normalized, out var owner))
                 {
                     var issue = new RowIssue
                     {

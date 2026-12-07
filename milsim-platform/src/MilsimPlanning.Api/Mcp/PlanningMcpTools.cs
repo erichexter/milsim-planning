@@ -247,7 +247,11 @@ public sealed partial class PlanningMcpTools(IHttpContextAccessor accessor)
             }
 
             await confirm.RedeemAsync(confirmToken, ImportTool, planId, args, ct);
-            Import.ImportResult result = await Service<Import.ImportCommitService>().CommitAsync(planId, preview, ct);
+            /* emailInvites: false, NAMED and not positional. The assistant imports a roster
+             * on a leader's behalf; it does not get to mail a few hundred strangers because a
+             * default changed under it. */
+            Import.ImportResult result = await Service<Import.ImportCommitService>()
+                .CommitAsync(planId, preview, emailInvites: false, ct: ct);
             return new
             {
                 status = "imported",
@@ -267,7 +271,15 @@ public sealed partial class PlanningMcpTools(IHttpContextAccessor accessor)
         bool hasText = !string.IsNullOrEmpty(a.Text), hasFile = !string.IsNullOrEmpty(a.FileBase64);
         if (hasText == hasFile)
             throw new ApiProblemException(400, "oneSource", "Send the pasted text or a file, not both and not neither.");
-        if (hasText) return await import.PreviewTextAsync(a.PlanId, a.Text!, ct);
+        /* A PASTE IS NEVER SIDE FILTERED, and a file is.
+         *
+         * A pasted list comes from a Facebook post or a group chat. Its only column is a name,
+         * and anything that looks like a team names a CLUB, not a side. Filtering on that
+         * matches nothing and imports an empty roster without saying so.
+         *
+         * A ticket export holds both sides, so it is filtered down to ours. This mirrors the
+         * rule on OptionsAsync rather than inventing a second one for the assistant. */
+        if (hasText) return await import.PreviewTextAsync(a.PlanId, a.Text!, overrides: null, allSides: true, ct: ct);
 
         if (string.IsNullOrWhiteSpace(a.FileName))
             throw new ApiProblemException(400, "noFileName", "Send the file's name with it, for example tickets.csv, so its type is known.");
@@ -278,7 +290,7 @@ public sealed partial class PlanningMcpTools(IHttpContextAccessor accessor)
         try { bytes = Convert.FromBase64String(a.FileBase64); }
         catch (FormatException) { throw new ApiProblemException(400, "badBase64", "fileBase64 is not valid base64."); }
         using var data = new MemoryStream(bytes, writable: false);
-        return await import.PreviewFileAsync(a.PlanId, data, a.FileName, ct);
+        return await import.PreviewFileAsync(a.PlanId, data, a.FileName, overrides: null, allSides: false, ct: ct);
     }
 
     /// <summary>The preview as an assistant sees it: counts, the column matches, and the roster fields only.</summary>

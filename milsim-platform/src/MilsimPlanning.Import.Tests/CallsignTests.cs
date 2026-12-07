@@ -27,6 +27,59 @@ public class CallsignTests
     }
 
     [Fact]
+    public void A_players_own_callsign_coming_back_is_not_a_duplicate()
+    {
+        /* RE-IMPORTING THE SAME LIST is the normal case: a leader exports the ticket file again
+         * after more sales, and the same people come back with the same callsigns. Without an owner
+         * for each existing callsign, every returning player was told to pick another one and the
+         * Check screen showed a dozen callsigns to fix that nobody had to fix. */
+        var opts = new ImportOptions
+        {
+            ExistingCallsigns = ["VIPER", "KNOX"],
+            CallsignOwners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["VIPER"] = "dana.ruiz@example.com",
+                ["KNOX"] = "marcus.lee@example.com",
+            },
+            ExistingEmails = ["dana.ruiz@example.com", "marcus.lee@example.com"],
+        };
+
+        var preview = ParseCsv("""
+            Dana Ruiz,dana.ruiz@example.com,VIPER
+            Ben Kerr,b.kerr@example.com,KNOX
+            """, opts);
+
+        preview.Summary.CallsignsToFix.Should().Be(1,
+            "Dana brought her own callsign back; Ben asked for one that is Marcus's");
+
+        PlayerRow dana = preview.Players.First(p => p.Name == "Dana Ruiz");
+        dana.Issues.Should().NotContain(i => i.Kind == RowIssueKind.DuplicateCallsign);
+
+        PlayerRow ben = preview.Players.First(p => p.Name == "Ben Kerr");
+        ben.Issues.Should().Contain(i => i.Kind == RowIssueKind.DuplicateCallsign,
+            "KNOX really is somebody else's, and that must still be marked");
+    }
+
+    [Fact]
+    public void A_summary_counts_only_the_new_players_who_can_be_emailed()
+    {
+        /* The number printed on "email them the link now". Not every new player (a place to claim
+         * has no address) and not every player with an address (the ones already on the side have
+         * had the link before). */
+        var opts = new ImportOptions { ExistingEmails = ["dana.ruiz@example.com"] };
+
+        var preview = ParseCsv("""
+            Dana Ruiz,dana.ruiz@example.com,VIPER
+            Ben Kerr,b.kerr@example.com,KNOX
+            Omar Haddad,,
+            """, opts);
+
+        preview.Summary.NewPlayers.Should().Be(2, "Ben and Omar are not on the side yet");
+        preview.Summary.WithEmail.Should().Be(2, "Dana and Ben have an address");
+        preview.Summary.NewWithEmail.Should().Be(1, "only Ben is both new and reachable");
+    }
+
+    [Fact]
     public void The_duplicate_is_marked_and_names_who_holds_it()
     {
         var preview = ParseCsv("""
