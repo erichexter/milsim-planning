@@ -50,6 +50,7 @@ builder.Services.AddAuthorization();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, CurrentUser>();
 builder.Services.AddScoped<IPlanAccess, PlanAccess>();
+builder.Services.AddScoped<AccessTokenService>();
 
 // ── Email: Resend, or the dev outbox in Development ─────────────────────────
 if (builder.Environment.IsDevelopment() && string.IsNullOrWhiteSpace(builder.Configuration["Resend:ApiKey"]))
@@ -69,7 +70,10 @@ builder.Services.AddScoped<EmailConfirmationService>();
 
 // ── Plans ────────────────────────────────────────────────────────────────────
 builder.Services.AddScoped<IActivityLog, ActivityLog>();
+builder.Services.AddScoped<ActivityService>();
+builder.Services.AddScoped<McpConfirm>();
 builder.Services.AddScoped<FactionPlanService>();
+builder.Services.AddScoped<PlanCreation>();
 builder.Services.AddScoped<RosterService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Import.ImportService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Import.ImportCommitService>();

@@ -140,11 +140,14 @@ export function BluforMark({ size = 22 }: { size?: number }) {
   )
 }
 
-export function Chip({ children, tone = 'neutral' }: { children: ReactNode; tone?: 'neutral' | 'blue' | 'teal' | 'green' | 'amber' | 'red' }) {
+export function Chip({ children, tone = 'neutral', className }: { children: ReactNode; tone?: 'neutral' | 'blue' | 'teal' | 'green' | 'amber' | 'red'; className?: string }) {
   return (
     <span
       className={cn(
-        'inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[11.5px] font-bold uppercase tracking-wide',
+        /* min-h, not h: a label longer than the space it gets wraps onto a second line instead of
+         * being cut off at a fixed height (CM1's "From an event facts change" at 390 wide, #1034). */
+        'inline-flex min-h-6 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11.5px] font-bold uppercase leading-tight tracking-wide',
+        className,
         tone === 'neutral' && 'bg-raised text-muted',
         tone === 'blue' && 'bg-info-bg text-link',
         tone === 'teal' && 'bg-teal-chip text-blufor',

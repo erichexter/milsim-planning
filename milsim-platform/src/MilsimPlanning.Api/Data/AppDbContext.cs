@@ -31,8 +31,12 @@ public class AppDbContext : DbContext
 
     /// <summary>One row per MCP tool call (#984). Separate from the plan activity log: see McpToolCall.</summary>
     public DbSet<McpToolCall> McpToolCalls => Set<McpToolCall>();
+    /// <summary>Previews waiting for a confirm call (#1016). Hashes only.</summary>
+    public DbSet<McpConfirmation> McpConfirmations => Set<McpConfirmation>();
     /// <summary>One row per blast recipient (#975): who it was for, and what happened.</summary>
     public DbSet<EmailDelivery> EmailDeliveries => Set<EmailDelivery>();
+    /// <summary>AI assistant tokens made in Settings (#1015). Hashes only.</summary>
+    public DbSet<PersonalAccessToken> PersonalAccessTokens => Set<PersonalAccessToken>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -141,6 +145,27 @@ public class AppDbContext : DbContext
             e.Property(c => c.Via).HasMaxLength(200);
         });
 
+        builder.Entity<McpConfirmation>(e =>
+        {
+            e.Property(c => c.TokenHash).HasMaxLength(64);
+            e.Property(c => c.Tool).HasMaxLength(100);
+            e.Property(c => c.ArgumentsHash).HasMaxLength(64);
+            e.Property(c => c.PlanStamp).HasMaxLength(64);
+            e.HasIndex(c => c.TokenHash).IsUnique();
+        });
+
+        builder.Entity<PersonalAccessToken>(e =>
+        {
+            e.Property(t => t.Name).HasMaxLength(60);
+            e.Property(t => t.Scope).HasMaxLength(5);
+            e.Property(t => t.TokenHash).HasMaxLength(64);
+            e.Property(t => t.Hint).HasMaxLength(8);
+            // Every MCP request looks a token up by its hash, so this is the index that matters.
+            e.HasIndex(t => t.TokenHash).IsUnique();
+            e.HasIndex(t => t.AccountId);
+            e.HasOne(t => t.Account).WithMany().HasForeignKey(t => t.AccountId).OnDelete(DeleteBehavior.Cascade);
+        });
+
         builder.Entity<EmailDelivery>(e =>
         {
             // "what happened to this blast" and "did this address ever get anything".
@@ -206,7 +231,10 @@ public class AppDbContext : DbContext
         });
 
         builder.Entity<NotificationBlast>(e =>
-            e.HasOne(b => b.FactionPlan).WithMany(f => f.NotificationBlasts).HasForeignKey(b => b.FactionPlanId).OnDelete(DeleteBehavior.Cascade));
+        {
+            e.HasOne(b => b.FactionPlan).WithMany(f => f.NotificationBlasts).HasForeignKey(b => b.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(b => b.Audience).HasMaxLength(20).HasDefaultValue("everyone");
+        });
 
         // ── Change requests ──────────────────────────────────────────────────
         builder.Entity<RosterChangeRequest>(e =>

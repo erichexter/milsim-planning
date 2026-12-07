@@ -123,6 +123,65 @@ export interface Account {
   via: string
 }
 
+/** A personal access token for an AI assistant (#1015). The list never carries the token itself. */
+export interface AccessToken {
+  id: string
+  name: string
+  scope: 'read' | 'write'
+  /** "bpt_k3Xa": enough to tell two tokens apart, not enough to use one. */
+  hint: string
+  createdAt: string
+  expiresAt: string
+  lastUsedAt: string | null
+}
+
+/** The create reply: the only time `token` is ever sent. */
+export interface AccessTokenMade {
+  details: AccessToken
+  token: string
+}
+
+/** Who an announcement is for (CM1, #1034). */
+export type AudienceKey = 'everyone' | 'leaders' | 'coLeaders' | 'notInSquad'
+
+export interface AudienceOption {
+  key: AudienceKey
+  label: string
+  emailCount: number
+}
+
+/** CM1's compose card. `noAccountYet` people are on the side but cannot be emailed. */
+export interface ComposeView {
+  sideName: string
+  shortName: string
+  audiences: AudienceOption[]
+  noAccountYet: number
+  factsDraft: { subject: string; body: string; changedAt: string } | null
+}
+
+/**
+ * One sent announcement. `sending` is true until the per-recipient results are written. The three
+ * counts are for staff and come back null for anybody else.
+ */
+export interface Announcement {
+  id: string
+  subject: string
+  body: string
+  sentAt: string
+  recipientCount: number | null
+  audience: AudienceKey
+  delivered: number | null
+  failed: number | null
+  sending: boolean
+}
+
+export interface Delivery {
+  address: string
+  status: 'sent' | 'failed'
+  error: string | null
+  at: string
+}
+
 export interface ConfirmationState {
   confirmed: boolean
   email: string

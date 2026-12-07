@@ -155,6 +155,40 @@ public class TokenIsNeverLoggedTests(PostgreSqlFixture pg) : IClassFixture<Postg
     }
 
     /// <summary>
+    /// The same promise for a Planning personal access token (#1015): made, used at /mcp, refused on
+    /// a REST route, revoked, then refused. Each step is a place a debugging log line could print it.
+    /// </summary>
+    [Fact]
+    public async Task A_Planning_access_token_never_appears_in_a_log_line_or_a_later_response()
+    {
+        string session = _f.Tracking.Session(Guid.NewGuid(), "maker@example.invalid");
+        HttpClient web = ClientWith(session);
+        (await web.GetAsync("api/account")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        HttpResponseMessage made = await web.PostAsJsonAsync("api/account/tokens", new { name = "Claude", scope = "write" });
+        made.StatusCode.Should().Be(HttpStatusCode.Created);
+        System.Text.Json.JsonElement body = await made.JsonAsync();
+        string secret = body.GetProperty("token").GetString()!;
+        Guid id = body.GetProperty("details").GetProperty("id").GetGuid();
+
+        HttpClient bot = ClientWith(secret);
+        var bodies = new List<string>
+        {
+            await (await McpTests.RpcAsync(bot, "tools/call", new { name = "whoami", arguments = new { } })).Raw.Content.ReadAsStringAsync(),
+            await (await bot.GetAsync("api/plans")).Content.ReadAsStringAsync(),
+            await (await web.GetAsync("api/account/tokens")).Content.ReadAsStringAsync(),
+        };
+        (await web.DeleteAsync($"api/account/tokens/{id}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await McpTests.RpcAsync(bot, "tools/list")).Status.Should().Be(HttpStatusCode.Unauthorized);
+
+        string[] lines = _logs.Lines.ToArray();
+        lines.Should().NotBeEmpty("if nothing was captured this test proves nothing");
+        lines.Where(l => l.Contains(secret, StringComparison.Ordinal)).Should().BeEmpty();
+        bodies.Where(b => b.Contains(secret, StringComparison.Ordinal)).Should().BeEmpty(
+            "only the create reply may carry the token");
+    }
+
+    /// <summary>
     /// The control. If the capture were broken — wrong provider, filtered level, nothing wired — the
     /// test above would pass on an empty list while the application happily logged the token. So a
     /// line that DOES contain the token is written on purpose and must be caught.
