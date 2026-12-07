@@ -223,6 +223,57 @@ public class WithdrawTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtu
         done.RevokeReason.Should().Be("gameEnded");
     }
 
+    // ── Review M1d (#1289) ───────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task A_withdrawn_side_can_neither_list_nor_send_changes()
+    {
+        string changes = $"api/plans/{_planId}/send/changes";
+        // CONTROL: before the withdraw the same three routes answer.
+        (await _owner.Client.GetAsync(changes)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await _owner.Client.GetAsync($"{changes}/review")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await (await _owner.Client.GetAsync($"api/plans/{_planId}/send/tracking")).JsonAsync()).GetProperty("planEnded").GetBoolean().Should().BeFalse();
+
+        (await Withdraw(_owner)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await (await _owner.Client.GetAsync($"api/plans/{_planId}/send/tracking")).JsonAsync()).GetProperty("planEnded").GetBoolean().Should().BeTrue("G03 hides Send changes for an ended side");
+        int jobs = await _f.DbAsync(db => db.SendJobs.CountAsync(j => j.FactionPlanId == _planId));
+
+        HttpResponseMessage list = await _owner.Client.GetAsync(changes);
+        list.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await list.ReasonAsync()).Should().Be("planEnded");
+        HttpResponseMessage review = await _owner.Client.GetAsync($"{changes}/review");
+        review.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await review.ReasonAsync()).Should().Be("planEnded");
+        HttpResponseMessage update = await _owner.Client.PostAsJsonAsync($"api/plans/{_planId}/send/update", new { keys = new[] { "role:x@example.com" } });
+        update.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await update.ReasonAsync()).Should().Be("planEnded");
+        (await _f.DbAsync(db => db.SendJobs.CountAsync(j => j.FactionPlanId == _planId))).Should().Be(jobs, "no job was queued against the ended game");
+    }
+
+    [Fact]
+    public async Task When_the_game_cannot_be_ended_no_order_is_posted_in_it()
+    {
+        int ordersBefore = Counts.Orders;
+        _game.Inject("POST end", 0, Fault.DropBefore);
+        (await Withdraw(_owner)).StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        _game.StateOf(_gameId).Should().NotBe("Ended");
+        Counts.Orders.Should().Be(ordersBefore, "'Raven is withdrawn' must not be in a game that goes on");
+
+        // CONTROL: the second try ends the game and posts the order, once.
+        (await Withdraw(_owner)).StatusCode.Should().Be(HttpStatusCode.OK);
+        _game.StateOf(_gameId).Should().Be("Ended");
+        Counts.Orders.Should().Be(ordersBefore + 1);
+    }
+
+    [Fact]
+    public async Task Withdraw_clears_the_map_reminder_flag_of_the_side()
+    {
+        await _f.DbAsync(async db => { await db.SendJobs.Where(j => j.FactionPlanId == _planId).ExecuteUpdateAsync(s => s.SetProperty(j => j.RemindPlayers, true)); return 0; });
+        (await Withdraw(_owner)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await _f.DbAsync(db => db.SendJobs.CountAsync(j => j.FactionPlanId == _planId && j.RemindPlayers))).Should().Be(0);
+    }
+
     // ── Delete ───────────────────────────────────────────────────────────────────────────────────
 
     [Fact]

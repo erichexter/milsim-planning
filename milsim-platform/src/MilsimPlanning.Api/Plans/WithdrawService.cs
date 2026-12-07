@@ -47,8 +47,9 @@ public sealed class WithdrawService(
         int players = await db.EventPlayers.CountAsync(p => p.FactionPlanId == planId && (p.Status == RosterStatus.OnTheSide || p.Status == RosterStatus.Offered), ct);
         int emails = (await announcements.ComposeAsync(planId, ct)).Audiences.First(a => a.Key == AnnouncementService.Everyone).EmailCount;
         (bool canDelete, string? why) = await DeleteStateAsync(plan, ct);
+        bool hasGame = plan.Status == PlanStatus.InTracking || (plan.Status != PlanStatus.Ended && await GameOfAsync(planId, ct) is not null);
         if (role < PlanRole.Owner) (canDelete, why) = (false, "Only the faction leader can delete the plan.");
-        return new WithdrawView(side, plan.EventName, StateOf(plan), players, emails, plan.Status == PlanStatus.InTracking, role == PlanRole.Owner,
+        return new WithdrawView(side, plan.EventName, hasGame ? "inTracking" : StateOf(plan), players, emails, hasGame, role == PlanRole.Owner,
             canDelete, why, DefaultSubject(plan), DefaultMessage(plan));
     }
 
@@ -56,6 +57,15 @@ public sealed class WithdrawService(
     public static string DefaultSubject(FactionPlan p) => $"{SideOf(p)} is withdrawn from {p.EventName}";
     public static string DefaultMessage(FactionPlan p) =>
         $"{SideOf(p)} is withdrawn from {p.EventName}. The game in BLUFOR Tracking has ended. Your leaders will tell you if this changes.";
+
+    /// <summary>
+    /// The Tracking game this side made, if any: the latest job that has one. A send that stopped after its first
+    /// step still made the game.
+    /// </summary>
+    private async Task<Guid?> GameOfAsync(Guid planId, CancellationToken ct) =>
+        await db.SendJobs.AsNoTracking()
+            .Where(j => j.FactionPlanId == planId && j.TrackingEventId != null)
+            .OrderByDescending(j => j.FinishedAt ?? j.CreatedAt).Select(j => j.TrackingEventId).FirstOrDefaultAsync(ct);
 
     private static string StateOf(FactionPlan p) => p.Status switch
     {
@@ -76,14 +86,16 @@ public sealed class WithdrawService(
             throw new ApiProblemException(400, "confirmName", $"Type the side's name, {side}, to confirm. Nothing was changed.");
         if (plan.Status == PlanStatus.Ended)
             throw new ApiProblemException(409, "alreadyWithdrawn", $"{side} is already withdrawn.");
-        if (plan.Status != PlanStatus.InTracking)
+        /* A GAME MAY EXIST BEFORE THE PLAN IS "InTracking" (review M1d M4, #1289). A first send makes the game in its
+         * first step; the plan becomes InTracking only when the whole send is done. A send that stopped later leaves a
+         * live game with units and players. So the test is "is there a game", not "what is the plan's status". */
+        Guid? known = await GameOfAsync(planId, ct);
+        if (plan.Status != PlanStatus.InTracking && known is null)
             throw new ApiProblemException(409, "notInTracking", $"{side} is not in BLUFOR Tracking, so there is no game to end. Delete the plan instead if it is empty.");
         if (await db.SendJobs.AnyAsync(j => j.FactionPlanId == planId && (j.State == SendJobState.Running || j.State == SendJobState.Queued), ct))
             throw new ApiProblemException(409, "sendInProgress", "A send is running. Wait until it is done, then withdraw.");
 
-        Guid gameId = await db.SendJobs.AsNoTracking()
-            .Where(j => j.FactionPlanId == planId && j.State == SendJobState.Done && j.TrackingEventId != null)
-            .OrderByDescending(j => j.FinishedAt).Select(j => j.TrackingEventId!.Value).FirstOrDefaultAsync(ct);
+        Guid gameId = known ?? Guid.Empty;
         if (gameId == Guid.Empty)
             throw new ApiProblemException(409, "noGame", "Planning does not know this side's Tracking game. Nothing was changed.");
 
@@ -92,8 +104,7 @@ public sealed class WithdrawService(
                 "Tracking access is made in the web app, not by an assistant. Ask the person to open Send to Tracking for this side in the web app and allow it once, then call this again.")
             : tokens.RequireSession();
 
-        // 1. Tell the game, then end it. Both come before any change here.
-        bool ordered = await PostOrderAsync(token, gameId, plan, ct);
+        // 1. End the game FIRST. If the end fails, nothing was posted, so no order sits in a game that goes on (review M1d M3, #1289).
         try
         {
             TrackingEventDetail game = await tracking.GetEventAsync(token, gameId, ct);
@@ -113,11 +124,17 @@ public sealed class WithdrawService(
             throw new ApiProblemException(403, "notGameLeader", "BLUFOR Tracking does not let you end this game. Ask the faction leader to withdraw the side. Nothing was changed.");
         }
 
+        // The order comes after the end and is best effort. An ended game may refuse it: the result then says so.
+        bool ordered = await PostOrderAsync(token, gameId, plan, ct);
+
         // 2. The side, in ONE save: ended, link closed, every sender token queued for revoke.
         DateTimeOffset now = clock.GetUtcNow();
         plan.Status = PlanStatus.Ended;
         plan.UpdatedAt = now;
         plan.JoinLinkClosedAt ??= now;
+        // A withdrawn side sends no map reminder (review M1d M2, #1289). The scheduler also skips an Ended plan.
+        await db.SendJobs.Where(j => j.FactionPlanId == planId && j.RemindPlayers && j.ReminderSentAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(j => j.RemindPlayers, false), ct);
         int before = await db.SenderTokens.CountAsync(t => t.FactionPlanId == planId && t.RevokedAt == null && t.RevokeRequestedAt == null, ct);
         await SenderTokenService.QueueRevokeAsync(db, planId, null, SenderTokenService.ReasonGameEnded, now, ct);
         activity.Record(planId, "plan.withdrawn", viaAssistant ? "via AI assistant" : null);
@@ -164,7 +181,11 @@ public sealed class WithdrawService(
     /// <summary>Empty means never sent and nobody on the roster, in any state. A waitlisted person is still somebody's data.</summary>
     private async Task<(bool Can, string? Why)> DeleteStateAsync(FactionPlan plan, CancellationToken ct)
     {
-        if (plan.Status is PlanStatus.InTracking or PlanStatus.Ended || await db.SendJobs.AnyAsync(j => j.FactionPlanId == plan.Id, ct))
+        if (plan.Status is PlanStatus.InTracking or PlanStatus.Ended)
+            return (false, "This side was sent to Tracking. Withdraw it instead.");
+        if (await db.SendJobs.AnyAsync(j => j.FactionPlanId == plan.Id && j.TrackingEventId != null, ct))
+            return (false, "A send made a game for this side in Tracking, and it did not finish. Withdraw the side to end that game.");
+        if (await db.SendJobs.AnyAsync(j => j.FactionPlanId == plan.Id, ct))
             return (false, "This side was sent to Tracking. Withdraw it instead.");
         int rows = await db.EventPlayers.CountAsync(p => p.FactionPlanId == plan.Id, ct);
         return rows > 0

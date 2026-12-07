@@ -118,6 +118,9 @@ public sealed class SendScheduler(
         foreach (SendJob job in jobs)
         {
             FactionPlan plan = await db.FactionPlans.AsNoTracking().FirstAsync(p => p.Id == job.FactionPlanId, ct);
+            // A withdrawn side's game has ended: "download the event map" after "the game ended" is wrong (review M1d M2, #1289).
+            // Withdraw also clears the flag; this check covers a flag set by any other route.
+            if (plan.Status == PlanStatus.Ended) continue;
             if (SendSchedule.ReminderAt(plan) is not { } at || SendSchedule.Start(plan) is not { } start || now < at || now >= start) continue;
 
             var rows = await db.EventPlayers.AsNoTracking()
