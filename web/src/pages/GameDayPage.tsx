@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { MoreHorizontal, Search } from 'lucide-react'
 import { Card, Note } from '@/components/ui'
+import { MarkTracker } from '@/components/MarkTracker'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiError, api, get, type GameDayRow, type GameDayView, type SquadCoverageRow } from '@/lib/api'
 
@@ -237,9 +238,6 @@ export function GameDayPage() {
 
 /** One squad: covered, or not, with its leader to ask and a way to mark a tracker (#1207). */
 function SquadLine({ q, busy, onResend, onMark }: { q: SquadCoverageRow; busy: boolean; onResend: (id: string) => void; onMark: (id: string, isTracker: boolean) => void }) {
-  const [pick, setPick] = useState('')
-  const marked = q.members.filter((m) => m.isTracker && !m.isLeader)
-  const candidates = q.members.filter((m) => !m.isTracker && !m.isLeader)
   return (
     <li className={`border-t border-line px-4 py-3 first:border-t-0 ${q.covered ? '' : 'border-l-[3px] border-l-warn'}`} data-testid="squad-row" data-covered={q.covered}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -251,30 +249,14 @@ function SquadLine({ q, busy, onResend, onMark }: { q: SquadCoverageRow; busy: b
           {q.covered ? 'Tracker in the game' : q.leader ? `No tracker · ask ${q.leader}` : 'No tracker · no squad leader yet'}
         </span>
       </div>
-      {!q.covered && (
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          {q.leaderPlayerId && (
-            <button disabled={busy} onClick={() => onResend(q.leaderPlayerId!)} className="rounded-[8px] border border-line bg-transparent px-3 py-1.5 text-[13px]">
-              Resend our email to {q.leader}
-            </button>
-          )}
-          {candidates.length > 0 && (
-            <>
-              <select aria-label={`Mark a tracker in ${q.squad}`} value={pick} onChange={(e) => setPick(e.target.value)} className="rounded-[8px] border border-line bg-bg px-2 py-1.5 text-[13px]">
-                <option value="">Mark a tracker…</option>
-                {candidates.map((m) => <option key={m.playerId} value={m.playerId}>{m.name}</option>)}
-              </select>
-              <button disabled={!pick || busy} onClick={() => { onMark(pick, true); setPick('') }} className="rounded-[8px] border border-line bg-transparent px-3 py-1.5 text-[13px]">Mark</button>
-            </>
-          )}
-        </div>
-      )}
-      {marked.length > 0 && (
-        <p className="m-0 mt-1 text-[12.5px] text-muted">
-          Marked: {marked.map((m) => m.name).join(', ')}{' '}
-          {marked.map((m) => <button key={m.playerId} disabled={busy} aria-label={`Clear the mark on ${m.name}`} onClick={() => onMark(m.playerId, false)} className="ml-1 bg-transparent p-0 text-link underline">Clear {m.name}</button>)}
-        </p>
-      )}
+      <div className="mt-2 flex flex-wrap items-center gap-2 empty:hidden">
+        {!q.covered && q.leaderPlayerId && (
+          <button disabled={busy} onClick={() => onResend(q.leaderPlayerId!)} className="rounded-[8px] border border-line bg-transparent px-3 py-1.5 text-[13px]">
+            Resend our email to {q.leader}
+          </button>
+        )}
+        <MarkTracker q={q} busy={busy} onMark={onMark} />
+      </div>
     </li>
   )
 }
