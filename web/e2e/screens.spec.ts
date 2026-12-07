@@ -60,6 +60,7 @@ const BOARDS: Record<string, string> = {
   R01: 'r01-roster-raven-desktop-1440',
   R02: 'r02-roster-empty-desktop-1440',
   R06: 'r06-roster-mobile-390',
+  C06: 'c06-copy-from-a-past-raven-plan-dialog',
   CM1: 'cm1-announcements',
   CM2: 'cm2-radio-raven-nets-channels-conflicts',
 }
@@ -530,6 +531,19 @@ for (const { w, h } of WIDTHS) {
       await page.goto(`/plan/plans/${planId}/radio`)
       await expect(page.getByTestId('nets')).toBeVisible()
       await shot(page, 'CM2', w)
+    })
+
+    /* C06 (#1039). The dialog over step 1, as the board draws it. BARON led Raven before (the dev
+     * seed has two of his plans), so the list has something in it. Nothing is copied: the copy runs
+     * only when step 2 makes a plan, and this shot never gets there. */
+    test('C06 copy from a past plan', async ({ page }) => {
+      test.skip(!wanted('C06'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await expect(page.getByText('Sides I lead')).toBeVisible()
+      await page.goto('/plan/plans/new')
+      await page.getByRole('button', { name: 'Copy from a past plan' }).click()
+      await expect(page.getByTestId('copy-parts')).toBeVisible()
+      await shot(page, 'C06', w)
     })
 
     test('R01 R02 R06 roster', async ({ page }) => {
