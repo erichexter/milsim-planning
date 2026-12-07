@@ -748,11 +748,15 @@ for (const { w, h } of WIDTHS) {
       await page.goto(`/plan/join/${slug}`)
       await expect(page.getByTestId('join-form-fields')).toBeVisible()
 
-      /* A FIXED ADDRESS, and it stays idempotent. This account is never confirmed, because the
-         harness never types a code, so a second run signs back into the same unconfirmed account
-         and lands on the same screen. A timestamped address would make the board shot read as
-         machine output next to the board's own "dana.ruiz@example.com". */
-      await page.getByLabel('Email').fill('dana.ruiz@example.com')
+      /* A FIXED ADDRESS THAT THE SEED DOES NOT USE.
+         
+         Fixed, so the shot is idempotent: this account is never confirmed, because the harness
+         never types a code, so a second run signs back in and lands on the same screen.
+         
+         NOT a seeded one. "dana.ruiz@example.com" is a real seeded player with her own
+         password, so signing up as her failed and the shot showed the join page instead. The
+         harness said "element not found" and nothing about why. */
+      await page.getByLabel('Email').fill('p02b.shot@example.com')
       await page.getByLabel('Password').fill('a-long-enough-password')
       await page.getByLabel('Name *').fill('Dana Ruiz')
       await page.getByLabel('Callsign *').fill('VIPER')
@@ -760,7 +764,11 @@ for (const { w, h } of WIDTHS) {
 
       /* THE OUTCOMES BLOCK IS THE BOARD. Without it this is the ordinary confirm screen, and a
          shot of that would pass every check here while showing none of P02b. */
-      await expect(page.getByTestId('join-outcomes')).toBeVisible()
+      /* SAY WHERE IT WENT. "element not found" does not tell you whether the sign-up failed,
+         the join succeeded outright, or the route moved. */
+      const landed = page.url()
+      const body = (await page.locator('body').innerText()).slice(0, 160).replace(/\s+/g, ' ')
+      expect(page.getByTestId('join-outcomes'), `landed on ${landed} showing: ${body}`).toBeVisible()
       await expect(page.getByText('waiting for approval')).toBeVisible()
 
       await shot(page, 'P02B', w)
