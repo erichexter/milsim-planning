@@ -194,7 +194,8 @@ function Players({ s, planId }: { s: TrackingStatusView; planId: string }) {
   return (
     <Card className="p-5 md:p-6" data-testid="players">
       <h2 className="m-0 text-[18px] font-bold">Players in Tracking</h2>
-      <p className="mt-1 text-[13.5px] text-muted">From BLUFOR Tracking · before game day</p>
+      {/* The server sends gameDay only once Tracking counts check-ins. The same signal drives the note below, so the two cannot disagree. */}
+      <p className="mt-1 text-[13.5px] text-muted" data-testid="players-subtitle">From BLUFOR Tracking · {s.gameDay ? 'game day' : 'before game day'}</p>
 
       <div className="mt-3 flex items-baseline gap-3">
         <span className="text-[44px] font-bold leading-none" data-testid="in-tracking">{s.inTracking ?? '–'}</span>
