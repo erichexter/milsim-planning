@@ -92,17 +92,29 @@ public sealed class SendCheckService(
     /// The Tracking games the sender owns that have not ended, from THEIR Tracking session: a game
     /// belongs to the account that owns it, so only the sender's own session can list theirs. Session only.
     /// </summary>
-    public async Task<IReadOnlyList<OwnedGame>> OwnedGamesAsync(Guid planId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<OwnedGame>> OwnedGamesAsync(Guid planId, CancellationToken ct = default, TrackingToken? senderToken = null)
     {
-        if (me.IsApiToken) throw new InteractiveSessionRequiredException();
-        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
-        string? header = http.HttpContext?.Request.Headers.Authorization;
-        if (header is null || !header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) throw new InteractiveSessionRequiredException();
-        IReadOnlyList<TrackingMine> mine = await tracking.GetMineAsync(new TrackingToken(header["Bearer ".Length..]), includeRemoved: false, ct);
+        TrackingToken token = await BearerAsync(planId, senderToken, ct);
+        IReadOnlyList<TrackingMine> mine = await tracking.GetMineAsync(token, includeRemoved: false, ct);
         return mine.Where(g => g.OwnerIsMe && !string.Equals(g.State, "Ended", StringComparison.OrdinalIgnoreCase))
             .OrderByDescending(g => g.StartsAt)
             .Select(g => new OwnedGame(g.Id, g.Name, g.StartsAt, g.State, g.MemberCount))
             .ToList();
+    }
+
+    /// <summary>
+    /// The Tracking access to read with. A person in a session uses their own bearer. An assistant has no
+    /// session, so its caller passes the sender's own stored token (#1058): still the sender's, so it still
+    /// sees only the games the sender owns. The caller must still be staff on the plan either way.
+    /// </summary>
+    private async Task<TrackingToken> BearerAsync(Guid planId, TrackingToken? senderToken, CancellationToken ct)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        if (senderToken is { } given) return given;
+        if (me.IsApiToken) throw new InteractiveSessionRequiredException();
+        string? header = http.HttpContext?.Request.Headers.Authorization;
+        if (header is null || !header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) throw new InteractiveSessionRequiredException();
+        return new TrackingToken(header["Bearer ".Length..]);
     }
 
     // ── The merge preview ───────────────────────────────────────────────────────────────────────
@@ -112,13 +124,9 @@ public sealed class SendCheckService(
     /// merge the send job runs (<see cref="TrackingSendPlan.MergeRoster"/>), so the numbers shown are the
     /// numbers Tracking answers. Reads only; session only, and only a game the sender owns.
     /// </summary>
-    public async Task<MergePreview> MergePreviewAsync(Guid planId, Guid gameId, CancellationToken ct = default)
+    public async Task<MergePreview> MergePreviewAsync(Guid planId, Guid gameId, CancellationToken ct = default, TrackingToken? senderToken = null)
     {
-        if (me.IsApiToken) throw new InteractiveSessionRequiredException();
-        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
-        string? header = http.HttpContext?.Request.Headers.Authorization;
-        if (header is null || !header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) throw new InteractiveSessionRequiredException();
-        var token = new TrackingToken(header["Bearer ".Length..]);
+        TrackingToken token = await BearerAsync(planId, senderToken, ct);
         TrackingMine game = (await tracking.GetMineAsync(token, includeRemoved: false, ct))
             .FirstOrDefault(g => g.Id == gameId && g.OwnerIsMe && !string.Equals(g.State, "Ended", StringComparison.OrdinalIgnoreCase))
             ?? throw new ApiProblemException(400, "notYourGame", "That Tracking game is not one you own, or it has ended.");
