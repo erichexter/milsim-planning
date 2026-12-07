@@ -62,6 +62,7 @@ const BOARDS: Record<string, string> = {
   R06: 'r06-roster-mobile-390',
   P01: 'p01-join-task-force-raven-faction-link-desktop-1440',
   P02A: 'p02a-join-raven-no-account-yet-mobile-390',
+  P02B: 'p02b-confirm-your-email-then-in-or-waiting-mobile-390',
   CM1: 'cm1-announcements',
 }
 
@@ -605,6 +606,37 @@ for (const { w, h } of WIDTHS) {
         await shot(page, 'P02A', 320)
         await page.setViewportSize({ width: w, height: 844 })
       }
+    })
+
+    test('P02b confirm your email, then in or waiting', async ({ page }) => {
+      test.skip(!wanted('P02B'), 'not in SHOTS_BOARDS')
+      test.skip(w > 600, 'P02b is the phone board')
+
+      /* A REAL ACCOUNT THAT HAS NOT CONFIRMED. The board's whole subject is the screen between
+         a person and a side, so an already-confirmed account would shoot the wrong screen. */
+      await page.goto('/plan/')
+      await page.evaluate(() => { window.localStorage.clear() })
+
+      const slug = 'raven-kestrel-ridge'
+      await page.goto(`/plan/join/${slug}`)
+      await expect(page.getByTestId('join-form-fields')).toBeVisible()
+
+      /* A FIXED ADDRESS, and it stays idempotent. This account is never confirmed, because the
+         harness never types a code, so a second run signs back into the same unconfirmed account
+         and lands on the same screen. A timestamped address would make the board shot read as
+         machine output next to the board's own "dana.ruiz@example.com". */
+      await page.getByLabel('Email').fill('dana.ruiz@example.com')
+      await page.getByLabel('Password').fill('a-long-enough-password')
+      await page.getByLabel('Name *').fill('Dana Ruiz')
+      await page.getByLabel('Callsign *').fill('VIPER')
+      await page.getByRole('button', { name: 'Continue: confirm my email' }).click()
+
+      /* THE OUTCOMES BLOCK IS THE BOARD. Without it this is the ordinary confirm screen, and a
+         shot of that would pass every check here while showing none of P02b. */
+      await expect(page.getByTestId('join-outcomes')).toBeVisible()
+      await expect(page.getByText('waiting for approval')).toBeVisible()
+
+      await shot(page, 'P02B', w)
     })
   })
 }
