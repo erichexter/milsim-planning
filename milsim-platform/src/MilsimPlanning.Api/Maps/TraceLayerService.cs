@@ -73,7 +73,7 @@ public sealed class TraceLayerService(AppDbContext db, IPlanAccess access, IActi
     {
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
         using var buffer = new MemoryStream();
-        await CopyCappedAsync(body, buffer, LocalFileService.MaxFileBytes, ct);
+        await CopyCappedAsync(body, buffer, LocalFileService.MaxTraceFileBytes, ct);
         byte[] bytes = buffer.ToArray();
         if (bytes.Length == 0) throw Problems.Invalid("noFile", "Choose the event's map: a PDF, PNG or JPEG.");
         (string type, string ext) = TraceRenderer.IsPdf(bytes) ? ("application/pdf", "pdf")

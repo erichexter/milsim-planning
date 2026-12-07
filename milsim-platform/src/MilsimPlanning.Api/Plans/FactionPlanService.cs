@@ -265,6 +265,9 @@ public sealed class FactionPlanService(AppDbContext db, ICurrentUser me, IPlanAc
                 Title = s.Title,
                 BodyMarkdown = s.BodyMarkdown,
                 Order = s.Order,
+                // A duplicated section is a draft (no published copy): see PlanCopyService.
+                Audience = s.Audience,
+                InTracking = s.InTracking,
                 Attachments = s.Attachments.Select(a => new InfoSectionAttachment
                 {
                     R2Key = a.R2Key,

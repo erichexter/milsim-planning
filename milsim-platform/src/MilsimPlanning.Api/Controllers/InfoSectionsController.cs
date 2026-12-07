@@ -25,6 +25,26 @@ public sealed class InfoSectionsController(ContentService content) : ControllerB
         return NoContent();
     }
 
+    /// <summary>B01 "Add the outline" (X02): the five starter sections, into an empty briefing only.</summary>
+    [HttpPost("outline")]
+    public async Task<IActionResult> AddOutline(Guid planId, CancellationToken ct) =>
+        StatusCode(StatusCodes.Status201Created, await content.AddOutlineAsync(planId, ct));
+
+    /// <summary>Publish the draft: readers get this version from now on.</summary>
+    [HttpPost("{sectionId:guid}/publish")]
+    public Task<InfoSectionDto> Publish(Guid planId, Guid sectionId, CancellationToken ct) => content.PublishAsync(planId, sectionId, ct);
+
+    /// <summary>Take (or refresh) the section's edit lock. 409 when another editor holds it.</summary>
+    [HttpPost("{sectionId:guid}/lock")]
+    public Task<SectionLockDto> Lock(Guid planId, Guid sectionId, CancellationToken ct) => content.AcquireLockAsync(planId, sectionId, ct);
+
+    [HttpDelete("{sectionId:guid}/lock")]
+    public async Task<IActionResult> Unlock(Guid planId, Guid sectionId, CancellationToken ct)
+    {
+        await content.ReleaseLockAsync(planId, sectionId, ct);
+        return NoContent();
+    }
+
     [HttpDelete("{sectionId:guid}")]
     public async Task<IActionResult> Delete(Guid planId, Guid sectionId, CancellationToken ct)
     {

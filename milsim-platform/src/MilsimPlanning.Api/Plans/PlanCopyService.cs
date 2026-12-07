@@ -94,7 +94,13 @@ public sealed class PlanCopyService(AppDbContext db, ICurrentUser me, IPlanAcces
             int start = await db.InfoSections.Where(s => s.FactionPlanId == targetPlanId).Select(s => (int?)s.Order).MaxAsync(ct) ?? 0;
             foreach (InfoSection s in source.InfoSections.OrderBy(s => s.Order))
             {
-                db.InfoSections.Add(new InfoSection { FactionPlanId = targetPlanId, Title = s.Title, BodyMarkdown = s.BodyMarkdown, Order = start + s.Order });
+                /* A copied section is a DRAFT: last event's briefing must not appear to this event's players the
+                 * moment it is copied. The audience and the Tracking flag come with it. */
+                db.InfoSections.Add(new InfoSection
+                {
+                    FactionPlanId = targetPlanId, Title = s.Title, BodyMarkdown = s.BodyMarkdown, Order = start + s.Order,
+                    Audience = s.Audience, InTracking = s.InTracking,
+                });
                 sections++;
             }
         }

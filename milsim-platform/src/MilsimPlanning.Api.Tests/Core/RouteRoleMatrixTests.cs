@@ -103,6 +103,9 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         Guid sectionId = (await (await owner.Client.PostAsJsonAsync($"api/plans/{planId}/info-sections",
             new { title = "Briefing", bodyMarkdown = "Hold the ridge." })).Content
             .ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        // Published, because a player reads only PUBLISHED sections (B01) and the matrix expects a player
+        // to reach this section's attachment routes.
+        (await owner.Client.PostAsync($"api/plans/{planId}/info-sections/{sectionId}/publish", null)).EnsureSuccessStatusCode();
 
         Guid mapId = (await (await owner.Client.PostAsJsonAsync($"api/plans/{planId}/map-resources/external",
             new { externalUrl = "https://example.invalid/map", instructions = "North is up", friendlyName = "Ridge" }))
@@ -247,6 +250,11 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         ["POST api/plans/{planId:guid}/info-sections"] = _ => new { title = "Orders", bodyMarkdown = "Move out." },
         ["PUT api/plans/{planId:guid}/info-sections/{sectionId:guid}"] = _ => new { title = "Orders", bodyMarkdown = "Hold." },
         ["DELETE api/plans/{planId:guid}/info-sections/{sectionId:guid}"] = _ => null,
+        // B01 (#1023). None takes a body: the section is the route and the caller is the editor.
+        ["POST api/plans/{planId:guid}/info-sections/outline"] = _ => null,
+        ["POST api/plans/{planId:guid}/info-sections/{sectionId:guid}/publish"] = _ => null,
+        ["POST api/plans/{planId:guid}/info-sections/{sectionId:guid}/lock"] = _ => null,
+        ["DELETE api/plans/{planId:guid}/info-sections/{sectionId:guid}/lock"] = _ => null,
         ["PATCH api/plans/{planId:guid}/info-sections/reorder"] = s => new { orderedIds = new[] { s.SectionId } },
         ["POST api/plans/{planId:guid}/info-sections/{sectionId:guid}/attachments/upload-url"] = _ =>
             new { fileName = "map.pdf", contentType = "application/pdf", fileSizeBytes = 1024 },

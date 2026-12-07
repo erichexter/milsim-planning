@@ -446,14 +446,47 @@ namespace MilsimPlanning.Api.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<int>("Audience")
+                        .HasColumnType("integer");
+
                     b.Property<string>("BodyMarkdown")
                         .HasColumnType("text");
 
                     b.Property<Guid>("FactionPlanId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("InTracking")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset?>("LockedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("LockedByAccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("LockedByName")
+                        .HasColumnType("text");
+
+                    b.Property<string>("LockedVia")
+                        .HasColumnType("text");
+
                     b.Property<int>("Order")
                         .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("PublishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("PublishedAudience")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PublishedBodyMarkdown")
+                        .HasColumnType("text");
+
+                    b.Property<string>("PublishedBy")
+                        .HasColumnType("text");
+
+                    b.Property<string>("PublishedTitle")
+                        .HasColumnType("text");
 
                     b.Property<string>("Title")
                         .IsRequired()

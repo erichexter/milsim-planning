@@ -171,7 +171,8 @@ public class McpConfirmTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
     [Fact]
     public async Task Read_only_tools_need_no_confirm()
     {
-        Person me = await _f.PersonAsync();
+        // A plan the caller leads, because a read-only tool such as get_briefing needs a plan id to read.
+        (Person me, Guid planId) = await _f.NewPlanAsync();
         HttpClient bot = _f.ClientWith(_f.Tracking.ApiToken(me.Id, me.Email, scope: "read"));
 
         (_, JsonElement list, _) = await McpTests.RpcAsync(bot, "tools/list");
@@ -183,7 +184,9 @@ public class McpConfirmTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
         {
             string name = tool.GetProperty("name").GetString()!;
             tool.GetProperty("inputSchema").ToString().Should().NotContain("confirmToken", name);
-            (HttpStatusCode status, JsonElement body, _) = await McpTests.RpcAsync(bot, "tools/call", new { name, arguments = new { } });
+            object arguments = tool.GetProperty("inputSchema").GetProperty("properties").TryGetProperty("planId", out _)
+                ? new { planId } : new { };
+            (HttpStatusCode status, JsonElement body, _) = await McpTests.RpcAsync(bot, "tools/call", new { name, arguments });
             status.Should().Be(HttpStatusCode.OK);
             bool isError = body.GetProperty("result").TryGetProperty("isError", out JsonElement e) && e.ValueKind == JsonValueKind.True;
             isError.Should().BeFalse(name);
