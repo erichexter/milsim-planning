@@ -9,7 +9,21 @@ using Npgsql;
 namespace MilsimPlanning.Api.Send;
 
 /// <summary>Start a send. <c>Into</c> is "new" (or left out) for a new game, or the id of a Tracking game the sender owns.</summary>
-public sealed record StartSendRequest(string? Into, string? When);
+/// <summary>
+/// Start a send. <c>Into</c> is "new" (or left out) for a new game, or the id of a Tracking game the sender owns.
+/// <c>When</c> is "now" (or left out), "evening" (the evening before, moving with the date: G02's default) or a
+/// date and time with an offset, which stays where the sender put it. <c>RemindPlayers</c> is G02's unticked
+/// "reminder at 20:00 the night before" box.
+/// </summary>
+public sealed record StartSendRequest(string? Into, string? When, bool? RemindPlayers = null);
+
+/// <summary>Move a scheduled send: "evening" or a date and time with an offset.</summary>
+public sealed record ChangeSendTimeRequest(string? When);
+
+/// <summary>A scheduled send as G02b shows it.</summary>
+public sealed record SendScheduleView(
+    DateTimeOffset? DueAt, string? DueLabel, bool FollowsDate, string? Zone, string? HoldReason, string? HoldRow, DateTimeOffset? HoldAt,
+    bool RemindPlayers, string ScheduledBy);
 
 public sealed record SendStepView(string Key, string Title, string State, string? Detail, string? Error);
 public sealed record SendLogView(DateTimeOffset At, string Text);
@@ -17,7 +31,8 @@ public sealed record SendLogView(DateTimeOffset At, string Text);
 /// <summary>A send as G04 shows it: its parts in order, its log, and whose it is.</summary>
 public sealed record SendJobView(
     Guid Id, string State, bool Mine, bool CanRetry, string SenderName, string? Error,
-    IReadOnlyList<SendStepView> Steps, IReadOnlyList<SendLogView> Log, DateTimeOffset CreatedAt, DateTimeOffset? FinishedAt);
+    IReadOnlyList<SendStepView> Steps, IReadOnlyList<SendLogView> Log, DateTimeOffset CreatedAt, DateTimeOffset? FinishedAt,
+    SendScheduleView? Schedule = null);
 
 /// <summary>The runner's in-box: ids of jobs to do.</summary>
 public sealed class SendJobQueue
@@ -50,8 +65,8 @@ public sealed class SendJobService(
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
         if (!config.GetValue("Send:Enabled", false))
             throw new ApiProblemException(503, "sendNotOpen", "Sending to BLUFOR Tracking is not open yet.");
-        if (!string.IsNullOrWhiteSpace(req.When) && !string.Equals(req.When, "now", StringComparison.OrdinalIgnoreCase))
-            throw new ApiProblemException(400, "whenNotSupported", "Only sending now is open. Sending later comes in a later update.");
+        FactionPlan plan = await db.FactionPlans.AsNoTracking().FirstAsync(p => p.Id == planId, ct);
+        (bool later, bool follows, DateTimeOffset? at) = ParseWhen(req.When, plan);
 
         // The lock, said in words. (The unique index below is what holds it.)
         SendJob? live = await LiveAsync(planId, ct);
@@ -80,14 +95,19 @@ public sealed class SendJobService(
             SenderAccountId = me.AccountId,
             TargetGameId = target,
             KnownGamesJson = JsonSerializer.Serialize(owned.Select(g => g.Id)),
-            State = SendJobState.Queued,
+            State = later ? SendJobState.Scheduled : SendJobState.Queued,
+            FollowsDate = later && follows,
+            ScheduledFor = later && !follows ? at : null,
+            DueAt = later ? at : null,
+            RemindPlayers = later && req.RemindPlayers == true,
             CreatedAt = clock.GetUtcNow(),
         };
         int order = 0;
         foreach ((string key, _) in SendJobExecutor.Parts)
             job.Steps.Add(new SendStep { Key = key, Order = ++order, State = SendStepState.Pending });
         db.SendJobs.Add(job);
-        activity.Record(planId, "send.started", target is null ? "into a new game" : "into a game the sender owns");
+        activity.Record(planId, later ? "send.scheduled" : "send.started", target is null ? "into a new game" : "into a game the sender owns");
+        if (later) job.Log.Add(new SendLogEntry { At = clock.GetUtcNow(), Text = $"scheduled for {SendSchedule.Label(at!.Value, plan.TimeZone!)}" });
         try
         {
             await db.SaveChangesAsync(ct);
@@ -97,8 +117,153 @@ public sealed class SendJobService(
             db.ChangeTracker.Clear();
             throw await LockedAsync((await LiveAsync(planId, ct))!, ct);
         }
+        if (!later) queue.Enqueue(job.Id);
+        return await ViewAsync(job.Id, ct);
+    }
+
+    /// <summary>
+    /// Reads "when". Sending later needs the plan's start and zone, because the evening before is worked out from
+    /// them, and a time in the past or after the start would never help a player.
+    /// </summary>
+    private (bool Later, bool Follows, DateTimeOffset? At) ParseWhen(string? when, FactionPlan plan)
+    {
+        string w = (when ?? "now").Trim();
+        if (w.Length == 0 || string.Equals(w, "now", StringComparison.OrdinalIgnoreCase)) return (false, false, null);
+
+        DateTimeOffset now = clock.GetUtcNow();
+        if (SendSchedule.Start(plan) is not { } start)
+            throw new ApiProblemException(400, "noStart", "Set the game start and time zone first. Then you can send later.");
+        if (string.Equals(w, "evening", StringComparison.OrdinalIgnoreCase))
+        {
+            DateTimeOffset evening = SendSchedule.EveningBefore(plan)!.Value;
+            if (evening <= now)
+                throw new ApiProblemException(409, "eveningPassed", "The evening before has passed. Send now, or pick a later time.");
+            return (true, true, evening);
+        }
+        if (!TryPick(w, plan.TimeZone!, out DateTimeOffset picked))
+            throw new ApiProblemException(400, "badWhen", "Send now, send the evening before, or give a date and time.");
+        picked = picked.ToUniversalTime();   // the database holds only offset 0
+        if (picked <= now) throw new ApiProblemException(400, "whenPast", "That time has passed. Pick a time in the future.");
+        if (picked > start) throw new ApiProblemException(400, "whenAfterStart", "That time is after the game starts. Pick an earlier time.");
+        return (true, false, picked);
+    }
+
+    /// <summary>
+    /// A picked time. With an offset ("2026-12-11T15:00:00-06:00") it is that instant. Without one
+    /// ("2026-12-11T15:00", what a date picker gives) it is on the PLAN's clock, not the server's or the browser's.
+    /// </summary>
+    private static bool TryPick(string w, string zone, out DateTimeOffset picked)
+    {
+        picked = default;
+        if (!w.Contains(':')) return false;
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        if (System.Text.RegularExpressions.Regex.IsMatch(w, @"(Z|[+-]\d\d:?\d\d)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            return DateTimeOffset.TryParse(w, inv, System.Globalization.DateTimeStyles.None, out picked);
+        if (!DateTime.TryParse(w, inv, System.Globalization.DateTimeStyles.None, out DateTime local)) return false;
+        picked = SendSchedule.At(DateOnly.FromDateTime(local), TimeOnly.FromDateTime(local), zone);
+        return true;
+    }
+
+    /// <summary>The scheduled send of this plan, or the refusal in words. Staff only, session only.</summary>
+    private async Task<SendJob> ScheduledAsync(Guid planId, CancellationToken ct)
+    {
+        if (me.IsApiToken) throw new InteractiveSessionRequiredException();
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        return await db.SendJobs.Include(j => j.Steps).Include(j => j.Log)
+            .FirstOrDefaultAsync(j => j.FactionPlanId == planId && j.State == SendJobState.Scheduled, ct)
+            ?? throw new ApiProblemException(409, "nothingScheduled", "No send is scheduled for this side.");
+    }
+
+    /// <summary>G02b "Change time". Any co-leader may: it moves a time and sends nothing.</summary>
+    public async Task<SendJobView> ChangeTimeAsync(Guid planId, ChangeSendTimeRequest req, CancellationToken ct)
+    {
+        SendJob job = await ScheduledAsync(planId, ct);
+        FactionPlan plan = await db.FactionPlans.AsNoTracking().FirstAsync(p => p.Id == planId, ct);
+        (bool later, bool follows, DateTimeOffset? at) = ParseWhen(string.IsNullOrWhiteSpace(req.When) ? "evening" : req.When, plan);
+        if (!later) throw new ApiProblemException(400, "badWhen", "Give the new time. To send now, use Send now.");
+        job.FollowsDate = follows;
+        job.ScheduledFor = follows ? null : at;
+        job.DueAt = at;
+        db.SendLog.Add(new SendLogEntry { SendJobId = job.Id, At = clock.GetUtcNow(), Text = $"time changed to {SendSchedule.Label(at!.Value, plan.TimeZone!)}" });
+        activity.Record(planId, "send.rescheduled");
+        await db.SaveChangesAsync(ct);
+        return await ViewAsync(job.Id, ct);
+    }
+
+    /// <summary>G02b "Cancel sending". Any co-leader may. The side can be scheduled or sent again after.</summary>
+    public async Task CancelScheduledAsync(Guid planId, CancellationToken ct)
+    {
+        SendJob job = await ScheduledAsync(planId, ct);
+        db.SendJobs.Remove(job);   // its parts and log go with it (cascade): nothing was sent, so there is nothing to keep
+        activity.Record(planId, "send.cancelled");
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// G02b "Send now". Only the sender: the send runs as them. It is refused while the send is on hold,
+    /// because the hold is the check failing, and a send that would stop on the first part helps nobody.
+    /// </summary>
+    public async Task<SendJobView> SendScheduledNowAsync(Guid planId, CancellationToken ct)
+    {
+        SendJob job = await ScheduledAsync(planId, ct);
+        if (!config.GetValue("Send:Enabled", false))
+            throw new ApiProblemException(503, "sendNotOpen", "Sending to BLUFOR Tracking is not open yet.");
+        if (job.SenderAccountId != me.AccountId)
+        {
+            string name = await SenderNameAsync(planId, job.SenderAccountId, ct);
+            throw new ApiProblemException(403, "notYourSend", $"Only {name} can send this now, because it runs as {name}.");
+        }
+        if (job.HoldReason is not null)
+            throw new ApiProblemException(409, "onHold", "The send is on hold. " + job.HoldReason);
+        if (!(await check.CheckAsync(planId, ct)).CanSend)
+            throw new ApiProblemException(409, "notReady", "Fix the required rows on the check first. Nothing was sent.");
+        await tokens.EnsureAsync(planId, ct);
+        job.State = SendJobState.Queued;
+        db.SendLog.Add(new SendLogEntry { SendJobId = job.Id, At = clock.GetUtcNow(), Text = "sent now" });
+        activity.Record(planId, "send.started", "from a scheduled send, now");
+        await db.SaveChangesAsync(ct);
         queue.Enqueue(job.Id);
         return await ViewAsync(job.Id, ct);
+    }
+
+    /// <summary>
+    /// "I will send this": the sender's own Tracking access for a send that changed hands. A scheduled send runs
+    /// as one person, with that person's token, and Tracking only lets a signed-in session make one. So after a
+    /// takeover the new owner opens Send to Tracking and confirms, and the send is theirs from then on. The
+    /// current sender or the faction leader may confirm; no other co-leader can take the send over.
+    /// </summary>
+    public async Task<SendJobView> ConfirmSenderAsync(Guid planId, CancellationToken ct)
+    {
+        SendJob job = await ScheduledAsync(planId, ct);
+        if (job.SenderAccountId != me.AccountId)
+            await access.RequireAsync(planId, PlanRole.Owner, ct);
+        await tokens.EnsureAsync(planId, ct);
+        if (job.SenderAccountId != me.AccountId)
+        {
+            job.SenderAccountId = me.AccountId;
+            db.SendLog.Add(new SendLogEntry { SendJobId = job.Id, At = clock.GetUtcNow(), Text = "the send now runs as its new sender" });
+        }
+        if (job.HoldRow == "sender") { job.HoldRow = null; job.HoldReason = null; job.HoldAt = null; }
+        activity.Record(planId, "send.senderConfirmed");
+        await db.SaveChangesAsync(ct);
+        return await ViewAsync(job.Id, ct);
+    }
+
+    /// <summary>
+    /// A takeover or a hand-over moves a scheduled send to the new owner (Q21). The new owner has no Tracking
+    /// token yet, and only they can make one, so the send goes ON HOLD for a sender's confirmation. It changes
+    /// tracked rows and does not save, like <see cref="SenderTokenService.QueueRevokeAsync(AppDbContext,Guid,Guid?,string,DateTimeOffset,CancellationToken)"/>,
+    /// so it is part of the same save as the change that caused it.
+    /// </summary>
+    public static async Task RebindScheduledAsync(AppDbContext db, Guid planId, Guid fromAccountId, Guid toAccountId, DateTimeOffset now, CancellationToken ct)
+    {
+        SendJob? job = await db.SendJobs.FirstOrDefaultAsync(j => j.FactionPlanId == planId && j.State == SendJobState.Scheduled && j.SenderAccountId == fromAccountId, ct);
+        if (job is null) return;
+        job.SenderAccountId = toAccountId;
+        job.HoldRow = "sender";
+        job.HoldReason = "The leader changed. The new leader opens Send to Tracking and confirms, so the send runs with their Tracking access.";
+        job.HoldAt = now;
+        db.SendLog.Add(new SendLogEntry { SendJobId = job.Id, At = now, Text = "the send moved to the new leader" });
     }
 
     /// <summary>
@@ -182,12 +347,20 @@ public sealed class SendJobService(
     private async Task<SendJobView> ViewAsync(Guid jobId, CancellationToken ct)
     {
         SendJob job = await db.SendJobs.AsNoTracking().Include(j => j.Steps).Include(j => j.Log).FirstAsync(j => j.Id == jobId, ct);
+        SendScheduleView? schedule = null;
+        if (job.State == SendJobState.Scheduled || job.DueAt is not null)
+        {
+            FactionPlan plan = await db.FactionPlans.AsNoTracking().FirstAsync(p => p.Id == job.FactionPlanId, ct);
+            DateTimeOffset? due = SendSchedule.Due(job, plan);   // worked out now, so a moved date shows at once
+            schedule = new SendScheduleView(due, due is { } d && plan.TimeZone is { Length: > 0 } z ? SendSchedule.Label(d, z) : null, job.FollowsDate, plan.TimeZone,
+                job.HoldReason, job.HoldRow, job.HoldAt, job.RemindPlayers, await SenderNameAsync(job.FactionPlanId, job.SenderAccountId, ct));
+        }
         return new SendJobView(
             job.Id, job.State.ToString().ToLowerInvariant(), job.SenderAccountId == me.AccountId,
             job.State == SendJobState.Stopped && job.SenderAccountId == me.AccountId,
             await SenderNameAsync(job.FactionPlanId, job.SenderAccountId, ct), job.Error,
             job.Steps.OrderBy(s => s.Order).Select(s => new SendStepView(s.Key, SendJobExecutor.Title(s.Key), s.State.ToString().ToLowerInvariant(), s.Detail, s.Error)).ToList(),
-            job.Log.OrderBy(l => l.Id).Select(l => new SendLogView(l.At, l.Text)).ToList(), job.CreatedAt, job.FinishedAt);
+            job.Log.OrderBy(l => l.Id).Select(l => new SendLogView(l.At, l.Text)).ToList(), job.CreatedAt, job.FinishedAt, schedule);
     }
 
     private async Task<string> SenderNameAsync(Guid planId, Guid accountId, CancellationToken ct)

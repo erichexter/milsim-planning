@@ -35,7 +35,16 @@ public sealed class MapCheckService(AppDbContext db, IPlanAccess access, MapPack
     public async Task<MapCheck> CheckAsync(Guid planId, CancellationToken ct = default)
     {
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
-        MapSummary s = await pack.SummaryAsync(planId, ct);
+        return await CheckTrustedAsync(planId, ct);
+    }
+
+    /// <summary>
+    /// The same rows, with NO access check: for a caller that has done its own (the send check, whose three
+    /// entry points each require staff) or that has no person at all (the scheduler, #1054). No route calls it.
+    /// </summary>
+    public async Task<MapCheck> CheckTrustedAsync(Guid planId, CancellationToken ct = default)
+    {
+        MapSummary s = await pack.SummaryTrustedAsync(planId, ct);
         var rows = new List<MapCheckRow>
         {
             s.HasAo

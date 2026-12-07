@@ -95,6 +95,12 @@ public sealed class MapPackService(AppDbContext db, IPlanAccess access, IActivit
     public async Task<MapSummary> SummaryAsync(Guid planId, CancellationToken ct)
     {
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        return await SummaryTrustedAsync(planId, ct);
+    }
+
+    /// <summary>The same summary with no access check, for the map check that the scheduler runs (#1054). No route calls it.</summary>
+    public async Task<MapSummary> SummaryTrustedAsync(Guid planId, CancellationToken ct)
+    {
         FactionPlan plan = await db.FactionPlans.AsNoTracking().FirstAsync(p => p.Id == planId, ct);
         return await SummarizeAsync(plan, ct);
     }

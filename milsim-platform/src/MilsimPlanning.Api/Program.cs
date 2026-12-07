@@ -134,6 +134,8 @@ builder.Services.AddScoped<MilsimPlanning.Api.Send.SendJobService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Send.SendJobExecutor>();
 builder.Services.AddSingleton<MilsimPlanning.Api.Send.SendJobQueue>();
 builder.Services.AddHostedService<MilsimPlanning.Api.Send.SendJobRunner>();
+builder.Services.AddScoped<MilsimPlanning.Api.Send.SendScheduler>();
+builder.Services.AddHostedService<MilsimPlanning.Api.Send.SendSchedulerRunner>();
 // The PDF trace layer (#1029): the request stores, the worker renders and cuts tiles.
 builder.Services.AddScoped<TraceLayerService>();
 builder.Services.AddSingleton<TraceQueue>();

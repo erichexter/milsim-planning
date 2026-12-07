@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Check, Circle, Clock, Flag, Info, ListOrdered, Map as MapIcon, Minus, QrCode, RotateCw, Shield, Users, XCircle, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, Check, Circle, Clock, Flag, Hourglass, Info, ListOrdered, Map as MapIcon, Minus, QrCode, RotateCw, Shield, Users, X, XCircle, type LucideIcon } from 'lucide-react'
 import { Button, Card, Note } from '@/components/ui'
-import { ApiError, get, post, type MergePreview, type OwnedGame, type SendCheck, type SendCheckRow, type SendJobView, type SendStepView } from '@/lib/api'
+import { ApiError, del, get, post, put, type MergePreview, type OwnedGame, type SendCheck, type SendCheckRow, type SendJobView, type SendScheduleView, type SendStepView } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 const PREVIEW_ICON: Record<string, LucideIcon> = {
@@ -41,7 +41,8 @@ export function SendPage() {
     queryKey: ['send-job', planId],
     queryFn: () => get<SendJobView | undefined>(`/plans/${planId}/send`).then((j) => j ?? null),
     enabled: !!planId,
-    refetchInterval: (q) => (q.state.data && (q.state.data.state === 'queued' || q.state.data.state === 'running') ? 2000 : false),
+    // A scheduled send is polled slowly: the scheduler moves it to queued at its time, or puts it on hold.
+    refetchInterval: (q) => (q.state.data && (q.state.data.state === 'queued' || q.state.data.state === 'running') ? 2000 : q.state.data?.state === 'scheduled' ? 30000 : false),
   })
   if (job.data) return <SendProgress planId={planId} job={job.data} />
   if (job.isLoading) return <div className="h-40" aria-busy="true" aria-label="Loading the send" data-testid="send-loading" />
@@ -59,6 +60,7 @@ function SendCheckPage({ planId }: { planId: string }) {
   })
   const [into, setInto] = useState('new')
   const [when, setWhen] = useState<'now' | 'evening'>('evening')
+  const [confirming, setConfirming] = useState(false)
 
   if (check.isError) {
     const noAccess = check.error instanceof ApiError && (check.error.status === 403 || check.error.status === 404)
@@ -121,13 +123,13 @@ function SendCheckPage({ planId }: { planId: string }) {
             </div>
           </div>
 
-          <Button className="mt-6 w-full" disabled data-testid="continue" title={blocked > 0 ? 'Fix the required rows first' : 'Sending opens in a later update'}>
+          <Button className="mt-6 w-full" disabled={blocked > 0} onClick={() => setConfirming(true)} data-testid="continue" title={blocked > 0 ? 'Fix the required rows first' : undefined}>
             Continue
           </Button>
           <p className="m-0 mt-2 text-center text-[13px] text-muted" data-testid="continue-note">
             {blocked > 0
               ? `Fix ${blocked === 1 ? 'the 1 required row' : `the ${blocked} required rows`} marked above first.`
-              : 'Everything required is ready. Sending is not open yet.'}
+              : 'Everything required is ready.'}
           </p>
         </Card>
 
@@ -170,7 +172,91 @@ function SendCheckPage({ planId }: { planId: string }) {
           </Card>
         </div>
       </div>
+      {confirming && <ConfirmSend planId={planId} check={c} into={into} when={when} onClose={() => setConfirming(false)} />}
     </main>
+  )
+}
+
+/**
+ * G02: confirm the send. "Send Raven on Fri Dec 11, 18:00?" for the evening before (the time moves with
+ * the date), "Send Raven now?" otherwise. The reminder box is off until the sender ticks it. Nothing
+ * leaves Planning until this button is pressed, and the server says in words when sending is not open.
+ */
+function ConfirmSend({ planId, check, into, when, onClose }: { planId: string; check: SendCheck; into: string; when: 'now' | 'evening'; onClose: () => void }) {
+  const qc = useQueryClient()
+  const [remind, setRemind] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const side = check.heading.shortName
+  const evening = check.heading.eveningLabel
+  const later = when === 'evening'
+  // The server refuses a schedule it cannot honour (no start yet, the evening has passed). Say so before the press.
+  const cannotLater = later && (!evening || check.heading.eveningPassed)
+  const time = evening?.split(', ')[1] ?? ''
+
+  async function go() {
+    setError(null)
+    setBusy(true)
+    try {
+      const job = await post<SendJobView>(`/plans/${planId}/send`, { into, when, remindPlayers: later && remind })
+      qc.setQueryData(['send-job', planId], job)
+      onClose()
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'The send did not start. Nothing was sent.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 px-4 py-10">
+      <div role="dialog" aria-modal="true" aria-labelledby="g02-title" className="w-full max-w-[640px] rounded-[14px] border border-line bg-panel p-6" data-testid="confirm-dialog">
+        <div className="flex items-start justify-between gap-4">
+          <h2 id="g02-title" className="m-0 text-[22px] font-bold">{later ? `Send ${side} on ${evening ?? 'the evening before'}?` : `Send ${side} now?`}</h2>
+          <button type="button" onClick={onClose} aria-label="Close" className="text-muted hover:text-fg">
+            <X size={20} />
+          </button>
+        </div>
+        <p className="mb-0 mt-2 text-[15px] text-muted">
+          {later
+            ? `At ${time} BLUFOR creates ${side}'s game in Tracking with your account (the time moves with the date). Players get our email after every part arrived.`
+            : `BLUFOR creates ${side}'s game in Tracking now, with your account. Players get our email after every part arrived.`}
+        </p>
+
+        <Note tone="info" className="mt-4">
+          <strong>Players must download the map in Tracking.</strong> There is little signal at the field. BLUFOR Planning is online only; the offline map, roster and Event briefing live in BLUFOR Tracking.
+        </Note>
+
+        <h3 className="m-0 mt-5 text-[16px] font-bold">Players get</h3>
+        <ul className="m-0 mt-2 list-disc pl-5 text-[14.5px]">
+          <li>Our email: App Store and Google Play links, sign in with this email</li>
+          <li>The first order in {side}&rsquo;s game: &ldquo;Download the event map before you drive out&rdquo;</li>
+        </ul>
+        {later && (
+          <label className="mt-3 flex items-start gap-3 text-[14.5px]">
+            <input type="checkbox" checked={remind} onChange={(e) => setRemind(e.target.checked)} className="mt-1 h-4 w-4" data-testid="remind" />
+            <span>A reminder at 20:00 the night before: download the map</span>
+          </label>
+        )}
+
+        <h3 className="m-0 mt-5 text-[16px] font-bold">After sending</h3>
+        <p className="m-0 mt-1 text-[14px] text-muted">
+          You keep planning here. Changes reach Tracking only when you send them (Send update). The apps pick them up the next time they check in.
+        </p>
+
+        {cannotLater && (
+          <Note tone="error" className="mt-4">
+            {evening ? 'The evening before has passed. Go back and choose Now.' : 'Set the game start and time zone first. Then you can send for the evening before.'}
+          </Note>
+        )}
+        {error && <Note tone="error" className="mt-4">{error}</Note>}
+
+        <div className="mt-6 flex justify-end gap-3">
+          <Button variant="ghost" onClick={onClose} data-testid="back">Back</Button>
+          <Button onClick={go} disabled={busy || cannotLater} data-testid="confirm-send">{later ? `Schedule for ${time || 'the evening before'}` : 'Send now'}</Button>
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -296,6 +382,7 @@ function SendProgress({ planId, job }: { planId: string; job: SendJobView }) {
   const [busy, setBusy] = useState(false)
   const failed = job.steps.filter((s) => s.state === 'failed').length
   if (check.isLoading) return <div className="h-40" aria-busy="true" aria-label="Loading the send" data-testid="send-loading" />
+  if (job.state === 'scheduled' && job.schedule) return <ScheduledSend planId={planId} job={job} schedule={job.schedule} side={side} />
 
   async function retry() {
     setError(null)
@@ -373,6 +460,109 @@ function SendProgress({ planId, job }: { planId: string; job: SendJobView }) {
       </div>
     </main>
   )
+}
+
+/**
+ * G02b: a send that waits for its time, or is on hold. "Until then your edits go in automatically": the send
+ * reads the plan when it runs, so there is nothing to send twice. On hold means the required check failed;
+ * it clears by itself when the row passes again, so the page says what to fix and offers no override.
+ * Send now is for the sender only (the send runs as them) and is off while the send is on hold.
+ */
+function ScheduledSend({ planId, job, schedule, side }: { planId: string; job: SendJobView; schedule: SendScheduleView; side: string }) {
+  const qc = useQueryClient()
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [picked, setPicked] = useState('')
+  const held = schedule.holdReason !== null
+  const needsSender = schedule.holdRow === 'sender'
+  const zone = schedule.zone ? ZONE_WORDS[schedule.zone] ?? schedule.zone : null
+
+  async function act(work: () => Promise<SendJobView | void>, failure: string) {
+    setError(null)
+    setBusy(true)
+    try {
+      const next = await work()
+      if (next) qc.setQueryData(['send-job', planId], next)
+      else await qc.invalidateQueries({ queryKey: ['send-job', planId] })
+      setEditing(false)
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : failure)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <main className="mx-auto w-full max-w-[1120px] px-4 pb-16 pt-6 md:px-6 md:pt-8" data-testid="send-scheduled">
+      {held && (
+        <div className="mb-5 flex items-center gap-3 rounded-[10px] border border-warn bg-warn-bg px-4 py-3 text-[14.5px]" role="status" data-testid="hold-banner">
+          <Hourglass size={18} className="shrink-0 text-warn" aria-hidden />
+          <span className="flex-1 font-semibold">On hold: {schedule.holdReason}</span>
+          {!needsSender && schedule.holdRow && (
+            <Link to={`/plans/${planId}/${schedule.holdRow === 'tileTest' ? 'map' : 'send'}`} className="rounded-[8px] bg-link px-4 py-1.5 text-[14px] font-bold text-ink no-underline">
+              Fix it
+            </Link>
+          )}
+        </div>
+      )}
+      <h1 className="m-0 text-[28px] font-bold leading-tight md:text-[32px]">{side}</h1>
+
+      <Card className="mt-5 max-w-[640px] p-5 md:p-6" data-testid="send-card" data-state={held ? 'hold' : 'scheduled'}>
+        <h2 className="m-0 text-[18px] font-bold">Sending {side} to BLUFOR Tracking</h2>
+        <p className="m-0 mt-2 text-[15px]" data-testid="scheduled-line">
+          {schedule.dueLabel}{zone ? ` (${zone} time)` : ''} · scheduled by {schedule.scheduledBy}
+          {schedule.followsDate ? '. The time moves with the event date.' : ''}
+        </p>
+        <p className="m-0 mt-2 text-[13.5px] text-muted">Until then your edits go in automatically; nothing needs to be sent twice.</p>
+        {schedule.remindPlayers && <p className="m-0 mt-2 text-[13.5px] text-muted">A reminder to download the map goes to players at 20:00 the night before.</p>}
+
+        {held && (
+          <div className="mt-4 rounded-[10px] border border-err bg-err-bg p-3.5 text-[14px]" data-testid="hold-detail">
+            <div className="font-semibold">{needsSender ? 'The send needs its sender' : 'A required check failed'}</div>
+            <div className="mt-1 text-muted">{needsSender ? 'It runs with the sender’s own Tracking access. The sender confirms below.' : 'The send goes on by itself when the check passes again. We emailed the sender.'}</div>
+          </div>
+        )}
+
+        {editing && (
+          <div className="mt-4 flex flex-wrap items-end gap-3" data-testid="time-editor">
+            <label className="text-[13.5px]">
+              <span className="mb-1 block text-muted">New time (plan clock)</span>
+              <input type="datetime-local" value={picked} onChange={(e) => setPicked(e.target.value)} className="h-10 rounded-[8px] border border-control bg-ink px-3 text-[15px] text-fg" data-testid="time-input" />
+            </label>
+            <Button disabled={busy || !picked} onClick={() => act(() => put<SendJobView>(`/plans/${planId}/send/schedule`, { when: picked }), 'The time did not change.')} data-testid="time-save">Save time</Button>
+            <Button variant="ghost" disabled={busy} onClick={() => act(() => put<SendJobView>(`/plans/${planId}/send/schedule`, { when: 'evening' }), 'The time did not change.')}>The evening before</Button>
+          </div>
+        )}
+
+        <div className="mt-5 flex flex-wrap gap-3">
+          {needsSender && job.mine && (
+            <Button disabled={busy} onClick={() => act(() => post<SendJobView>(`/plans/${planId}/send/schedule/confirm-sender`), 'The send did not change hands.')} data-testid="confirm-sender">
+              Send as me
+            </Button>
+          )}
+          <Button variant="ghost" onClick={() => setEditing((e) => !e)} data-testid="change-time">Change time</Button>
+          <Button
+            variant="ghost"
+            disabled={busy || held || !job.mine}
+            title={!job.mine ? `Only ${job.senderName} can send this now, because it runs as them.` : held ? 'The send is on hold.' : undefined}
+            onClick={() => act(() => post<SendJobView>(`/plans/${planId}/send/schedule/send-now`), 'The send did not start.')}
+            data-testid="send-now"
+          >
+            Send now
+          </Button>
+          <Button variant="danger" disabled={busy} onClick={() => act(async () => { await del(`/plans/${planId}/send/schedule`) }, 'The send was not cancelled.')} data-testid="cancel-send">Cancel sending</Button>
+        </div>
+        {error && <Note tone="error" className="mt-4">{error}</Note>}
+      </Card>
+    </main>
+  )
+}
+
+/** The zone words G02b uses ("Central time"). */
+const ZONE_WORDS: Record<string, string> = {
+  'America/Chicago': 'Central', 'America/New_York': 'Eastern', 'America/Denver': 'Mountain', 'America/Phoenix': 'Mountain',
+  'America/Los_Angeles': 'Pacific', 'America/Anchorage': 'Alaska', 'Pacific/Honolulu': 'Hawaii',
 }
 
 function PartRow({ step }: { step: SendStepView }) {
