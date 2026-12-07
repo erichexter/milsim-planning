@@ -257,15 +257,28 @@ public sealed class RecruitingService(
         EventPlayer? existing = await db.EventPlayers
             .FirstOrDefaultAsync(p => p.FactionPlanId == plan.Id && p.Email == account.Email, ct);
 
-        if (existing is not null)
+        if (existing is not null && existing.Status == RosterStatus.Declined)
+        {
+            /* A LEADER SAID NO, AND A SECOND TAP DOES NOT UNDO IT (#1224, review B1). Before this,
+             * the decline wrote Lapsed and a join moved Lapsed back to OnTheSide, past the cap and
+             * past approval. */
+            throw new ApiProblemException(409, "declined", "A leader did not accept your join.");
+        }
+
+        if (existing is not null && existing.Status != RosterStatus.Lapsed)
         {
             /* ONE LIST. They were imported, or they joined already. Either way this is the same
              * person, so the link binds the row to their account instead of making a second one. */
             existing.AccountId ??= account.Id;
-            if (existing.Status == RosterStatus.Lapsed) existing.Status = RosterStatus.OnTheSide;
             await db.SaveChangesAsync(ct);
             return new JoinOutcome(plan.Id, existing.Status, AlreadyOnTheList: true);
         }
+
+        /* A LAPSED ROW (offer ran out, or they left the waitlist or gave up a place) JOINS AGAIN
+         * THROUGH THE SAME RULES AS A NEW PERSON. Moving it straight to OnTheSide skipped the cap,
+         * the waitlist and approval (#1224, review B1). The wait clock restarts: keeping the old
+         * JoinedByLinkAt would let somebody whose offer ran out jump the waitlist. */
+        bool wasImported = existing is not null && existing.JoinedByLinkAt is null;
 
         /* NOT on the imported list. The two switches decide what happens now, in this order: a full
          * side waitlists before approval is considered, because a place they cannot have is not
@@ -277,8 +290,18 @@ public sealed class RecruitingService(
         RosterStatus status =
             full && plan.WaitlistWhenFull ? RosterStatus.Waitlisted
             : full ? throw new ApiProblemException(409, "sideFull", "This side is full.")
-            : plan.ApproveOffListJoins ? RosterStatus.WaitingForApproval
+            : plan.ApproveOffListJoins && !wasImported ? RosterStatus.WaitingForApproval
             : RosterStatus.OnTheSide;
+
+        if (existing is not null)
+        {
+            existing.AccountId ??= account.Id;
+            existing.Status = status;
+            existing.OfferExpiresAt = null;
+            existing.JoinedByLinkAt = wasImported ? null : now;
+            await db.SaveChangesAsync(ct);
+            return new JoinOutcome(plan.Id, status, AlreadyOnTheList: true);
+        }
 
         EventPlayer row = new()
         {
@@ -345,7 +368,7 @@ public sealed class RecruitingService(
         if (row.Status is not (RosterStatus.WaitingForApproval or RosterStatus.Waitlisted))
             throw new ApiProblemException(409, "notWaiting", "That person is not waiting.");
 
-        row.Status = RosterStatus.Lapsed;
+        row.Status = RosterStatus.Declined;
         await db.SaveChangesAsync(ct);
         await TellAsync(plan, row, "declined", ct);
     }
