@@ -44,9 +44,11 @@ public sealed class SendJobService(
     AppDbContext db, IPlanAccess access, ICurrentUser me, SendCheckService check, SenderTokenService tokens, SendJobQueue queue,
     IActivityLog activity, TimeProvider clock, IConfiguration config, PlayerEmailService playerEmails)
 {
-    public async Task<SendJobView> StartAsync(Guid planId, StartSendRequest req, CancellationToken ct)
+    public async Task<SendJobView> StartAsync(Guid planId, StartSendRequest req, CancellationToken ct, bool viaAssistant = false)
     {
-        if (me.IsApiToken) throw new InteractiveSessionRequiredException();
+        // An assistant (#1058) has no session. It may start a send only with the sender's own Tracking
+        // token already made in a session, and only after the MCP tool's confirm step.
+        if (me.IsApiToken && !viaAssistant) throw new InteractiveSessionRequiredException();
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
         if (!config.GetValue("Send:Enabled", false))
             throw new ApiProblemException(503, "sendNotOpen", "Sending to BLUFOR Tracking is not open yet.");
@@ -63,7 +65,8 @@ public sealed class SendJobService(
 
         Guid? target = null;
         string into = (req.Into ?? "new").Trim();
-        IReadOnlyList<OwnedGame> owned = await check.OwnedGamesAsync(planId, ct);   // also the snapshot that makes a retry safe
+        TrackingToken? senderToken = viaAssistant ? await SenderTokenForAssistantAsync(planId, ct) : null;
+        IReadOnlyList<OwnedGame> owned = await check.OwnedGamesAsync(planId, ct, senderToken);   // also the snapshot that makes a retry safe
         if (!string.Equals(into, "new", StringComparison.OrdinalIgnoreCase))
         {
             if (!Guid.TryParse(into, out Guid id) || owned.All(g => g.Id != id))
@@ -72,7 +75,7 @@ public sealed class SendJobService(
         }
 
         // The sender's own Tracking access, made in this session if there is none (#1049).
-        await tokens.EnsureAsync(planId, ct);
+        if (!viaAssistant) await tokens.EnsureAsync(planId, ct);
 
         var job = new SendJob
         {
@@ -87,7 +90,8 @@ public sealed class SendJobService(
         foreach ((string key, _) in SendJobExecutor.Parts)
             job.Steps.Add(new SendStep { Key = key, Order = ++order, State = SendStepState.Pending });
         db.SendJobs.Add(job);
-        activity.Record(planId, "send.started", target is null ? "into a new game" : "into a game the sender owns");
+        activity.Record(planId, "send.started",
+            (target is null ? "into a new game" : "into a game the sender owns") + (viaAssistant ? " (via AI assistant)" : ""));
         try
         {
             await db.SaveChangesAsync(ct);
@@ -165,6 +169,16 @@ public sealed class SendJobService(
             .OrderBy(j => j.State == SendJobState.Done ? 1 : 0).ThenByDescending(j => j.CreatedAt).Select(j => (Guid?)j.Id).FirstOrDefaultAsync(ct);
         return id is null ? null : await ViewAsync(id.Value, ct);
     }
+
+    /// <summary>
+    /// The sender's stored Tracking token, for an assistant. It is made only in a session (Tracking refuses
+    /// token making to a token), so when there is none the answer says where to make it. Never returned.
+    /// </summary>
+    public async Task<TrackingToken> SenderTokenForAssistantAsync(Guid planId, CancellationToken ct) =>
+        await tokens.OpenAsync(planId, me.AccountId, ct)
+        ?? throw new ApiProblemException(409, "senderAccessNeeded",
+            "Tracking access for sending is made in the web app, not by an assistant. Ask the person to open Send to Tracking " +
+            "for this side in the web app and allow it once, then call this again.");
 
     private Task<SendJob?> LiveAsync(Guid planId, CancellationToken ct) =>
         db.SendJobs.AsNoTracking().FirstOrDefaultAsync(j => j.FactionPlanId == planId && j.State != SendJobState.Done, ct);
