@@ -389,7 +389,7 @@ public sealed class SendJobService(
             job.Log.OrderBy(l => l.Id).Select(l => new SendLogView(l.At, l.Text)).ToList(), job.CreatedAt, job.FinishedAt, schedule);
     }
 
-    private async Task<string> SenderNameAsync(Guid planId, Guid accountId, CancellationToken ct)
+    public async Task<string> SenderNameAsync(Guid planId, Guid accountId, CancellationToken ct)
     {
         Account? a = await db.Accounts.AsNoTracking().FirstOrDefaultAsync(x => x.Id == accountId, ct);
         string? email = a?.Email.ToLowerInvariant();

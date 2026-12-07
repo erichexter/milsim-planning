@@ -95,6 +95,13 @@ public class SendJob
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? FinishedAt { get; set; }
 
+    /// <summary>
+    /// The side as this send left it in Tracking (#1064): JSON of <c>SentState</c>, written when the job is Done.
+    /// "Changes since the last send" is the difference between this and the plan as it is now. Null for a job
+    /// that finished before this existed, and for one that has not finished.
+    /// </summary>
+    public string? SentSnapshotJson { get; set; }
+
     /// <summary>What stopped it, in words for the sender.</summary>
     public string? Error { get; set; }
 
