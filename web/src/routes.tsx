@@ -29,7 +29,7 @@ import { RosterPage } from '@/pages/RosterPage'
 import { ReadyPage } from '@/pages/ReadyPage'
 import { RosterImportPage } from '@/pages/RosterImportPage'
 import { PlanStepPeoplePage } from '@/pages/PlanStepPeoplePage'
-import { OverviewPage } from '@/pages/OverviewPage'
+import { OverviewRoute } from '@/pages/OverviewRoute'
 import { PlanWorkspace, RequireStaff } from '@/components/PlanWorkspace'
 import { ChangeRequestsPage } from '@/pages/ChangeRequestsPage'
 import { RequestChangePage } from '@/pages/RequestChangePage'
@@ -99,7 +99,7 @@ export const routes: RouteObject[] = [
             path: '/plans/:planId',
             element: <PlanWorkspace />,
             children: [
-              { index: true, element: <OverviewPage /> },
+              { index: true, element: <OverviewRoute /> },
               /* Recruiting E04 (#1003) and C03b places (#1002): staff only (E03 for a unit leader). */
               { path: 'recruiting', element: <RequireStaff><RecruitingPage /></RequireStaff> },
               { path: 'recruiting/places', element: <RequireStaff><PlacesToClaimPage /></RequireStaff> },

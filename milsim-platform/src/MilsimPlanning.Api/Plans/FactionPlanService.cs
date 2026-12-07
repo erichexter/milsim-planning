@@ -205,6 +205,11 @@ public sealed class FactionPlanService(AppDbContext db, ICurrentUser me, IPlanAc
         PlanRole role = await access.RequireAsync(planId, PlanRole.CoLeader, ct);
         FactionPlan plan = await db.FactionPlans.FirstAsync(p => p.Id == planId, ct);
         string before = When(plan);
+
+        /* WHERE THE LINK WOULD CLOSE UNDER THE OLD DATES, worked out before they change. A close
+         * time equal to that was never set by hand: it came from the event, so it follows the
+         * event. A different one is the leader's own and is left alone (#1232, M10). */
+        DateTimeOffset? oldDefault = Recruiting.RecruitingService.DefaultCloseFor(plan);
         Apply(plan, facts, creating: false);
         plan.UpdatedAt = clock.GetUtcNow();
         activity.Record(plan.Id, "plan.updated");
@@ -215,6 +220,18 @@ public sealed class FactionPlanService(AppDbContext db, ICurrentUser me, IPlanAc
         string after = When(plan);
         if (after != before)
             activity.Record(plan.Id, DatesMovedAction, $"The event moved.\nWas: {before}\nNow: {after}");
+
+        if (plan.JoinSlug is not null && (plan.JoinLinkClosesAt is null || plan.JoinLinkClosesAt == oldDefault))
+        {
+            DateTimeOffset? moved = Recruiting.RecruitingService.DefaultCloseFor(plan);
+            if (moved != plan.JoinLinkClosesAt)
+            {
+                plan.JoinLinkClosesAt = moved;
+                activity.Record(plan.Id, "recruiting.closeMoved", moved is { } m
+                    ? $"The join link now closes {m:yyyy-MM-dd HH:mm} UTC, because the event moved."
+                    : "The join link has no close time now, because the event has no start date.");
+            }
+        }
 
         await db.SaveChangesAsync(ct);
         return ToDto(plan, role);
