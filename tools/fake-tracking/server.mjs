@@ -156,5 +156,29 @@ createServer(async (req, res) => {
     return json(res, 200, { deleted: true, undone: Date.now() - c.user.createdAt < UNDO_WINDOW_MS })
   }
 
+  /* G05 (#1207): the one game the dev seed's game-day route points at (DevGameDayController.EventId). Tracking
+   * has two squad leaders signed in and one not, so the game-day board shows a covered squad and an uncovered one.
+   * A caller must hold a token, as the real Tracking requires. */
+  const GAME = 'e5e5e5e5-0000-4000-8000-00000000a105'
+  if (req.method === 'GET' && path === `/events/${GAME}`) {
+    if (!caller(req)) return json(res, 401, {})
+    const m = (wireId, email, callsign, checkedIn) => ({
+      wireId, email, emailHidden: false, callsign, unit: null, kind: 'Player', unitWireId: null, role: 'Player', platoonColor: null,
+      keyed: true, revoked: false, canSign: true, signedUp: true, checkedIn, keyIssuedAt: null, invitedAt: null,
+    })
+    return json(res, 200, {
+      id: GAME, wireId: 1, name: 'OP: DEV GAME DAY', location: null, startsAt: new Date().toISOString(), state: 'Live',
+      session: { index: 0, count: 1, clockRunning: false },
+      members: [
+        m(10, 'dana.ruiz@example.com', 'VIPER', true), m(11, 'ed.cole@example.com', 'SHADE', true),
+        m(12, 'mia.cruz@example.com', 'JUNO', true), m(13, 'ray.wu@example.com', 'ORCA', false),
+      ],
+      boundary: null,
+      grid: { mode: 'Off', cellMeters: 1000, originLatE7: null, originLonE7: null, labelPlacement: 'Center', labelSize: 'Medium', lineWidthPx: 1, lineOpacityPct: 50, lineColor: '#ffffff' },
+      basemap: null,
+    })
+  }
+  if (req.method === 'GET' && path === `/events/${GAME}/join-codes`) return caller(req) ? json(res, 200, []) : json(res, 401, {})
+
   json(res, 404, { error: 'Not found' })
 }).listen(PORT, () => console.log(`fake BLUFOR Tracking on :${PORT}`))

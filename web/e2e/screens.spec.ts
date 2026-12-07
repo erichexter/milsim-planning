@@ -90,7 +90,10 @@ const BOARDS: Record<string, string> = {
   CM1: 'cm1-announcements',
   CM2: 'cm2-radio-raven-nets-channels-conflicts',
   G01: 'g01-send-raven-to-tracking-check-and-preview',
+  G01R: 'g01-send-raven-to-tracking-check-and-preview',
+  G03: 'g03-raven-in-tracking-link-sign-ins-updates',
   G04: 'g04-sending-raven-one-part-failed',
+  G05: 'g05-game-day-who-on-raven-is-ready-from-tracking',
   H01: 'h01-units-builder-drag-and-drop-raven-desktop-1440',
   H02: 'h02-move-a-player-tap-not-drag-mobile-390',
   H03: 'h03-units-view-only-unit-leader-desktop-1440',
@@ -153,6 +156,13 @@ async function shot(page: Page, id: string, w: number) {
   if (!(id in BOARDS)) throw new Error(`shot() called with '${id}', which is not in BOARDS`)
   await page.waitForTimeout(250)
   await page.screenshot({ path: `${DIR}/${id}-${w}.png`, fullPage: true })
+}
+
+/** A shot of one element, for a board that is a part of a page (the settings row). */
+async function shotEl(page: Page, id: string, w: number, testId: string) {
+  if (!(id in BOARDS)) throw new Error(`shotEl() called with '${id}', which is not in BOARDS`)
+  await page.waitForTimeout(250)
+  await page.getByTestId(testId).screenshot({ path: `${DIR}/${id}-${w}.png` })
 }
 
 /** The import fixtures, the same files e2e/import.spec.ts runs against. */
@@ -1127,6 +1137,58 @@ for (const { w, h } of WIDTHS) {
       await page.waitForTimeout(500)
       await shot(page, 'G01', w)
     })
+
+    /* The setting row, G03 and G05 (#1207). The dev stack has no real Tracking game, so these three put Raven
+     * in "sent, and it is game day" through the dev-only /api/dev/game-day route and take it out again in
+     * `finally`, so no later shot sees a sent side. The fake Tracking's game has Raven's 1-1 and 1-3 squad
+     * leaders signed in and 1-2's not, so one squad is covered and one is not. The setting is "At least one
+     * per squad": the shots must show the per-squad view, which is the new one. */
+    for (const [id, name] of [['G01R', 'the Tracking setting row'], ['G03', 'G03 Tracking summary'], ['G05', 'G05 game day']] as const) {
+      test(`${id} ${name}`, async ({ page }) => {
+        test.skip(!wanted(id), 'not in SHOTS_BOARDS')
+        await signIn(page)
+        await page.goto('/plan/plans')
+        const planId = await page.evaluate(async (sent) => {
+          const token = window.localStorage.getItem('fc_token')
+          const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+          const res = await fetch('/plan/api/plans', { headers: h })
+          const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+          const id = body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? null
+          if (!id) return null
+          const set = await fetch(`/plan/api/plans/${id}/send/tracking-runners`, { method: 'PUT', headers: h, body: JSON.stringify({ setting: 'onePerSquad' }) })
+          if (!set.ok) throw new Error(`setting the Tracking setting answered ${set.status}`)
+          /* The setting row is on the page BEFORE a send; once sent, the page shows progress instead. */
+          if (!sent) return id
+          const seeded = await fetch('/plan/api/dev/game-day', { method: 'POST' })
+          if (!seeded.ok) throw new Error(`the dev game-day route answered ${seeded.status}; is Dev__Seed on?`)
+          return id
+        }, id !== 'G01R')
+        if (!planId) throw new Error('this account leads no Raven side')
+        try {
+          if (id === 'G01R') {
+            await page.goto(`/plan/plans/${planId}/send`)
+            await expect(page.getByTestId('runners')).toBeVisible()
+            await shotEl(page, id, w, 'runners')
+          } else if (id === 'G03') {
+            await page.goto(`/plan/plans/${planId}/tracking`)
+            await expect(page.getByTestId('squads')).toBeVisible()
+            await expect(page.getByTestId('squads-covered')).toHaveText('2 of 3')
+            await expect(page.getByTestId('squads-none')).toContainText('1-2 Dagger')
+            await shot(page, id, w)
+          } else {
+            await page.goto(`/plan/plans/${planId}/game-day`)
+            await expect(page.getByTestId('squad-list')).toBeVisible()
+            const rows = page.getByTestId('squad-row')
+            await expect(rows).toHaveCount(3)
+            await expect(page.locator('[data-testid="squad-row"][data-covered="true"]')).toHaveCount(2)
+            await expect(page.locator('[data-testid="squad-row"][data-covered="false"]')).toHaveCount(1)
+            await shot(page, id, w)
+          }
+        } finally {
+          await page.evaluate(async () => { await fetch('/plan/api/dev/game-day', { method: 'DELETE' }) })
+        }
+      })
+    }
 
     /* G04, a send that did not finish (#1052). The dev seed has a stopped send on BARON's second plan
      * (OP: COLD STEEL), so this reads a real job from the API, nothing Tracking-side is needed. */
