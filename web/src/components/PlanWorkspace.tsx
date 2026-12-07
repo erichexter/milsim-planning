@@ -42,12 +42,12 @@ const NAV: NavItem[] = [
   { to: 'recruiting', label: 'Recruiting', icon: UserPlus },
   { to: 'roster', label: 'Roster', icon: Users },
   { to: 'map', label: 'Map', icon: Map },
+  { to: 'briefing', label: 'Briefing', icon: BookOpen },
 ]
 
 /** Drawn greyed, not linked: it tells a leader the feature is coming without offering a dead link. */
 const SOON: { label: string; icon: LucideIcon }[] = [
   { label: 'Units', icon: Layers },
-  { label: 'Briefing', icon: BookOpen },
   { label: 'Radio', icon: Radio },
   { label: 'Announcements', icon: Megaphone },
 ]

@@ -185,6 +185,27 @@ public sealed class ContentService(
     }
 
     /// <summary>CONT-05: where to read an attachment. The URL needs the reader's own sign-in.</summary>
+    /// <summary>
+    /// B01 "Remove" on a file. Files are not part of the publish snapshot: removing one takes it from the
+    /// readers at once, which is what a leader who attached the wrong file needs. The lock applies, so an
+    /// editor cannot pull a file out from under the person who has the section open.
+    /// </summary>
+    public async Task DeleteAttachmentAsync(Guid planId, Guid sectionId, Guid attachmentId, CancellationToken ct = default)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        InfoSection section = await SectionAsync(planId, sectionId, ct);
+        RefuseIfLockedByOther(section);
+        InfoSectionAttachment a = await db.InfoSectionAttachments
+            .FirstOrDefaultAsync(x => x.Id == attachmentId && x.InfoSectionId == sectionId, ct)
+            ?? throw Problems.NotFound("attachment");
+
+        string key = a.R2Key;
+        db.InfoSectionAttachments.Remove(a);
+        activity.Record(planId, "briefing.attachmentRemoved", $"{section.Title}: {a.FriendlyName}");
+        await db.SaveChangesAsync(ct);
+        await slots.ReleaseAsync([key], ct);
+    }
+
     public async Task<DownloadUrlResponse> GetDownloadUrlAsync(Guid planId, Guid sectionId, Guid attachmentId, CancellationToken ct = default)
     {
         PlanRole role = await access.RequireAsync(planId, PlanRole.Player, ct);

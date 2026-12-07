@@ -36,6 +36,7 @@ import { PlayerHomePage } from '@/pages/PlayerHomePage'
 import { MapEditorPage } from '@/pages/MapEditorPage'
 import { MapPage } from '@/pages/MapPage'
 import { PlayerMapPage } from '@/pages/PlayerMapPage'
+import { BriefingEditorPage } from '@/pages/BriefingEditorPage'
 
 export const makeQueryClient = () =>
   new QueryClient({
@@ -115,6 +116,8 @@ export const routes: RouteObject[] = [
               /* MP3, the player map view (#1030): anyone on the side; the API filters points and zones
                * by audience, so no guard. */
               { path: 'map/player', element: <PlayerMapPage /> },
+              /* B01, the briefing editor (#1023). Staff only: it writes the briefing. */
+              { path: 'briefing', element: <RequireStaff><BriefingEditorPage /></RequireStaff> },
             ],
           },
           /* C03 and C03c (#1001), step 3 of Plan my side. It is a WIZARD step, not a

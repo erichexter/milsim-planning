@@ -67,6 +67,13 @@ public sealed class InfoSectionsController(ContentService content) : ControllerB
     public async Task<IActionResult> Confirm(Guid planId, Guid sectionId, ConfirmAttachmentRequest body, CancellationToken ct) =>
         StatusCode(StatusCodes.Status201Created, await content.ConfirmAttachmentAsync(planId, sectionId, body, ct));
 
+    [HttpDelete("{sectionId:guid}/attachments/{attachmentId:guid}")]
+    public async Task<IActionResult> DeleteAttachment(Guid planId, Guid sectionId, Guid attachmentId, CancellationToken ct)
+    {
+        await content.DeleteAttachmentAsync(planId, sectionId, attachmentId, ct);
+        return NoContent();
+    }
+
     [HttpGet("{sectionId:guid}/attachments/{attachmentId:guid}/download-url")]
     public Task<DownloadUrlResponse> DownloadUrl(Guid planId, Guid sectionId, Guid attachmentId, CancellationToken ct) =>
         content.GetDownloadUrlAsync(planId, sectionId, attachmentId, ct);

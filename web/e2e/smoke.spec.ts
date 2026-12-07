@@ -532,3 +532,71 @@ test.describe('P05 at 390', () => {
     await expect(page.getByTestId('give-up')).toHaveCount(0)
   })
 })
+
+/* B01, the briefing editor (#1023), against the real stack. It writes a section, previews it, publishes
+ * it, and reads it back through the API, so the editor, the lock, the strip of raw HTML and the tables are
+ * all in the path. The section has a unique title and the test deletes it, so a second run on the same
+ * database starts where the first did. */
+test.describe('B01 briefing', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  test('writes a section, previews it, publishes it, and removes it', async ({ page }) => {
+    const cspErrors: string[] = []
+    page.on('console', (m) => { if (/Content Security Policy|Refused to/i.test(m.text())) cspErrors.push(m.text()) })
+
+    await signIn(page, BARON.email, BARON.password)
+    await expect(page.getByRole('heading', { name: 'My plans' })).toBeVisible()
+    const planId = await page.evaluate(async () => {
+      const token = window.localStorage.getItem('fc_token')
+      const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+      const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+      return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? null
+    })
+    expect(planId, 'BARON leads Raven in the fixture').not.toBeNull()
+    const sections = () =>
+      page.evaluate(async (url) => {
+        const token = window.localStorage.getItem('fc_token')
+        return (await (await fetch(url, { headers: { Authorization: `Bearer ${token}` } })).json()) as {
+          title: string; bodyMarkdown: string; publishedAt: string | null; lock: { mine: boolean } | null
+        }[]
+      }, `/plan/api/plans/${planId}/info-sections`)
+
+    await page.goto(`/plan/plans/${planId}/briefing`)
+    await expect(page.getByRole('heading', { name: 'Briefing', level: 1 })).toBeVisible()
+
+    const title = `E2E ${Date.now()}`
+    // The empty state offers the outline; otherwise the list has "+ Add". Both end with a new section open.
+    const empty = page.getByRole('button', { name: 'Add one section' })
+    if (await empty.isVisible().catch(() => false)) await empty.click()
+    else await page.getByRole('button', { name: 'Add', exact: true }).click()
+
+    await expect(page.getByLabel('Section title')).toHaveValue('New section')
+    await page.getByLabel('Section title').fill(title)
+    await page.getByLabel('Section text').fill('## Scoring\n- **HAMMER**: 10 points\n<script>window.pwned = true</script>')
+
+    // The preview shows Markdown, and shows the HTML as text.
+    await page.getByRole('button', { name: 'Preview' }).click()
+    await expect(page.getByLabel('Preview').locator('li strong')).toHaveText('HAMMER')
+    await expect(page.getByLabel('Preview')).toContainText('<script>window.pwned = true</script>')
+    expect(await page.evaluate(() => (window as unknown as { pwned?: boolean }).pwned)).toBeUndefined()
+
+    // A draft is saved but not published: the API says so.
+    await page.getByRole('button', { name: 'Save draft' }).click()
+    await expect(page.getByText('Saved, not published').first()).toBeVisible()
+    let mine = (await sections()).find((x) => x.title === title)
+    expect(mine?.publishedAt, 'a saved draft is not published').toBeNull()
+    expect(mine?.lock?.mine, 'the editor holds the section lock').toBe(true)
+
+    await page.getByRole('button', { name: 'Publish changes' }).click()
+    await expect(page.getByText('Published', { exact: true }).first()).toBeVisible()
+    mine = (await sections()).find((x) => x.title === title)
+    expect(mine?.publishedAt).not.toBeNull()
+    // The server stripped the raw HTML when it saved the text.
+    expect(mine?.bodyMarkdown).not.toContain('<script')
+
+    await page.getByRole('button', { name: 'Delete this section' }).click()
+    await page.getByRole('button', { name: 'Delete it' }).click()
+    await expect.poll(async () => (await sections()).some((x) => x.title === title)).toBe(false)
+    expect(cspErrors, 'the editor must run under Planning\'s CSP').toEqual([])
+  })
+})

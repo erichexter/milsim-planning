@@ -350,6 +350,34 @@ public class BriefingEditorTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
         foreach (string key in files.Keys) (await Fetch(_owner.Client, key)).Should().Be(HttpStatusCode.OK, key);
     }
 
+    [Fact]
+    public async Task Removing_a_file_takes_it_from_the_section_and_from_readers_and_the_lock_applies()
+    {
+        Person atlas = await _f.NewCoLeaderAsync(_planId);
+        Guid section = await CreateAsync(_owner.Client, "Rules");
+        Guid file = await AttachAsync(section);
+        await PublishAsync(_owner.Client, section);
+        (Person player, _) = await _f.NewPlayerAsync(_planId, "Kai Lund");
+        string url = P($"/{section}/attachments/{file}");
+
+        // A player may not remove it, and a stranger does not learn it exists. Control: the file is still there after both.
+        (await player.Client.DeleteAsync(url)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        Person stranger = await _f.PersonAsync();
+        (await stranger.Client.DeleteAsync(url)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        Section(await ListAsync(player.Client), "Rules").GetProperty("attachments").GetArrayLength().Should().Be(1);
+
+        // While ATLAS holds the section, the owner cannot remove the file.
+        (await atlas.Client.PostAsync(P($"/{section}/lock"), null)).EnsureSuccessStatusCode();
+        HttpResponseMessage locked = await _owner.Client.DeleteAsync(url);
+        locked.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await ReasonOf(locked)).Should().Be("sectionLocked");
+        (await atlas.Client.DeleteAsync(P($"/{section}/lock"))).EnsureSuccessStatusCode();
+
+        (await _owner.Client.DeleteAsync(url)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        Section(await ListAsync(player.Client), "Rules").GetProperty("attachments").GetArrayLength().Should().Be(0);
+        (await _owner.Client.DeleteAsync(url)).StatusCode.Should().Be(HttpStatusCode.NotFound, "it is already gone");
+    }
+
     // ── publishing ───────────────────────────────────────────────────────────────────────────────
 
     [Fact]

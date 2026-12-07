@@ -255,6 +255,7 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         ["POST api/plans/{planId:guid}/info-sections/{sectionId:guid}/publish"] = _ => null,
         ["POST api/plans/{planId:guid}/info-sections/{sectionId:guid}/lock"] = _ => null,
         ["DELETE api/plans/{planId:guid}/info-sections/{sectionId:guid}/lock"] = _ => null,
+        ["DELETE api/plans/{planId:guid}/info-sections/{sectionId:guid}/attachments/{attachmentId:guid}"] = _ => null,
         ["PATCH api/plans/{planId:guid}/info-sections/reorder"] = s => new { orderedIds = new[] { s.SectionId } },
         ["POST api/plans/{planId:guid}/info-sections/{sectionId:guid}/attachments/upload-url"] = _ =>
             new { fileName = "map.pdf", contentType = "application/pdf", fileSizeBytes = 1024 },
