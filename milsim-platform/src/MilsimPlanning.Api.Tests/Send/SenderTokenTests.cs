@@ -502,6 +502,65 @@ public class SenderTokenTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
         finally { if (Directory.Exists(keys)) Directory.Delete(keys, true); }
     }
 
+    // ── Health reports the key ring (#1267, M1c review B1) ───────────────────────────────────────
+    // Production had no key folder, so nobody could send, and the release still went green. The health
+    // check is what publish.sh waits on, so it must go red for each way the ring can be unusable.
+
+    private static async Task<(HttpStatusCode Code, string? Keys)> HealthAsync(PlanningApiFactory f)
+    {
+        HttpResponseMessage res = await f.ClientWith(null).GetAsync("api/health");
+        System.Text.Json.JsonElement body = await res.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        return (res.StatusCode, body.GetProperty("keys").GetString());
+    }
+
+    [Fact]
+    public async Task Health_is_red_when_production_requires_keys_and_there_is_no_folder()
+    {
+        using var strict = new PlanningApiFactory(pg.ConnectionString, new Dictionary<string, string?> { ["DataProtection:RequirePersistentKeys"] = "true" });
+        (HttpStatusCode code, string? keys) = await HealthAsync(strict);
+        keys.Should().Be("notPersisted");
+        code.Should().Be(HttpStatusCode.ServiceUnavailable, "publish.sh must roll back a release that cannot seal a token");
+    }
+
+    [Fact]
+    public async Task Health_is_green_with_a_writable_key_folder_and_red_when_the_folder_cannot_be_written()
+    {
+        string keys = Path.Combine(Path.GetTempPath(), "planning-test-keys-" + Guid.NewGuid().ToString("N"));
+        string blocker = Path.Combine(Path.GetTempPath(), "planning-test-keyblock-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            // Control first: the same deployment with a folder is healthy, so the red below is the folder.
+            using (var ok = new PlanningApiFactory(pg.ConnectionString, new Dictionary<string, string?> { ["DataProtection:RequirePersistentKeys"] = "true", ["DataProtection:KeysPath"] = keys }))
+            {
+                (HttpStatusCode code, string? state) = await HealthAsync(ok);
+                state.Should().Be("ok");
+                code.Should().Be(HttpStatusCode.OK);
+                Directory.GetFiles(keys, ".probe-*").Should().BeEmpty("the probe cleans up after itself");
+            }
+
+            // A folder that cannot be made: its parent is a file. This is the shape of a volume the container's user cannot write.
+            File.WriteAllText(blocker, "not a folder");
+            using var bad = new PlanningApiFactory(pg.ConnectionString, new Dictionary<string, string?> { ["DataProtection:RequirePersistentKeys"] = "true", ["DataProtection:KeysPath"] = Path.Combine(blocker, "keys") });
+            (HttpStatusCode badCode, string? badState) = await HealthAsync(bad);
+            badState.Should().Be("notWritable");
+            badCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        }
+        finally
+        {
+            if (Directory.Exists(keys)) Directory.Delete(keys, true);
+            if (File.Exists(blocker)) File.Delete(blocker);
+        }
+    }
+
+    [Fact]
+    public async Task Health_stays_green_in_development_where_keys_are_not_required()
+    {
+        using var dev = new PlanningApiFactory(pg.ConnectionString);
+        (HttpStatusCode code, string? keys) = await HealthAsync(dev);
+        keys.Should().Be("memory");
+        code.Should().Be(HttpStatusCode.OK);
+    }
+
     [Fact]
     public async Task A_token_sealed_by_one_server_opens_after_a_restart_because_the_keys_are_on_disk()
     {

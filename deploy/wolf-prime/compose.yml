@@ -53,11 +53,23 @@ services:
       Planning__PublicBaseUrl: https://blufor.hexception.com/plan
       Files__Root: /data/files
       Database__MigrateOnStartup: "false"
+      # The send (#1049, #1051, #1055; M1c review B1). Without a key folder the sender's token cannot be
+      # sealed (appsettings.Production.json requires one), and without Send__Enabled nothing sends.
+      # The two store links are NOT here: they are Hex's to give, they live in planning.env, and
+      # publish.sh refuses to release while sending is on and they are missing.
+      DataProtection__KeysPath: /data/keys
+      Send__Enabled: ${PLANNING_SEND_ENABLED:-true}
     volumes:
       # Where uploaded briefing attachments and map files live. Overridable so the bytes can be moved
       # onto their own filesystem without editing this file: a full root disk would take live Tracking
       # down with it (M0 review B2). The API also caps each plan and each account.
       - ${PLANNING_FILES_DIR:-/srv/blufor-planning/files}:/data/files
+      # The Data Protection key ring that seals each sender's Tracking token. A BIND, not a container
+      # path: publish.sh recreates the container on every release, and a ring inside it would be lost
+      # each time, which leaves every stored token unreadable and every scheduled send on hold with
+      # nobody watching. The ring is a secret, so backup.sh copies it to a folder on the NAS apart
+      # from the database dumps.
+      - ${PLANNING_KEYS_DIR:-/srv/blufor-planning/keys}:/data/keys
     depends_on:
       planning-pg:
         condition: service_healthy
