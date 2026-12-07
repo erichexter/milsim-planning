@@ -68,6 +68,9 @@ const BOARDS: Record<string, string> = {
   R01: 'r01-roster-raven-desktop-1440',
   R02: 'r02-roster-empty-desktop-1440',
   R06: 'r06-roster-mobile-390',
+  P01: 'p01-join-task-force-raven-faction-link-desktop-1440',
+  P02A: 'p02a-join-raven-no-account-yet-mobile-390',
+  P02B: 'p02b-confirm-your-email-then-in-or-waiting-mobile-390',
   MP1: 'mp1-map-raven',
   P05: 'p05-my-assignment-player-home',
   P06: 'p06-my-assignment-player-home',
@@ -898,6 +901,83 @@ for (const { w, h } of WIDTHS) {
         await expect(page.getByText('No players yet')).toBeVisible()
         await shot(page, 'R02', w)
       }
+    })
+
+    test('P01 P02a the join page', async ({ page }) => {
+      test.skip(!wanted('P01') && !wanted('P02A'), 'not in SHOTS_BOARDS')
+
+      /* NOBODY IS SIGNED IN. That is the whole point of this page: it is a link in a Facebook
+         group, opened by somebody who has no account yet. Signing in first would shoot a screen
+         no new player ever sees. */
+      await page.context().clearCookies()
+      await page.goto('/plan/')
+      await page.evaluate(() => { window.localStorage.clear() })
+
+      const slug = 'raven-kestrel-ridge'
+      await page.goto(`/plan/join/${slug}`)
+      await expect(page.getByTestId('join-page')).toBeVisible()
+
+      /* COUNT WHAT IS ON IT. An empty hero and a missing form render the same chrome as a full
+         page, and a shot of that would pass every check here while showing none of the board. */
+      await expect(page.getByTestId('join-form-fields')).toBeVisible()
+      await expect(page.getByTestId('who-sees-what')).toBeVisible()
+
+      if (wanted('P01') && w > 600) await shot(page, 'P01', w)
+
+      if (wanted('P02A') && w <= 600) {
+        await shot(page, 'P02A', w)
+
+        /* 320 px, which the issue asks for by name. It is the narrowest phone still in use, and
+           a form that overflows there cannot be filled in at all. */
+        await page.setViewportSize({ width: 320, height: 844 })
+        await expect(page.getByTestId('join-form-fields')).toBeVisible()
+
+        const overflows = await page.evaluate(() =>
+          document.documentElement.scrollWidth > document.documentElement.clientWidth)
+        expect(overflows, 'the join page must not scroll sideways at 320 px').toBe(false)
+
+        await shot(page, 'P02A', 320)
+        await page.setViewportSize({ width: w, height: 844 })
+      }
+    })
+
+    test('P02b confirm your email, then in or waiting', async ({ page }) => {
+      test.skip(!wanted('P02B'), 'not in SHOTS_BOARDS')
+      test.skip(w > 600, 'P02b is the phone board')
+
+      /* A REAL ACCOUNT THAT HAS NOT CONFIRMED. The board's whole subject is the screen between
+         a person and a side, so an already-confirmed account would shoot the wrong screen. */
+      await page.goto('/plan/')
+      await page.evaluate(() => { window.localStorage.clear() })
+
+      const slug = 'raven-kestrel-ridge'
+      await page.goto(`/plan/join/${slug}`)
+      await expect(page.getByTestId('join-form-fields')).toBeVisible()
+
+      /* A FIXED ADDRESS THAT THE SEED DOES NOT USE.
+         
+         Fixed, so the shot is idempotent: this account is never confirmed, because the harness
+         never types a code, so a second run signs back in and lands on the same screen.
+         
+         NOT a seeded one. "dana.ruiz@example.com" is a real seeded player with her own
+         password, so signing up as her failed and the shot showed the join page instead. The
+         harness said "element not found" and nothing about why. */
+      await page.getByLabel('Email').fill('p02b.shot@example.com')
+      await page.getByLabel('Password').fill('a-long-enough-password')
+      await page.getByLabel('Name *').fill('Dana Ruiz')
+      await page.getByLabel('Callsign *').fill('VIPER')
+      await page.getByRole('button', { name: 'Continue: confirm my email' }).click()
+
+      /* THE OUTCOMES BLOCK IS THE BOARD. Without it this is the ordinary confirm screen, and a
+         shot of that would pass every check here while showing none of P02b. */
+      /* SAY WHERE IT WENT. "element not found" does not tell you whether the sign-up failed,
+         the join succeeded outright, or the route moved. */
+      const landed = page.url()
+      const body = (await page.locator('body').innerText()).slice(0, 160).replace(/\s+/g, ' ')
+      expect(page.getByTestId('join-outcomes'), `landed on ${landed} showing: ${body}`).toBeVisible()
+      await expect(page.getByText('waiting for approval')).toBeVisible()
+
+      await shot(page, 'P02B', w)
     })
   })
 }

@@ -1,0 +1,169 @@
+import { useEffect, useState } from 'react'
+import { useParams } from 'react-router'
+import { publicGet, type JoinPageView } from '../lib/api'
+import { JoinForm } from '../components/JoinForm'
+import { BluforMark } from '../components/ui'
+
+function dates(view: JoinPageView): string | null {
+  const fmt = (iso: string) => {
+    const d = new Date(`${iso}T00:00:00`)
+    return Number.isNaN(d.getTime())
+      ? null
+      : d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
+  }
+  const a = view.startsOn ? fmt(view.startsOn) : null
+  const b = view.endsOn ? fmt(view.endsOn) : null
+  if (a && b && a !== b) return `${a} – ${b}`
+  return a ?? b
+}
+
+export function JoinPage() {
+  const { slug = '' } = useParams()
+  const [view, setView] = useState<JoinPageView | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    publicGet<JoinPageView>(`/join/${slug}`)
+      .then(setView)
+      .catch(() => { setError('That link does not work.') })
+  }, [slug])
+
+  if (error) {
+    /* A LINK THAT DOES NOT WORK IS A NORMAL THING TO SEE HERE. People paste old links into
+       Facebook groups months later. It says so plainly rather than showing an error page. */
+    return (
+      <main className="mx-auto max-w-xl px-4 py-16 text-center">
+        <h1 className="text-xl font-semibold text-fg">That link does not work</h1>
+        <p className="mt-2 text-sm text-muted">
+          Ask whoever shared it for a new one. The side may have closed its link.
+        </p>
+      </main>
+    )
+  }
+
+  if (!view) return <main className="px-4 py-16 text-center text-sm text-muted">Loading…</main>
+
+  const when = dates(view)
+  /* The board uses the long name once, in the hero, and the short one everywhere below it.
+     A player reads "Task Force Raven" at the top and "Raven" six times after that. */
+  const short = view.shortName ?? view.sideName
+
+  return (
+    <main data-testid="join-page">
+      {/* A PUBLIC PAGE NEEDS THE MARK ON IT. Somebody arriving from a Facebook post has never
+          seen this product. An unbranded page asking for an email and a password is the shape of
+          a phishing page, and a careful person closes it. */}
+      <div className="flex items-center gap-2.5 border-b border-line px-4 py-3 sm:px-8">
+        <BluforMark size={24} />
+        <span className="text-[17px] font-bold tracking-tight text-fg">BLUFOR</span>
+      </div>
+
+      {/* P01's hero. The side name is the biggest thing on the page: somebody arriving from a
+          Facebook post needs to know which side this is before anything else. */}
+      <header className="border-b border-line bg-raised px-4 py-10 sm:px-8 sm:py-14">
+        <div className="mx-auto max-w-5xl">
+          {view.invitedBy && (
+            <p className="text-sm font-medium text-ok" data-testid="invited-by">
+              {view.invitedBy} invites you to join BLUFOR
+            </p>
+          )}
+          <h1 className="mt-2 border-l-4 border-ok pl-4 text-3xl font-bold text-fg sm:text-4xl">
+            {view.sideName}
+          </h1>
+          <p className="mt-3 pl-4 text-sm text-muted sm:text-base">
+            for {view.eventName}
+            {when && ` · ${when}`}
+            {view.fieldName && ` · ${view.fieldName}`}
+          </p>
+          {!view.isOpen && (
+            <p className="mt-4 inline-block rounded-full bg-warn-bg px-3 py-1 text-xs font-medium uppercase text-warn"
+               data-testid="link-closed">
+              This link is closed
+            </p>
+          )}
+        </div>
+      </header>
+
+      <div className="mx-auto grid max-w-5xl gap-8 px-4 py-8 sm:px-8 lg:grid-cols-[1fr_380px]">
+        <div className="flex flex-col gap-8">
+          {view.about && (
+            <section>
+              <h2 className="text-lg font-semibold text-fg">About {view.sideName}</h2>
+              <p className="mt-2 whitespace-pre-line text-sm text-muted">{view.about}</p>
+            </section>
+          )}
+
+          {view.cap !== null && (
+            <section data-testid="places">
+              <h2 className="text-lg font-semibold text-fg">{short} places</h2>
+              <div className="mt-2 rounded-lg border border-line bg-raised p-4">
+                <p className="font-medium text-fg">
+                  {view.placesLeft} places left on {short}
+                </p>
+                <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-line">
+                  <div
+                    className="h-full rounded-full bg-ok"
+                    style={{ width: `${Math.min(100, Math.round((view.taken / Math.max(1, view.cap)) * 100))}%` }}
+                  />
+                </div>
+                <p className="mt-2 text-xs text-muted">
+                  {view.taken} of {view.cap} taken
+                  {view.waitlistWhenFull && ' · waitlist when full'}
+                </p>
+              </div>
+            </section>
+          )}
+
+          {view.ticketUrl && (
+            <section>
+              <h2 className="text-lg font-semibold text-fg">Your ticket</h2>
+              <div className="mt-2 rounded-lg border border-line bg-raised p-4">
+                <p className="font-medium text-fg">Tickets: buy them from the event</p>
+                {/* SAYING THIS PLAINLY MATTERS. Somebody who joins a side and assumes they now
+                    have a ticket arrives at a gate without one. */}
+                <p className="mt-1 text-sm text-muted">
+                  Joining {short} does not sell or hold a ticket.{' '}
+                  <a href={view.ticketUrl} className="text-link underline" rel="noreferrer noopener" target="_blank">
+                    The event's ticket page
+                  </a>
+                </p>
+              </div>
+            </section>
+          )}
+
+          <section>
+            <h2 className="text-lg font-semibold text-fg">The event</h2>
+            <p className="mt-2 text-sm text-muted">
+              The field runs the rules, the waiver and the gate.{' '}
+              {short} is BLUFOR; you play against OPFOR.
+            </p>
+          </section>
+        </div>
+
+        <aside className="rounded-lg border border-line bg-panel p-5" data-testid="join-form">
+          <h2 className="text-lg font-semibold text-fg">Join {short}</h2>
+          {view.isOpen && (
+            <p className="mt-2 text-sm text-muted">
+              One account for BLUFOR Planning and BLUFOR Tracking. New or returning: use the email
+              you signed up with.
+            </p>
+          )}
+
+          <JoinForm
+            slug={slug}
+            sideName={short}
+            isOpen={view.isOpen}
+            invitedBy={view.invitedBy}
+          />
+
+          {/* WHO SEES WHAT, said before anybody types anything. A player handing over a name and
+              a callsign deserves to know where each one goes, while they can still decide. */}
+          <p className="mt-5 text-xs text-muted" data-testid="who-sees-what">
+            Players on {short} see your name, callsign, team and squad. {short}'s
+            co-leaders and your unit leaders see your email. OPFOR sees nothing.
+          </p>
+        </aside>
+      </div>
+    </main>
+  )
+}
