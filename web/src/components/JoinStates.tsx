@@ -34,6 +34,15 @@ export function JoinStates({ state, invitedBy, onAction }: {
   /* LAPSED IS ITS OWN SCREEN, not a silent fall-through to the waitlist card. Somebody whose
      offer ran out needs to know that is what happened, and where they are now. */
   if (state.status === 'Lapsed') return <Lapsed state={state} side={side} />
+  /* DECLINED IS NOT LAPSED (#1224). A leader said no, so the page offers no way back in. */
+  if (state.status === 'Declined') {
+    return (
+      <Card tone="neutral" testId="state-declined">
+        <h2 className="text-lg font-semibold text-fg">Not accepted</h2>
+        <p className="mt-1 text-sm text-muted">{`A leader of ${side} did not accept your join. Ask ${leader} if you think this is a mistake.`}</p>
+      </Card>
+    )
+  }
   if (state.status === 'WaitingForApproval') return <Waiting leader={leader} />
   if (!state.linkIsOpen) return <Closed state={state} side={side} leader={leader} />
   if (state.sideIsFull) {
@@ -82,7 +91,7 @@ function Joined({ state, side, leader }: { state: MyJoinState; side: string; lea
           <span className="block text-muted">
             {state.sentToTracking
               ? `${side} is open in BLUFOR Tracking now.`
-              : `${side} opens in BLUFOR Tracking; we email you.`}
+              : `${side} opens in BLUFOR Tracking when it is sent.`}
           </span>
         </li>
       </ul>
