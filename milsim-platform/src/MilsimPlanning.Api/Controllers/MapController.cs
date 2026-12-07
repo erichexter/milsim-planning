@@ -14,7 +14,7 @@ namespace MilsimPlanning.Api.Controllers;
 [ApiController]
 [Route("api/plans/{planId:guid}/map")]
 [Authorize]
-public sealed class MapController(MapService map, MapPackService pack, PlayerMapService playerMap) : ControllerBase
+public sealed class MapController(MapService map, MapPackService pack, MapCheckService check, PlayerMapService playerMap) : ControllerBase
 {
     /// <summary>
     /// The player map view (MP3, #1030): anyone on the side. Points and zones are filtered by
@@ -52,6 +52,13 @@ public sealed class MapController(MapService map, MapPackService pack, PlayerMap
 
     [HttpPost("tile-test")]
     public Task<MapSummary> TileTest(Guid planId, CancellationToken ct) => pack.TileTestAsync(planId, ct);
+
+    /// <summary>
+    /// G01's map rows (#1031): the same <see cref="MapCheckService"/> the MCP tool validate_map reads.
+    /// It reports the last tile test and runs none; POST tile-test runs one.
+    /// </summary>
+    [HttpGet("check")]
+    public Task<MapCheck> Check(Guid planId, CancellationToken ct) => check.CheckAsync(planId, ct);
 
     [HttpGet("routes")]
     public async Task<object> Routes(Guid planId, CancellationToken ct) => new { routes = await map.RoutesAsync(planId, ct) };
