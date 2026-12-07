@@ -259,7 +259,12 @@ public sealed class HierarchyService(AppDbContext db, IPlanAccess access, ICurre
         return await GetRosterHierarchyAsync(planId, ct);
     }
 
-    /// <summary>HIER-06: the side's units and who is in them. Anyone on the side may look.</summary>
+    /// <summary>
+    /// HIER-06: the side's units and who is in them. Anyone on the side may look, so only rows that hold a
+    /// place are named (M3, #1248). A declined, waiting, wait-listed or offered row is not on the side, and
+    /// P02b says a waiting player "sees nothing of the plan": listing them here told everyone else who the
+    /// leaders had turned away. Staff get the same list. The roster page is where they handle those rows.
+    /// </summary>
     public async Task<RosterHierarchyDto> GetRosterHierarchyAsync(Guid planId, CancellationToken ct = default)
     {
         await access.RequireAsync(planId, PlanRole.Player, ct);
@@ -272,7 +277,7 @@ public sealed class HierarchyService(AppDbContext db, IPlanAccess access, ICurre
             .ToListAsync(ct);
         List<EventPlayer> players = await db.EventPlayers
             .AsNoTracking()
-            .Where(p => p.FactionPlanId == planId)
+            .Where(p => p.FactionPlanId == planId && p.Status == RosterStatus.OnTheSide)
             .OrderBy(p => p.Name)
             .ToListAsync(ct);
 

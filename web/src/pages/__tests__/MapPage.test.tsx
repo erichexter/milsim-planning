@@ -125,6 +125,8 @@ describe('MP1: the map page (#1027)', () => {
     expect(within(files).getByRole('heading', { name: 'Files and links for Raven' })).toBeInTheDocument()
     expect(await within(files).findByText('PDF · 4.2 MB')).toBeInTheDocument()
     expect(within(files).getByText('Link · caltopo.com')).toBeInTheDocument()
+    // M7 (#1248): files have no audience, so the leader is told every player sees them.
+    expect(within(files).getByTestId('files-audience')).toHaveTextContent('Every player on Raven can see and open each file and link here.')
     expect(within(files).getByText('PDF, PNG, JPG, KMZ · up to 10 MB')).toBeInTheDocument()
 
     fireEvent.click(within(files).getByRole('button', { name: 'Add link' }))
