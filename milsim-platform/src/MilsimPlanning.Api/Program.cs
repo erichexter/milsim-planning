@@ -73,6 +73,7 @@ builder.Services.AddScoped<IActivityLog, ActivityLog>();
 builder.Services.AddScoped<ActivityService>();
 builder.Services.AddScoped<McpConfirm>();
 builder.Services.AddScoped<FactionPlanService>();
+builder.Services.AddScoped<OverviewService>();
 builder.Services.AddScoped<PlanCopyService>();
 builder.Services.AddScoped<PlanCreation>();
 builder.Services.AddScoped<RosterService>();
