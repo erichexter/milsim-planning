@@ -30,6 +30,14 @@ public class AppDbContext : DbContext
     public DbSet<RosterChangeRequest> RosterChangeRequests => Set<RosterChangeRequest>();
     public DbSet<RadioNet> RadioNets => Set<RadioNet>();
 
+    // The side's map (MP2, #1028), shaped like Tracking's tables.
+    public DbSet<MapRoute> MapRoutes => Set<MapRoute>();
+    public DbSet<MapRoutePoint> MapRoutePoints => Set<MapRoutePoint>();
+    public DbSet<MapZone> MapZones => Set<MapZone>();
+    public DbSet<MapStructure> MapStructures => Set<MapStructure>();
+    public DbSet<MapStreetLabel> MapStreetLabels => Set<MapStreetLabel>();
+    public DbSet<MapPoi> MapPois => Set<MapPoi>();
+
     /// <summary>One row per MCP tool call (#984). Separate from the plan activity log: see McpToolCall.</summary>
     public DbSet<McpToolCall> McpToolCalls => Set<McpToolCall>();
     /// <summary>Previews waiting for a confirm call (#1016). Hashes only.</summary>
@@ -231,6 +239,40 @@ public class AppDbContext : DbContext
         {
             e.HasOne(r => r.FactionPlan).WithMany(f => f.MapResources).HasForeignKey(r => r.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(r => new { r.FactionPlanId, r.Order });
+        });
+
+        // ── The side's map (#1028) ───────────────────────────────────────────
+        builder.Entity<FactionPlan>(e => e.Property(p => p.GridLineColor).HasMaxLength(8).HasDefaultValue("white"));
+        builder.Entity<MapRoute>(e =>
+        {
+            e.Property(r => r.Label).HasMaxLength(120);
+            e.HasIndex(r => new { r.FactionPlanId, r.WireId }).IsUnique();
+            e.HasMany(r => r.Points).WithOne().HasForeignKey(p => p.RouteId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<FactionPlan>().WithMany().HasForeignKey(r => r.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
+        });
+        builder.Entity<MapZone>(e =>
+        {
+            e.Property(z => z.Label).HasMaxLength(120);
+            e.HasIndex(z => z.FactionPlanId);
+            e.HasOne<FactionPlan>().WithMany().HasForeignKey(z => z.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
+        });
+        builder.Entity<MapStructure>(e =>
+        {
+            e.Property(x => x.Label).HasMaxLength(120);
+            e.HasIndex(x => x.FactionPlanId);
+            e.HasOne<FactionPlan>().WithMany().HasForeignKey(x => x.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
+        });
+        builder.Entity<MapStreetLabel>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(120);
+            e.HasIndex(x => x.FactionPlanId);
+            e.HasOne<FactionPlan>().WithMany().HasForeignKey(x => x.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
+        });
+        builder.Entity<MapPoi>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(120);
+            e.HasIndex(x => new { x.FactionPlanId, x.WireId }).IsUnique();
+            e.HasOne<FactionPlan>().WithMany().HasForeignKey(x => x.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<RadioNet>(e =>

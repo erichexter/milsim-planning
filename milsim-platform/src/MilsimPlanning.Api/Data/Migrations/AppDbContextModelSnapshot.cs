@@ -225,10 +225,22 @@ namespace MilsimPlanning.Api.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("AoBoundaryGeoJson")
+                        .HasColumnType("text");
+
                     b.Property<bool>("ApproveOffListJoins")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("BasemapJson")
+                        .HasColumnType("text");
+
                     b.Property<int?>("Cap")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("CenterLatE7")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("CenterLonE7")
                         .HasColumnType("integer");
 
                     b.Property<DateTimeOffset>("CreatedAt")
@@ -258,6 +270,37 @@ namespace MilsimPlanning.Api.Data.Migrations
 
                     b.Property<TimeOnly?>("GateOpensAtTime")
                         .HasColumnType("time without time zone");
+
+                    b.Property<int>("GridCellMeters")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("GridLabelPlacement")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("GridLabelSize")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("GridLineColor")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasDefaultValue("white");
+
+                    b.Property<int>("GridLineOpacityPct")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("GridLineWidthPx")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("GridMode")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("GridOriginLatE7")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("GridOriginLonE7")
+                        .HasColumnType("integer");
 
                     b.Property<DateTimeOffset?>("JoinLinkClosedAt")
                         .HasColumnType("timestamp with time zone");
@@ -434,6 +477,75 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.ToTable("InfoSectionAttachments");
                 });
 
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.MapPoi", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Affiliation")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("AudienceScope")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("AudienceUnitId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long?>("AudienceUnitWireId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("AuthorWireId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Color")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("ExpireT")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("FactionPlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Icon")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsObjective")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("LatE7")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("LeadersOnly")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("LonE7")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<int>("RadiusM")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("Retracted")
+                        .HasColumnType("boolean");
+
+                    b.Property<long>("WireId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FactionPlanId", "WireId")
+                        .IsUnique();
+
+                    b.ToTable("MapPois");
+                });
+
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.MapResource", b =>
                 {
                     b.Property<Guid>("Id")
@@ -466,6 +578,179 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.HasIndex("FactionPlanId", "Order");
 
                     b.ToTable("MapResources");
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.MapRoute", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("AuthorWireId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Color")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("FactionPlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<long>("WireId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FactionPlanId", "WireId")
+                        .IsUnique();
+
+                    b.ToTable("MapRoutes");
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.MapRoutePoint", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("LatE7")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("LonE7")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Ordinal")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("RouteId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RouteId");
+
+                    b.ToTable("MapRoutePoints");
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.MapStreetLabel", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("FactionPlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("GeometryJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<int>("Source")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FactionPlanId");
+
+                    b.ToTable("MapStreetLabels");
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.MapStructure", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("FactionPlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("FootprintJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Label")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<int>("LatE7")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("LonE7")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Source")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FactionPlanId");
+
+                    b.ToTable("MapStructures");
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.MapZone", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("AudienceScope")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("AudienceUnitId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("FactionPlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("FillColorRgb")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("FillOpacityPct")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Label")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<bool>("LeadersOnly")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("PolygonJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FactionPlanId");
+
+                    b.ToTable("MapZones");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.McpConfirmation", b =>
@@ -1046,6 +1331,15 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Navigation("Section");
                 });
 
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.MapPoi", b =>
+                {
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.FactionPlan", null)
+                        .WithMany()
+                        .HasForeignKey("FactionPlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.MapResource", b =>
                 {
                     b.HasOne("MilsimPlanning.Api.Data.Entities.FactionPlan", "FactionPlan")
@@ -1055,6 +1349,51 @@ namespace MilsimPlanning.Api.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("FactionPlan");
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.MapRoute", b =>
+                {
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.FactionPlan", null)
+                        .WithMany()
+                        .HasForeignKey("FactionPlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.MapRoutePoint", b =>
+                {
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.MapRoute", null)
+                        .WithMany("Points")
+                        .HasForeignKey("RouteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.MapStreetLabel", b =>
+                {
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.FactionPlan", null)
+                        .WithMany()
+                        .HasForeignKey("FactionPlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.MapStructure", b =>
+                {
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.FactionPlan", null)
+                        .WithMany()
+                        .HasForeignKey("FactionPlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.MapZone", b =>
+                {
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.FactionPlan", null)
+                        .WithMany()
+                        .HasForeignKey("FactionPlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.NotificationBlast", b =>
@@ -1195,6 +1534,11 @@ namespace MilsimPlanning.Api.Data.Migrations
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.InfoSection", b =>
                 {
                     b.Navigation("Attachments");
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.MapRoute", b =>
+                {
+                    b.Navigation("Points");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.Platoon", b =>

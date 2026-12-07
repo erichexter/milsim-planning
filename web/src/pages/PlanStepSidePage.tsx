@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router'
 import { useMutation } from '@tanstack/react-query'
 import { Check } from 'lucide-react'
 import { Button, Card, Chip, Field, Input, Note } from '@/components/ui'
+import { COPY_DRAFT_KEY, readCopyChoice } from '@/lib/copyChoice'
 import { useDraft } from '@/hooks/useUnsavedChanges'
 import { ApiError, post } from '@/lib/api'
 import {
@@ -26,6 +27,8 @@ export function PlanStepSidePage() {
   const navigate = useNavigate()
   const [savedEvent] = useDraft(PLAN_DRAFT_KEY)
   const [savedSide, saveSide] = useDraft(SIDE_DRAFT_KEY)
+  const [savedCopy, saveCopy] = useDraft(COPY_DRAFT_KEY)
+  const [madeId, setMadeId] = useState<string | null>(null)
 
   const event: PlanDraft = useMemo(() => {
     if (!savedEvent) return EMPTY_DRAFT
@@ -80,11 +83,24 @@ export function PlanStepSidePage() {
         opforLeaderEmail: side.inviteOpforLeader ? side.opforLeaderEmail.trim() || null : null,
         coLeaderEmails: splitEmails(side.coLeaderEmails),
       }),
-    onSuccess: (made) => {
+    onSuccess: async (made) => {
       saveSide(null)
-      /* STEP 3 NEEDS THE PLAN. It previews an import against this side's roster, so it is reached
-       * by id rather than by /plans/new/people, which carried nothing and could only have guessed
-       * which plan had just been made. */
+      setMadeId(made.id)
+      /* C06 (#1039): the plan exists now, so the copy chosen in step 1 runs. If it fails the plan
+       * is still made, and the page says so rather than moving on as if it had worked. */
+      const copy = readCopyChoice(savedCopy)
+      if (copy) {
+        try {
+          await post(`/plans/${made.id}/copy-from`, { sourcePlanId: copy.sourcePlanId, units: copy.units, briefing: copy.briefing, radioNets: copy.radioNets })
+          saveCopy(null)
+        } catch (e) {
+          setFailed(`Your plan is made, but the copy from ${copy.label} did not work: ${e instanceof ApiError ? e.message : 'try again later'}`)
+          return
+        }
+      }
+      /* STEP 3 NEEDS THE PLAN. It previews an import against this side's roster, so it is
+       * reached by id. /plans/new/people carried nothing and could only have guessed which
+       * plan had just been made. */
       navigate(`/plans/${made.id}/people`)
     },
     onError: (e: Error) => setFailed(e instanceof ApiError ? e.message : 'That did not save. Try again.'),
@@ -204,7 +220,19 @@ export function PlanStepSidePage() {
         )}
       </Card>
 
-      {failed && <Note tone="error" className="mt-4">{failed}</Note>}
+      {failed && (
+        <Note tone="error" className="mt-4">
+          {failed}
+          {madeId && (
+            <>
+              {' '}
+              <button type="button" className="font-semibold text-link" onClick={() => navigate('/plans/new/people')}>
+                Go on without it
+              </button>
+            </>
+          )}
+        </Note>
+      )}
 
       <div className="fixed inset-x-0 bottom-0 border-t border-line bg-bg/95 backdrop-blur">
         <div className="mx-auto flex w-full max-w-[880px] items-center justify-between gap-3 px-4 py-4 md:px-6">

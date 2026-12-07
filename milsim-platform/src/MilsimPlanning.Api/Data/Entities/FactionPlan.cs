@@ -133,6 +133,27 @@ public class FactionPlan
     public ICollection<NotificationBlast> NotificationBlasts { get; set; } = [];
     public ICollection<RadioNet> RadioNets { get; set; } = [];
 
+    // ── The AO (MP2, #1028): Tracking's Event AO columns, same names and meanings ──────────────
+    //
+    // Kept on the plan exactly as Tracking keeps them on the Event, so Send to Tracking copies them
+    // across unchanged. See MapFeatures.cs for why the shape is not Planning's own.
+
+    /// <summary>The play area as a GeoJSON Polygon, as the editor authored it. Null until drawn.</summary>
+    public string? AoBoundaryGeoJson { get; set; }
+    public GridMode GridMode { get; set; } = GridMode.None;
+    public int GridCellMeters { get; set; }
+    public int? GridOriginLatE7 { get; set; }
+    public int? GridOriginLonE7 { get; set; }
+    public GridLabelPlacement GridLabelPlacement { get; set; } = GridLabelPlacement.Cell;
+    public GridLabelSize GridLabelSize { get; set; } = GridLabelSize.Medium;
+    public int GridLineWidthPx { get; set; } = 2;
+    public int GridLineOpacityPct { get; set; } = 55;
+    public string GridLineColor { get; set; } = "white";
+    /// <summary>A leader-supplied "Event map" tile layer, as Tracking's EventBasemap JSON. Null = none.</summary>
+    public string? BasemapJson { get; set; }
+    public int? CenterLatE7 { get; set; }
+    public int? CenterLonE7 { get; set; }
+
     // ── Radio (CM2, #1032) ────────────────────────────────────────────────────────────────────
 
     /// <summary>Which legal channel list the side uses: <c>US</c> or <c>EU</c> (Q14).</summary>

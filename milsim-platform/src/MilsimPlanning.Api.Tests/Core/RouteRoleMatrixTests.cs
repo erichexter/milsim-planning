@@ -72,7 +72,11 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         /// <summary>A sent announcement, for the per-recipient results route (#1034).</summary>
         Guid BlastId,
         /// <summary>A radio net, for the {netId} routes (#1032).</summary>
-        Guid NetId);
+        Guid NetId,
+        /// <summary>A second plan the owner leads, to copy from (#1039).</summary>
+        Guid CopySourceId,
+        /// <summary>Map features for the {zoneId}/{structureId}/{streetId} routes (#1028). Routes and points use wire id 1.</summary>
+        Guid MapZoneId, Guid MapStructureId, Guid MapStreetId);
 
     private List<Route> PlanRoutes()
     {
@@ -154,8 +158,30 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
             return n.Id;
         });
 
+        // One of each map feature, straight in (#1028). Routes and points are addressed by wire id 1.
+        const string square = "{\"type\":\"Polygon\",\"coordinates\":[[[-97.8,30.2],[-97.7,30.2],[-97.7,30.3],[-97.8,30.2]]]}";
+        (Guid zoneId, Guid structureId, Guid streetId) = await _f.DbAsync(async db =>
+        {
+            var z = new MapZone { FactionPlanId = planId, Type = ZoneType.Spawn, PolygonJson = square, CreatedAt = DateTimeOffset.UtcNow };
+            var st = new MapStructure { FactionPlanId = planId, Number = 1, LatE7 = 302_000_000, LonE7 = -977_000_000, CreatedAt = DateTimeOffset.UtcNow };
+            var sl = new MapStreetLabel { FactionPlanId = planId, Name = "Ranch Rd", GeometryJson = "{\"type\":\"LineString\",\"coordinates\":[[-97.8,30.2],[-97.7,30.2]]}", CreatedAt = DateTimeOffset.UtcNow };
+            db.MapZones.Add(z);
+            db.MapStructures.Add(st);
+            db.MapStreetLabels.Add(sl);
+            db.MapRoutes.Add(new MapRoute { FactionPlanId = planId, WireId = 1, Label = "Axis", CreatedAt = DateTimeOffset.UtcNow,
+                Points = [new MapRoutePoint { Ordinal = 0, LatE7 = 302_000_000, LonE7 = -977_000_000 }, new MapRoutePoint { Ordinal = 1, LatE7 = 302_100_000, LonE7 = -977_100_000 }] });
+            db.MapPois.Add(new MapPoi { FactionPlanId = planId, WireId = 1, Icon = IconType.Rally, LatE7 = 302_000_000, LonE7 = -977_000_000, CreatedAt = DateTimeOffset.UtcNow });
+            await db.SaveChangesAsync();
+            return (z.Id, st.Id, sl.Id);
+        });
+
+        // A second plan the owner leads, for the copy-from route (#1039).
+        Guid copySourceId = (await (await owner.Client.PostAsJsonAsync("api/plans",
+            new { eventName = "OP: IRON RIDGE", sideName = "Task Force Raven" })).Content
+            .ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
         return new Seed(planId, owner, sectionId, attachmentId, mapId, changeRequestId,
-                        platoonId, squadId, rowId, player, coLeader.Id, blastId, netId);
+                        platoonId, squadId, rowId, player, coLeader.Id, blastId, netId, copySourceId, zoneId, structureId, streetId);
     }
 
     /// <summary>
@@ -166,6 +192,27 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
     {
         ["PUT api/plans/{planId:guid}"] = _ => new { eventName = "OP: KESTREL RIDGE II", sideName = "Task Force Raven" },
         ["POST api/plans/{planId:guid}/copy"] = _ => new { copyInfoSectionIds = Array.Empty<Guid>() },
+        // The side's map (#1028): valid bodies, so a 400 cannot pass as a refusal.
+        ["PUT api/plans/{planId:guid}/map/boundary"] = _ => new { type = "Polygon", coordinates = new[] { new[] { new[] { -97.8, 30.2 }, new[] { -97.7, 30.2 }, new[] { -97.7, 30.3 }, new[] { -97.8, 30.2 } } } },
+        ["PUT api/plans/{planId:guid}/map/grid"] = _ => new { mode = "Military", cellMeters = 100 },
+        ["PUT api/plans/{planId:guid}/map/basemap"] = _ => new { tileUrl = "https://tiles.example.invalid/{z}/{x}/{y}.png", attested = true },
+        ["POST api/plans/{planId:guid}/map/routes"] = _ => new { label = "Axis 2", color = 0xff0000, points = new[] { new { latE7 = 302_000_000, lonE7 = -977_000_000 }, new { latE7 = 302_100_000, lonE7 = -977_100_000 } } },
+        ["PUT api/plans/{planId:guid}/map/routes/{wireId:long}"] = _ => new { label = "Axis renamed" },
+        ["DELETE api/plans/{planId:guid}/map/routes/{wireId:long}"] = _ => null,
+        ["POST api/plans/{planId:guid}/map/zones"] = _ => new { type = "Staging", polygon = new { type = "Polygon", coordinates = new[] { new[] { new[] { -97.8, 30.2 }, new[] { -97.7, 30.2 }, new[] { -97.7, 30.3 }, new[] { -97.8, 30.2 } } } } },
+        ["PATCH api/plans/{planId:guid}/map/zones/{zoneId:guid}"] = _ => new { label = "Spawn" },
+        ["DELETE api/plans/{planId:guid}/map/zones/{zoneId:guid}"] = _ => null,
+        ["POST api/plans/{planId:guid}/map/structures"] = _ => new { latE7 = 302_000_000, lonE7 = -977_000_000 },
+        ["PATCH api/plans/{planId:guid}/map/structures/{structureId:guid}"] = _ => new { label = "Barn" },
+        ["DELETE api/plans/{planId:guid}/map/structures/{structureId:guid}"] = _ => null,
+        ["POST api/plans/{planId:guid}/map/streets"] = _ => new { name = "Mill Rd", geometry = new { type = "LineString", coordinates = new[] { new[] { -97.8, 30.2 }, new[] { -97.7, 30.2 } } } },
+        ["PATCH api/plans/{planId:guid}/map/streets/{streetId:guid}"] = _ => new { name = "Mill Road" },
+        ["DELETE api/plans/{planId:guid}/map/streets/{streetId:guid}"] = _ => null,
+        ["POST api/plans/{planId:guid}/map/pois"] = _ => new { icon = "Rally", color = 0x22c55e, latE7 = 302_000_000, lonE7 = -977_000_000, radiusM = 0 },
+        ["PATCH api/plans/{planId:guid}/map/pois/{wireId:long}"] = _ => new { name = "Water point" },
+        ["DELETE api/plans/{planId:guid}/map/pois/{wireId:long}"] = _ => null,
+        // C06 (#1039): from the owner's other plan, briefing only (the seed plan already has units).
+        ["POST api/plans/{planId:guid}/copy-from"] = s => new { sourcePlanId = s.CopySourceId, units = false, briefing = true, radioNets = false },
         // Radio nets (#1032): legal channels, so a 400 cannot pass as a refusal.
         ["POST api/plans/{planId:guid}/radio/nets"] = _ => new { name = "Matrix", primaryChannel = "FRS9" },
         ["PUT api/plans/{planId:guid}/radio/nets/{netId:guid}"] = _ => new { name = "Seed", primaryChannel = "FRS10" },
@@ -264,6 +311,8 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
     private static readonly HashSet<string> PlayerMay = new(StringComparer.Ordinal)
     {
         "GET api/plans/{planId:guid}",
+        // NOT the overview (E01/E02, #1009): it is for unit leaders and up, because it carries staff
+        // activity and addresses. A plain player must be refused there, and this list proves it.
         "GET api/plans/{planId:guid}/announcements",
         "GET api/plans/{planId:guid}/info-sections",
         "GET api/plans/{planId:guid}/map-resources",
@@ -318,6 +367,10 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         url = Replace(url, "rowId", s.PlayerRowId);
         url = Replace(url, "blastId", s.BlastId);
         url = Replace(url, "netId", s.NetId);
+        url = Replace(url, "zoneId", s.MapZoneId);
+        url = Replace(url, "structureId", s.MapStructureId);
+        url = Replace(url, "streetId", s.MapStreetId);
+        url = Regex.Replace(url, @"\{wireId(:[^}]*)?\}", "1");
         url = Replace(url, "resourceId", s.MapId);
         url = Replace(url, "uploadId", Guid.NewGuid());
         // `{id:guid}` means whatever the controller's own resource is: a map under map-resources,
@@ -478,7 +531,7 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         (Person owner, Guid planId) = await _f.NewPlanAsync();
         Person coLeader = await _f.NewCoLeaderAsync(planId);
         Seed s = new(planId, owner, Guid.Empty, Guid.Empty, Guid.Empty, Guid.Empty,
-                     Guid.Empty, Guid.Empty, Guid.Empty, owner, coLeader.Id, Guid.Empty, Guid.Empty);
+                     Guid.Empty, Guid.Empty, Guid.Empty, owner, coLeader.Id, Guid.Empty, Guid.Empty, Guid.Empty, Guid.Empty, Guid.Empty, Guid.Empty);
 
         (await coLeader.Client.PutAsJsonAsync($"api/plans/{s.PlanId}",
             new { eventName = "OP: KESTREL RIDGE II", sideName = "Task Force Raven" }))
