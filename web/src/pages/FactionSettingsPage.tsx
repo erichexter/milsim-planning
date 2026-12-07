@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { UserPlus } from 'lucide-react'
+import { MoreHorizontal, UserPlus } from 'lucide-react'
 import { Button, Card, Chip, Input, Note } from '@/components/ui'
 import { del, get, post, type StaffView, type TakeoverView } from '@/lib/api'
 import { useAccount } from '@/hooks/useAccount'
@@ -63,10 +63,30 @@ export function FactionSettingsPage() {
     },
   })
 
+  const [rowError, setRowError] = useState<string | null>(null)
+  const afterRowAction = {
+    onSuccess: () => {
+      setRowError(null)
+      void qc.invalidateQueries({ queryKey: key })
+      void qc.invalidateQueries({ queryKey: ['takeover', planId] })
+    },
+    onError: (e: Error) => setRowError(e.message),
+  }
+  const removeLeader = useMutation({
+    mutationFn: (id: string) => del<void>(`/plans/${planId}/staff/${id}`),
+    ...afterRowAction,
+  })
+  const transferTo = useMutation({
+    mutationFn: (id: string) => post<void>(`/plans/${planId}/staff/${id}/ownership`),
+    ...afterRowAction,
+  })
+
   const revoke = useMutation({
     mutationFn: (id: string) => del<void>(`/plans/${planId}/staff/invites/${id}`),
     onSuccess: () => void qc.invalidateQueries({ queryKey: key }),
   })
+
+  const iAmOwner = !!data?.staff.some((m) => m.role === 'owner' && m.email === account?.email)
 
   if (isError) {
     return (
@@ -95,6 +115,7 @@ export function FactionSettingsPage() {
                 <th className="px-4 py-3 font-semibold">Role</th>
                 <th className="px-4 py-3 font-semibold">Can</th>
                 <th className="px-4 py-3 font-semibold">Status</th>
+                <th className="px-4 py-3"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody data-testid="staff-rows">
@@ -117,11 +138,25 @@ export function FactionSettingsPage() {
                       <Chip tone="amber">Email not confirmed</Chip>
                     )}
                   </td>
+                  <td className="px-4 py-3 text-right">
+                    {/* The owner has no menu: the server refuses to remove them, and handing the side
+                        to yourself does nothing. Both would be buttons that only ever fail. */}
+                    {m.role !== 'owner' && (
+                      <LeaderMenu
+                        name={m.displayName ?? m.email}
+                        canTransfer={iAmOwner}
+                        busy={removeLeader.isPending || transferTo.isPending}
+                        onRemove={() => removeLeader.mutate(m.accountId)}
+                        onTransfer={() => transferTo.mutate(m.accountId)}
+                      />
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </Card>
+        {rowError && <Note tone="error">{rowError}</Note>}
 
         <p className="m-0 text-[12.5px] text-muted">
           A role reaches Tracking only for a confirmed email.
@@ -172,12 +207,69 @@ export function FactionSettingsPage() {
 
       <Takeover
         view={takeover}
-        iAmOwner={data.staff.some((m) => m.role === 'owner' && m.email === account?.email)}
+        iAmOwner={iAmOwner}
         onAsk={() => askTakeover.mutate()}
         onDecline={() => declineTakeover.mutate()}
         onWithdraw={() => withdrawTakeover.mutate()}
       />
     </main>
+  )
+}
+
+/**
+ * The "…" menu on a leader row (#1231, review M8).
+ *
+ * Two actions, because the plan has two staff roles. The board's "Change role" is the same thing as
+ * Transfer ownership here: the only role change that exists is who the owner is. Both actions ask
+ * first, because Remove takes the person's Tracking access and Transfer moves the scheduled sends.
+ * Transfer shows only to the owner; the server refuses anybody else, and a button that only fails
+ * is noise.
+ */
+function LeaderMenu({
+  name, canTransfer, busy, onRemove, onTransfer,
+}: {
+  name: string
+  canTransfer: boolean
+  busy: boolean
+  onRemove: () => void
+  onTransfer: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [asking, setAsking] = useState<'remove' | 'transfer' | null>(null)
+  const close = () => { setOpen(false); setAsking(null) }
+
+  if (asking) {
+    const remove = asking === 'remove'
+    return (
+      <div role="alertdialog" aria-label={remove ? `Remove ${name}` : `Hand the side to ${name}`}
+        className="flex flex-col items-end gap-2">
+        <p className="m-0 max-w-[260px] text-[12.5px] text-muted">
+          {remove
+            ? `Remove ${name} from this side? Their Tracking access ends.`
+            : `Hand this side to ${name}? You become a co-leader and your scheduled sends move to them.`}
+        </p>
+        <div className="flex gap-2">
+          <Button variant="ghost" onClick={close}>Cancel</Button>
+          <Button disabled={busy} onClick={() => { (remove ? onRemove : onTransfer)(); close() }}>
+            {remove ? 'Remove' : 'Hand over'}
+          </Button>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex items-center justify-end gap-2">
+      {open && (
+        <>
+          <Button variant="ghost" onClick={() => setAsking('remove')}>Remove</Button>
+          {canTransfer && <Button variant="ghost" onClick={() => setAsking('transfer')}>Transfer ownership</Button>}
+        </>
+      )}
+      <Button variant="ghost" aria-label={`Actions for ${name}`} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <MoreHorizontal size={16} aria-hidden />
+      </Button>
+    </div>
   )
 }
 
