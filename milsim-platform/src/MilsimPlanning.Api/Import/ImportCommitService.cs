@@ -27,8 +27,11 @@ public sealed class ImportCommitService(
     ///
     /// <para>A leader who ticks the box is asking for a mail-out to people who have not heard of
     /// us, and a ticket export is the biggest list they will ever hold. A cap means a wrong file or
-    /// a wrong tick costs a few hundred emails rather than every row in it. Above the cap the
-    /// import still happens and the leader is told nothing was sent.</para>
+    /// a wrong tick costs a few hundred emails rather than every row in it.
+    ///
+    /// <para>Above the cap the WHOLE COMMIT IS REFUSED and nothing is stored. This comment used
+    /// to say the import still happened, and the code did save the rows before refusing, so the
+    /// leader got an error for an import that had worked and would try it again.</para>
     /// </summary>
     public const int MaxInvitesPerImport = 500;
 
@@ -133,6 +136,21 @@ public sealed class ImportCommitService(
             added++;
         }
 
+        /* THE CAP IS CHECKED BEFORE ANYTHING IS SAVED, so nothing half-happens.
+         *
+         * It used to be checked inside InviteAsync, AFTER SaveChangesAsync. The leader got a 400
+         * for an import that HAD actually happened, so the obvious next move was to try again,
+         * and the second run told them every name was already there.
+         *
+         * Refusing the whole commit is the only answer a leader can act on: either untick the
+         * box, or bring a smaller file. */
+        if (emailInvites && addedAddresses.Count > MaxInvitesPerImport)
+        {
+            throw new ApiProblemException(400, "tooManyInvites",
+                $"That would email {addedAddresses.Count} people. Untick the box to import "
+                + "without email, or import a smaller file.");
+        }
+
         await db.SaveChangesAsync(ct);
 
         int emailed = emailInvites ? await InviteAsync(planId, addedAddresses, ct) : 0;
@@ -155,10 +173,6 @@ public sealed class ImportCommitService(
     private async Task<int> InviteAsync(Guid planId, List<string> addresses, CancellationToken ct)
     {
         if (addresses.Count == 0) return 0;
-        if (addresses.Count > MaxInvitesPerImport)
-            throw new ApiProblemException(400, "tooManyInvites",
-                $"That would email {addresses.Count} people at once. Import the file first, then send the link "
-                + $"from Recruiting. At most {MaxInvitesPerImport} can be emailed by an import.");
 
         /* The link has to EXIST before it can be sent. A leader who imports before opening
          * recruiting would otherwise be told the mail went out with nothing in it to click. This is
