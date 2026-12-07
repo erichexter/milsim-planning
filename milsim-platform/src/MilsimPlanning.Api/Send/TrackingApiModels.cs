@@ -81,6 +81,16 @@ public sealed record TrackingOrder(uint WireId, uint? PoiWireId, string Text, Tr
 /// </summary>
 public sealed record TrackingJoinCode(Guid Id, string Code, string JoinUrl, DateTimeOffset ExpiresAt, int MaxUses, string Role, Guid? UnitId, string Kind);
 
+/// <summary>One of the sender's personal API tokens, as Tracking lists them (<c>GET /auth/tokens</c>). No secret.</summary>
+public sealed record TrackingApiTokenInfo(Guid Id, string Name, string Scope, string Hint, DateTimeOffset CreatedAt,
+    DateTimeOffset? LastUsedAt, DateTimeOffset? RevokedAt);
+
+/// <summary>
+/// A token Tracking just made. <c>Token</c> is the secret, in this answer once. It is a
+/// <see cref="TrackingToken"/>, so printing this record shows "[Tracking token]", not the value.
+/// </summary>
+public sealed record TrackingApiTokenMade(Guid Id, string Name, string Scope, string Hint, DateTimeOffset CreatedAt, TrackingToken Token);
+
 public sealed record TrackingRevoked(uint WireId, DateTimeOffset RevokedAt, string? Reason);
 
 /// <summary>T1, the Event briefing: a new immutable version. NOT BUILT IN TRACKING YET (see <see cref="TrackingFeatures.Briefing"/>).</summary>

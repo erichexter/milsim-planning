@@ -171,9 +171,11 @@ public class McpConfirmTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
     [Fact]
     public async Task Read_only_tools_need_no_confirm()
     {
-        // A plan the caller leads, because a read-only tool such as get_briefing needs a plan id to read.
-        (Person me, Guid planId) = await _f.NewPlanAsync();
+        Person me = await _f.PersonAsync();
         HttpClient bot = _f.ClientWith(_f.Tracking.ApiToken(me.Id, me.Email, scope: "read"));
+        // A read tool about one plan (get_send_readiness) needs a plan id. It is called on a plan this person leads.
+        Guid planId = (await (await me.Client.PostAsJsonAsync("api/plans", new { eventName = "OP: KESTREL RIDGE", sideName = "Task Force Raven" }))
+            .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
 
         (_, JsonElement list, _) = await McpTests.RpcAsync(bot, "tools/list");
         JsonElement[] readOnly = list.GetProperty("result").GetProperty("tools").EnumerateArray()
@@ -184,8 +186,9 @@ public class McpConfirmTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
         {
             string name = tool.GetProperty("name").GetString()!;
             tool.GetProperty("inputSchema").ToString().Should().NotContain("confirmToken", name);
-            object arguments = tool.GetProperty("inputSchema").GetProperty("properties").TryGetProperty("planId", out _)
-                ? new { planId } : new { };
+            bool needsPlan = tool.GetProperty("inputSchema").TryGetProperty("required", out JsonElement req)
+                             && req.EnumerateArray().Any(r => r.GetString() == "planId");
+            object arguments = needsPlan ? new { planId } : new { };
             (HttpStatusCode status, JsonElement body, _) = await McpTests.RpcAsync(bot, "tools/call", new { name, arguments });
             status.Should().Be(HttpStatusCode.OK);
             bool isError = body.GetProperty("result").TryGetProperty("isError", out JsonElement e) && e.ValueKind == JsonValueKind.True;

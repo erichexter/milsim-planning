@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using MilsimPlanning.Api.Auth;
 using MilsimPlanning.Api.Data;
+using MilsimPlanning.Api.Send;
 
 namespace MilsimPlanning.Api.Maps;
 
@@ -85,21 +86,36 @@ public sealed class MapCheckService(AppDbContext db, IPlanAccess access, MapPack
         return new("pack", "ok", title, detail);
     }
 
-    /* G01's row is "Unit labels ≤ 32 characters, points ≤ 120". Planning already refuses a point,
-     * zone or route label over 120 on save (and the columns are 120 wide), so that half cannot fail
-     * here; the row states it so the reader sees both limits. Unit names are the real risk: Planning
-     * takes up to 100 characters, Tracking 32. */
+    /* G01's row is "Unit labels ≤ 32 characters, points ≤ 120". Planning refuses a point, zone or route
+     * label over 120 on save (and the columns are 120 wide), so that half cannot fail here; the row
+     * states it so the reader sees both limits. Unit labels are the real risk, and the limit is on the
+     * WHOLE label Tracking's roster import takes ("platoon/squad"), not on each name: see
+     * TrackingUnitLabels. A "/" inside a unit name splits that label in the wrong place. */
     private async Task<MapCheckRow> NamesRowAsync(Guid planId, CancellationToken ct)
     {
         const string title = "Names fit Tracking's limits";
         int unitMax = TrackingUnitLabelMax;
-        List<string> tooLong = await db.Platoons.AsNoTracking().Where(p => p.FactionPlanId == planId && p.Name.Length > unitMax).Select(p => p.Name)
-            .Concat(db.Squads.AsNoTracking().Where(q => q.Platoon.FactionPlanId == planId && q.Name.Length > unitMax).Select(q => q.Name))
-            .ToListAsync(ct);
-        return tooLong.Count == 0
-            ? new("names", "ok", title, $"Unit labels ≤ {unitMax} characters, points ≤ {TrackingLabelMax}")
-            : new("names", "fail", title, $"{Count(tooLong.Count, "unit name")} longer than {unitMax} characters: {string.Join(", ", tooLong.OrderBy(n => n))}. Shorten them.");
+        var units = (await db.Platoons.AsNoTracking().Where(p => p.FactionPlanId == planId).OrderBy(p => p.Order)
+                .Select(p => new { p.Name, Squads = p.Squads.OrderBy(q => q.Order).Select(q => q.Name).ToList() }).ToListAsync(ct))
+            .Select(p => (p.Name, (IReadOnlyList<string>)p.Squads));
+        IReadOnlyList<UnitLabelProblem> problems = TrackingUnitLabels.Problems(units);
+        if (problems.Count == 0)
+            return new("names", "ok", title, $"Unit labels ≤ {unitMax} characters, points ≤ {TrackingLabelMax}");
+
+        List<string> slash = problems.Where(p => p.Reason == "slash").Select(p => p.Label).ToList();
+        List<string> tooLong = problems.Where(p => p.Reason == "tooLong").Select(p => p.Label).ToList();
+        var parts = new List<string>();
+        if (tooLong.Count > 0)
+            parts.Add($"{Count(tooLong.Count, "unit label")} longer than {unitMax} characters: {string.Join(", ", tooLong)}. Shorten the unit names.");
+        List<string> duplicate = problems.Where(p => p.Reason == "duplicate").Select(p => p.Label).ToList();
+        if (duplicate.Count > 0)
+            parts.Add($"{JoinWords(duplicate)} {(duplicate.Count == 1 ? "is" : "are")} named twice. Tracking would merge them into one unit. Rename one.");
+        if (slash.Count > 0)
+            parts.Add($"{Count(slash.Count, "unit name")} with a \"/\": {string.Join(", ", slash)}. Tracking splits a unit label at \"/\".");
+        return new("names", "fail", title, string.Join(" ", parts));
     }
+
+    private static string JoinWords(IEnumerable<string> l) { var a = l.ToList(); return a.Count <= 1 ? string.Concat(a) : $"{string.Join(", ", a.Take(a.Count - 1))} and {a[^1]}"; }
 
     private static string Count(int n, string noun) => n == 1 ? $"1 {noun}" : $"{n} {noun}s";
 }

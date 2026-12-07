@@ -5,7 +5,7 @@ import { AlertTriangle, Check, Flag, Plus, RotateCw } from 'lucide-react'
 import { Invitations } from '@/components/Invitations'
 import { Button, Card, Chip, Note } from '@/components/ui'
 import { useAccount } from '@/hooks/useAccount'
-import { ApiError, get, type MyPlans, type PlanRole, type PlanSummary } from '@/lib/api'
+import { ApiError, get, type MyPlans, type PlanRole, type PlanSummary, type SendReadiness } from '@/lib/api'
 import { cn, formatDates } from '@/lib/utils'
 
 const ROLE_LABEL: Record<PlanRole, string> = {
@@ -45,11 +45,34 @@ function DateTile({ on }: { on: string | null }) {
   )
 }
 
+function ReadinessBar({ readiness }: { readiness: SendReadiness }) {
+  const pct = readiness.requiredTotal === 0 ? 0 : Math.round((readiness.requiredReady / readiness.requiredTotal) * 100)
+  const ready = readiness.requiredReady === readiness.requiredTotal
+  return (
+    <div className="order-last w-full md:order-none md:w-[200px] md:shrink-0" data-testid="readiness">
+      <div className="hidden text-[11.5px] font-bold uppercase tracking-wider text-muted md:block">Ready to send</div>
+      <div
+        className="h-1.5 overflow-hidden rounded-full bg-line md:mt-1.5"
+        role="progressbar"
+        aria-label="Ready to send"
+        aria-valuemin={0}
+        aria-valuemax={readiness.requiredTotal}
+        aria-valuenow={readiness.requiredReady}
+      >
+        <div className={cn('h-full rounded-full', ready ? 'bg-link' : 'bg-warn')} style={{ width: `${pct}%` }} />
+      </div>
+      <div className="mt-1.5 text-[14px] text-muted" data-testid="readiness-text">
+        {readiness.text}
+      </div>
+    </div>
+  )
+}
+
 function PlanCard({ plan }: { plan: PlanSummary }) {
   const status = STATUS[plan.status]
   return (
     <li>
-      <Card className="flex items-center gap-4 p-4 md:p-5">
+      <Card className="flex flex-wrap items-center gap-x-4 gap-y-3 p-4 md:flex-nowrap md:p-5">
         <DateTile on={plan.startsOn} />
         <span className="h-14 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: plan.sideColor }} aria-hidden />
         <div className="min-w-0 flex-1">
@@ -75,6 +98,10 @@ function PlanCard({ plan }: { plan: PlanSummary }) {
             )}
           </div>
         </div>
+        {/* "Ready to send" (#1050): on O01 it sits right of the row, on O03 it runs full width under it. One
+          * element, moved by CSS, so the words are the same on both. The bar is the required checks
+          * that are not failing; blue when every one is, amber while some are not. */}
+        {plan.readiness && <ReadinessBar readiness={plan.readiness} />}
         {/* O01 puts an Open button on each row. O03 does not: there the whole card is the target,
           * so the button is desktop-only rather than shrunk down. */}
         <Button variant="ghost" className="hidden md:inline-flex" disabled title="Opens in the next release">

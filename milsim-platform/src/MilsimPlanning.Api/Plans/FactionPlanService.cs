@@ -84,7 +84,12 @@ public sealed record PlanSummary(
     /// matters.</para>
     /// </summary>
     int OnTheSide,
-    int? Cap);
+    int? Cap,
+    /// <summary>
+    /// "Ready to send" for a side the person leads that has not been sent yet (#1050): the same
+    /// readiness the send check says, in the same words. Null for every other row.
+    /// </summary>
+    Send.SendReadiness? Readiness = null);
 
 /// <summary>O01/O03: "Sides I lead", "Sides I help plan" (co-leader, review 2 M12), "I play in".</summary>
 public sealed record MyPlans(IReadOnlyList<PlanSummary> Lead, IReadOnlyList<PlanSummary> HelpPlan, IReadOnlyList<PlanSummary> PlayIn);
@@ -93,7 +98,7 @@ public sealed record MyPlans(IReadOnlyList<PlanSummary> Lead, IReadOnlyList<Plan
 /// Faction plans: the root aggregate (BUILD-PLAN 1.2, adapted from the old EventService). Every method
 /// asks <see cref="IPlanAccess"/> first. Used by the REST controller and the MCP tools alike.
 /// </summary>
-public sealed class FactionPlanService(AppDbContext db, ICurrentUser me, IPlanAccess access, IActivityLog activity, TimeProvider clock)
+public sealed class FactionPlanService(AppDbContext db, ICurrentUser me, IPlanAccess access, IActivityLog activity, TimeProvider clock, Send.SendCheckService sendCheck)
 {
     /// <summary>Plans one account may own. Far above a real faction leader; stops a script (or a looping assistant).</summary>
     public const int MaxOwnedPlans = 50;
@@ -152,11 +157,17 @@ public sealed class FactionPlanService(AppDbContext db, ICurrentUser me, IPlanAc
 
         int Held(Guid planId) => held.GetValueOrDefault(planId);
 
+        /* READINESS for the sides this person owns that are not sent yet: the one number O01 draws as "Ready
+         * to send". A side already in Tracking or ended has nothing left to be ready for. */
+        var readiness = new Dictionary<Guid, Send.SendReadiness>();
+        foreach (var owned in staffRows.Where(s => s.Role == StaffRole.Owner && s.Plan.Status is PlanStatus.Draft or PlanStatus.Recruiting))
+            readiness[owned.Plan.Id] = await sendCheck.ReadinessForLeaderAsync(owned.Plan.Id, ct);
+
         static IReadOnlyList<PlanSummary> Sorted(IEnumerable<PlanSummary> s) =>
             s.OrderBy(p => p.StartsOn ?? DateOnly.MaxValue).ThenBy(p => p.EventName).ToList();
 
         return new MyPlans(
-            Sorted(staffRows.Where(s => s.Role == StaffRole.Owner).Select(s => Summary(s.Plan, PlanRole.Owner, Held(s.Plan.Id)))),
+            Sorted(staffRows.Where(s => s.Role == StaffRole.Owner).Select(s => Summary(s.Plan, PlanRole.Owner, Held(s.Plan.Id), readiness.GetValueOrDefault(s.Plan.Id)))),
             Sorted(staffRows.Where(s => s.Role == StaffRole.CoLeader).Select(s => Summary(s.Plan, PlanRole.CoLeader, Held(s.Plan.Id)))),
             Sorted(playRows.Select(r => Summary(r.Plan, r.Unit switch
             {
@@ -404,9 +415,9 @@ public sealed class FactionPlanService(AppDbContext db, ICurrentUser me, IPlanAc
         _ => "none",
     };
 
-    private static PlanSummary Summary(FactionPlan p, PlanRole role, int onTheSide) =>
+    private static PlanSummary Summary(FactionPlan p, PlanRole role, int onTheSide, Send.SendReadiness? readiness = null) =>
         new(p.Id, p.EventName, p.SideName, p.ShortName ?? p.SideName, p.SideColor, p.StartsOn, p.EndsOn, p.FieldName, p.Status.ToString(),
-            RoleName(role), onTheSide, p.Cap);
+            RoleName(role), onTheSide, p.Cap, readiness);
 
     private static PlanDto ToDto(FactionPlan p, PlanRole role) =>
         new(p.Id, p.EventName, p.StartsOn, p.EndsOn, p.TimeZone, p.FieldName, p.EventSiteUrl, p.Description,

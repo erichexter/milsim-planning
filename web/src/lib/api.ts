@@ -373,7 +373,48 @@ export interface PlanSummary {
   /** Places held, and the side's own cap (#1003). O01 draws "164 / 200 on Raven". */
   onTheSide: number
   cap: number | null
+  /** "Ready to send" for a side the person owns that is not sent yet (#1050). Null on every other row. */
+  readiness?: SendReadiness | null
 }
+
+/**
+ * How ready a side is to send, in the one wording of the product: "1 of 7 ready", "Ready" or
+ * "Ready · 2 to look at" (#1050). My plans and the send check read the same numbers.
+ */
+export interface SendReadiness {
+  requiredTotal: number
+  requiredReady: number
+  toLookAt: number
+  text: string
+}
+
+/** One line of the send check, G01. `state`: ok, warn (to look at) or fail (blocks the send). */
+export interface SendCheckRow {
+  key: string
+  state: 'ok' | 'warn' | 'fail'
+  title: string
+  detail: string
+  actionLabel: string | null
+  /** Relative to the plan: `roster` is `/plans/:id/roster`. */
+  actionPath: string | null
+  items: string[]
+}
+
+export interface SendPreviewItem { key: string; title: string; detail: string }
+export interface SendNotSent { key: string; label: string; detail: string | null }
+
+export interface SendCheck {
+  heading: { sideName: string; shortName: string; eventName: string; opforName: string }
+  readiness: SendReadiness
+  canSend: boolean
+  required: SendCheckRow[]
+  recommended: SendCheckRow[]
+  preview: SendPreviewItem[]
+  notSent: SendNotSent[]
+}
+
+/** A Tracking game the sender owns, for "Send into a game you own". */
+export interface OwnedGame { id: string; name: string; startsAt: string; state: string; memberCount: number }
 
 /** One place to claim, on C03b (#1002). */
 export interface PlaceRow {
@@ -413,6 +454,23 @@ export interface JoinPageView {
   taken: number
   closesAt: string | null
   approveOffListJoins: boolean
+}
+
+/** Where one person stands with one side (#1006, boards P03, P03b, P04). */
+export interface MyJoinState {
+  planId: string | null
+  sideName: string
+  shortName: string | null
+  eventName: string
+  status: 'none' | 'OnTheSide' | 'WaitingForApproval' | 'Waitlisted' | 'Offered' | 'Lapsed'
+  linkIsOpen: boolean
+  linkClosedAt: string | null
+  sideIsFull: boolean
+  waitlistWhenFull: boolean
+  waitlistPosition: number | null
+  offerExpiresAt: string | null
+  callsign: string | null
+  sentToTracking: boolean
 }
 
 /** The Recruiting page (#1003, board E04). */

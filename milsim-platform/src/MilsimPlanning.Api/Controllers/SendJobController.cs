@@ -1,0 +1,25 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using MilsimPlanning.Api.Send;
+
+namespace MilsimPlanning.Api.Controllers;
+
+/// <summary>
+/// Start a send and read how it is going (#1051, board G04). Staff only, session only, and off unless
+/// <c>Send:Enabled</c> is on. One send at a time for each plan.
+/// </summary>
+[ApiController]
+[Route("api/plans/{planId:guid}/send")]
+[Authorize]
+public sealed class SendJobController(SendJobService sends) : ControllerBase
+{
+    /// <summary>Starts the send and answers 202 with its first state. The work runs on the server.</summary>
+    [HttpPost]
+    public async Task<IActionResult> Start(Guid planId, StartSendRequest body, CancellationToken ct) =>
+        StatusCode(StatusCodes.Status202Accepted, await sends.StartAsync(planId, body, ct));
+
+    /// <summary>The live send, or the last one. 204 when the side has never been sent.</summary>
+    [HttpGet]
+    public async Task<IActionResult> Status(Guid planId, CancellationToken ct) =>
+        await sends.StatusAsync(planId, ct) is { } view ? Ok(view) : NoContent();
+}

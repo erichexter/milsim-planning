@@ -1,6 +1,8 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { json, renderAt, routeFetch } from '@/test/render'
+import { clearSession, saveTokens } from '@/lib/session'
 
 const VIEW = {
   sideName: 'Task Force Raven',
@@ -24,7 +26,19 @@ const VIEW = {
 const ROUTE = '/join/raven-kestrel-ridge'
 const API = 'GET /plan/api/join/raven-kestrel-ridge'
 
-beforeEach(() => { vi.restoreAllMocks() })
+beforeEach(() => {
+  vi.restoreAllMocks()
+  /* SIGNED OUT BY DEFAULT. That is who opens this page: somebody who tapped a link in a
+     Facebook post. A leftover session from another test would hide the common case. */
+  clearSession()
+})
+
+const MINE = {
+  planId: 'p1', sideName: 'Task Force Raven', shortName: 'Raven', eventName: 'OP: KESTREL RIDGE',
+  status: 'OnTheSide', linkIsOpen: true, linkClosedAt: null, sideIsFull: false,
+  waitlistWhenFull: true, waitlistPosition: null, offerExpiresAt: null, callsign: 'VIPER',
+  sentToTracking: false,
+}
 
 const mock = (view: unknown, status = 200) => {
   vi.spyOn(globalThis, 'fetch').mockImplementation(
@@ -36,6 +50,116 @@ const mock = (view: unknown, status = 200) => {
     }),
   )
 }
+
+describe('Join states on the page (#1006)', () => {
+  it('replaces the form when the person is already on the side', async () => {
+    /* Showing somebody who is already on the side a form to join it again is how a person ends
+     * up unsure whether their place is real. */
+    saveTokens({ accessToken: 'tok', refreshToken: 'r', expiresIn: 3600 })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({
+        'GET /plan/api/account': () => new Response(null, { status: 401 }),
+        [API]: () => json(VIEW),
+        'GET /plan/api/join/raven-kestrel-ridge/me': () => json(MINE),
+      }),
+    )
+    renderAt(ROUTE)
+
+    expect(await screen.findByTestId('state-joined')).toBeInTheDocument()
+    expect(screen.queryByTestId('join-form-fields')).not.toBeInTheDocument()
+  })
+
+  it('does not head a joined player with an invitation to join', async () => {
+    /* The screenshot caught this. "Join Raven" and "use the email you signed up with" sat above
+     * "You joined Raven", which reads as though the join did not take. */
+    saveTokens({ accessToken: 'tok', refreshToken: 'r', expiresIn: 3600 })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({
+        'GET /plan/api/account': () => new Response(null, { status: 401 }),
+        [API]: () => json(VIEW),
+        'GET /plan/api/join/raven-kestrel-ridge/me': () => json(MINE),
+      }),
+    )
+    renderAt(ROUTE)
+
+    await screen.findByTestId('state-joined')
+    expect(screen.queryByRole('heading', { name: 'Join Raven' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/use the email you signed up with/)).not.toBeInTheDocument()
+    expect(screen.queryByTestId('who-sees-what')).not.toBeInTheDocument()
+  })
+
+  it('actually leaves the waitlist when the button is pressed, and shows where that lands', async () => {
+    /* PRESS THE BUTTON ON THE REAL PAGE. The page once mounted these cards with no handler, so
+     * every action button rendered and did nothing, and every component test passed because each
+     * one supplied its own spy. This goes through the real route and asks the server again. */
+    saveTokens({ accessToken: 'tok', refreshToken: 'r', expiresIn: 3600 })
+    const left: string[] = []
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({
+        'GET /plan/api/account': () => new Response(null, { status: 401 }),
+        [API]: () => json(VIEW),
+        'GET /plan/api/join/raven-kestrel-ridge/me': () => {
+          calls += 1
+          return json(calls === 1 ? { ...MINE, status: 'Waitlisted', waitlistPosition: 4 } : { ...MINE, status: 'Lapsed', waitlistPosition: null })
+        },
+        'POST /plan/api/join/offers/p1/leave': () => {
+          left.push('leave')
+          return new Response(null, { status: 204 })
+        },
+      }),
+    )
+    renderAt(ROUTE)
+
+    await userEvent.click(await screen.findByTestId('leave-waitlist'))
+    await waitFor(() => { expect(left).toEqual(['leave']) })
+    /* AND IT ASKED AGAIN, because only the server knows what comes next. */
+    expect(await screen.findByTestId('state-lapsed')).toBeInTheDocument()
+  })
+
+  it('joins the waitlist of a full side from the card', async () => {
+    saveTokens({ accessToken: 'tok', refreshToken: 'r', expiresIn: 3600 })
+    const joined: string[] = []
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({
+        'GET /plan/api/account': () => new Response(null, { status: 401 }),
+        [API]: () => json(VIEW),
+        'GET /plan/api/join/raven-kestrel-ridge/me': () => {
+          calls += 1
+          return json(calls === 1
+            ? { ...MINE, planId: null, status: 'none', sideIsFull: true }
+            : { ...MINE, status: 'Waitlisted', waitlistPosition: 1 })
+        },
+        'POST /plan/api/join/raven-kestrel-ridge': () => {
+          joined.push('join')
+          return json({ planId: 'p1', status: 'Waitlisted', alreadyOnTheList: false })
+        },
+      }),
+    )
+    renderAt(ROUTE)
+
+    await userEvent.click(await screen.findByTestId('join-waitlist'))
+    await waitFor(() => { expect(joined).toEqual(['join']) })
+    expect(await screen.findByTestId('waitlist-position')).toHaveTextContent('#1')
+  })
+
+  it('shows the form when nobody is signed in', async () => {
+    /* The control, and the common case: most people arriving from a Facebook post have no
+     * account, so that call fails and must change nothing. */
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({
+        'GET /plan/api/account': () => new Response(null, { status: 401 }),
+        [API]: () => json(VIEW),
+        'GET /plan/api/join/raven-kestrel-ridge/me': () => new Response(null, { status: 401 }),
+      }),
+    )
+    renderAt(ROUTE)
+
+    expect(await screen.findByTestId('join-form-fields')).toBeInTheDocument()
+    expect(screen.queryByTestId('state-joined')).not.toBeInTheDocument()
+  })
+})
 
 describe('Join page P01 (#1005)', () => {
   it('works with no account and no token', async () => {
@@ -144,6 +268,23 @@ describe('Join page P01 (#1005)', () => {
     renderAt(ROUTE)
     expect(await screen.findByTestId('join-closed')).toBeInTheDocument()
     expect(screen.queryByTestId('join-form-fields')).not.toBeInTheDocument()
+  })
+
+  it('says "1 place left", not "1 places left"', async () => {
+    /* The screenshot of a real side with a cap of one read "1 places left". It is the number a
+     * player decides on, so it is the one that must read as a person wrote it. */
+    mock({ ...VIEW, cap: 1, taken: 0, placesLeft: 1 })
+    renderAt(ROUTE)
+    const places = await screen.findByTestId('places')
+    expect(places).toHaveTextContent('1 place left on Raven')
+    expect(places).not.toHaveTextContent('1 places')
+  })
+
+  it('still says "places" for every other count', async () => {
+    // The control: "always print place" would pass the test above.
+    mock({ ...VIEW, placesLeft: 36 })
+    renderAt(ROUTE)
+    expect(await screen.findByTestId('places')).toHaveTextContent('36 places left')
   })
 
   it('says plainly when the link is closed', async () => {

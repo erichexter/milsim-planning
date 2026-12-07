@@ -45,7 +45,11 @@ ENV ASPNETCORE_URLS=http://+:8080 \
 # to /app/uploads, which is root-owned because the build COPYs into it as root, so uploads could never
 # work in the dev or end-to-end stack. Nothing noticed, because the health check did not look at the
 # folder until now (M0 review M4).
-RUN mkdir -p /data/files && chown -R app:app /data
+# /data/keys holds the Data Protection key ring that seals the sender's Tracking token (#1049). It is
+# created here for the same ownership reason as the uploads folder. A deployment must MOUNT a volume on it
+# and set DataProtection__KeysPath=/data/keys: without the mount the keys die with the container, and
+# Production refuses to store a token until the setting is there.
+RUN mkdir -p /data/files /data/keys && chown -R app:app /data
 
 USER app
 EXPOSE 8080

@@ -82,6 +82,11 @@ public sealed class JoinController(RecruitingService recruiting, ClaimService cl
     public Task<ClaimOutcome> ClaimByName(string slug, Guid placeId, [FromBody] ClaimByNameRequest? body, CancellationToken ct) =>
         claims.ClaimByNameAsync(slug, placeId, body?.Callsign, ct);
 
+    /// <summary>Where the person asking stands with this side (#1006). About them only.</summary>
+    [HttpGet("{slug}/me")]
+    [Authorize]
+    public Task<MyJoinState> MyState(string slug, CancellationToken ct) => recruiting.MyStateAsync(slug, ct);
+
     /// <summary>Join. Signed in and confirmed, through the #990 gate inside the service.</summary>
     [HttpPost("{slug}")]
     [Authorize]
@@ -89,6 +94,15 @@ public sealed class JoinController(RecruitingService recruiting, ClaimService cl
         recruiting.JoinAsync(slug, body?.Name, body?.Callsign, ct);
 
     /// <summary>Take a place that is being held for you after a waitlist offer.</summary>
+    /// <summary>"No thanks" on an offer, or "Leave the waitlist" (#1006).</summary>
+    [HttpPost("offers/{planId:guid}/leave")]
+    [Authorize]
+    public async Task<IActionResult> Leave(Guid planId, CancellationToken ct)
+    {
+        await recruiting.LeaveAsync(planId, ct);
+        return NoContent();
+    }
+
     [HttpPost("offers/{planId:guid}/accept")]
     [Authorize]
     public Task<JoinOutcome> AcceptOffer(Guid planId, CancellationToken ct) =>

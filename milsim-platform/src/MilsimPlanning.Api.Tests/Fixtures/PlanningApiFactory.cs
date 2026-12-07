@@ -11,6 +11,9 @@ using MilsimPlanning.Api.Auth;
 using MilsimPlanning.Api.Data;
 using MilsimPlanning.Api.Email;
 using MilsimPlanning.Api.Maps;
+using MilsimPlanning.Api.Send;
+using MilsimPlanning.Api.Tests.Send;
+using Microsoft.Extensions.Logging;
 
 namespace MilsimPlanning.Api.Tests.Fixtures;
 
@@ -25,6 +28,16 @@ public sealed class PlanningApiFactory(string connectionString, IDictionary<stri
     public FakeTracking Tracking { get; } = new();
     public FakeEmail Email { get; } = new();
     public FakeTileServer Tiles { get; } = new();
+
+    /// <summary>
+    /// BLUFOR Tracking's game API, under the REAL typed client (#1049). A route nobody queued answers 599,
+    /// so an unplanned call is "Tracking unavailable", as an unreachable Tracking was before. Its token
+    /// routes are on, so a test can make, list and revoke the sender's token.
+    /// </summary>
+    public FakeTrackingApiServer TrackingApi { get; } = new() { Tokens = new FakeTrackingTokens() };
+
+    /// <summary>Everything the host logs, at every level, with each exception: tests read it for secrets (#1049).</summary>
+    public CapturingLogs Logs { get; } = new();
     public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 12, 5, 18, 0, 0, TimeSpan.Zero));
 
     /// <summary>Uploaded files go to a throwaway folder, never into the source tree (the content root).</summary>
@@ -63,6 +76,7 @@ public sealed class PlanningApiFactory(string connectionString, IDictionary<stri
             if (extraConfig is not null) foreach (var kv in extraConfig) values[kv.Key] = kv.Value;
             config.AddInMemoryCollection(values);
         });
+        builder.ConfigureLogging(l => { l.SetMinimumLevel(LogLevel.Debug); l.AddProvider(Logs); });
         builder.ConfigureServices(services =>
         {
             services.RemoveAll<ITrackingClient>();
@@ -72,6 +86,8 @@ public sealed class PlanningApiFactory(string connectionString, IDictionary<stri
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(Clock);
             services.AddHttpClient(HttpTileFetcher.ClientName).ConfigurePrimaryHttpMessageHandler(() => Tiles);
+            services.AddHttpClient<ITrackingApi, TrackingApiClient>().ConfigurePrimaryHttpMessageHandler(() => TrackingApi);
+            services.AddHttpClient("tracking-health").ConfigurePrimaryHttpMessageHandler(() => TrackingApi);
             // A test's own stand-ins, last, so they win (the trace layer's slow renderer, #1029).
             extraServices?.Invoke(services);
         });
