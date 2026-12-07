@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router'
 import { publicGet, type JoinPageView } from '../lib/api'
+import { JoinForm } from '../components/JoinForm'
+import { BluforMark } from '../components/ui'
 
 function dates(view: JoinPageView): string | null {
   const fmt = (iso: string) => {
@@ -42,9 +44,20 @@ export function JoinPage() {
   if (!view) return <main className="px-4 py-16 text-center text-sm text-muted">Loading…</main>
 
   const when = dates(view)
+  /* The board uses the long name once, in the hero, and the short one everywhere below it.
+     A player reads "Task Force Raven" at the top and "Raven" six times after that. */
+  const short = view.shortName ?? view.sideName
 
   return (
     <main data-testid="join-page">
+      {/* A PUBLIC PAGE NEEDS THE MARK ON IT. Somebody arriving from a Facebook post has never
+          seen this product. An unbranded page asking for an email and a password is the shape of
+          a phishing page, and a careful person closes it. */}
+      <div className="flex items-center gap-2.5 border-b border-line px-4 py-3 sm:px-8">
+        <BluforMark size={24} />
+        <span className="text-[17px] font-bold tracking-tight text-fg">BLUFOR</span>
+      </div>
+
       {/* P01's hero. The side name is the biggest thing on the page: somebody arriving from a
           Facebook post needs to know which side this is before anything else. */}
       <header className="border-b border-line bg-raised px-4 py-10 sm:px-8 sm:py-14">
@@ -82,10 +95,10 @@ export function JoinPage() {
 
           {view.cap !== null && (
             <section data-testid="places">
-              <h2 className="text-lg font-semibold text-fg">{view.sideName} places</h2>
+              <h2 className="text-lg font-semibold text-fg">{short} places</h2>
               <div className="mt-2 rounded-lg border border-line bg-raised p-4">
                 <p className="font-medium text-fg">
-                  {view.placesLeft} places left on {view.sideName}
+                  {view.placesLeft} places left on {short}
                 </p>
                 <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-line">
                   <div
@@ -109,7 +122,7 @@ export function JoinPage() {
                 {/* SAYING THIS PLAINLY MATTERS. Somebody who joins a side and assumes they now
                     have a ticket arrives at a gate without one. */}
                 <p className="mt-1 text-sm text-muted">
-                  Joining {view.sideName} does not sell or hold a ticket.{' '}
+                  Joining {short} does not sell or hold a ticket.{' '}
                   <a href={view.ticketUrl} className="text-link underline" rel="noreferrer noopener" target="_blank">
                     The event's ticket page
                   </a>
@@ -122,29 +135,31 @@ export function JoinPage() {
             <h2 className="text-lg font-semibold text-fg">The event</h2>
             <p className="mt-2 text-sm text-muted">
               The field runs the rules, the waiver and the gate.{' '}
-              {view.sideName} is BLUFOR; you play against OPFOR.
+              {short} is BLUFOR; you play against OPFOR.
             </p>
           </section>
         </div>
 
         <aside className="rounded-lg border border-line bg-panel p-5" data-testid="join-form">
-          <h2 className="text-lg font-semibold text-fg">Join {view.sideName}</h2>
-          {view.isOpen ? (
+          <h2 className="text-lg font-semibold text-fg">Join {short}</h2>
+          {view.isOpen && (
             <p className="mt-2 text-sm text-muted">
               One account for BLUFOR Planning and BLUFOR Tracking. New or returning: use the email
               you signed up with.
             </p>
-          ) : (
-            <p className="mt-2 text-sm text-muted">
-              This link is closed, so nobody can join through it now. Ask {view.invitedBy ?? 'a leader'}{' '}
-              whether the side is still taking people.
-            </p>
           )}
 
-          {/* WHO SEES WHAT, said before anybody types anything. A player handing over a name,
-              a callsign and an emergency contact deserves to know where each one goes. */}
+          <JoinForm
+            slug={slug}
+            sideName={short}
+            isOpen={view.isOpen}
+            invitedBy={view.invitedBy}
+          />
+
+          {/* WHO SEES WHAT, said before anybody types anything. A player handing over a name and
+              a callsign deserves to know where each one goes, while they can still decide. */}
           <p className="mt-5 text-xs text-muted" data-testid="who-sees-what">
-            Players on {view.sideName} see your name, callsign, team and squad. {view.sideName}'s
+            Players on {short} see your name, callsign, team and squad. {short}'s
             co-leaders and your unit leaders see your email. OPFOR sees nothing.
           </p>
         </aside>

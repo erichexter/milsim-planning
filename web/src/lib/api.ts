@@ -238,6 +238,7 @@ export interface JoinPageView {
   isOpen: boolean
   placesLeft: number | null
   waitlistWhenFull: boolean
+  shortName: string | null
   invitedBy: string | null
   about: string | null
   fieldName: string | null

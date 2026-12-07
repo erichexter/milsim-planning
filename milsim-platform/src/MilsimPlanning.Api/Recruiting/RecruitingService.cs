@@ -165,6 +165,7 @@ public sealed class RecruitingService(
             IsOpen: IsLinkOpen(plan, now),
             PlacesLeft: plan.Cap is { } cap ? Math.Max(0, cap - taken) : null,
             WaitlistWhenFull: plan.WaitlistWhenFull,
+            ShortName: plan.ShortName,
             InvitedBy: invitedBy,
             About: plan.Description,
             FieldName: plan.FieldName,
@@ -525,6 +526,10 @@ public sealed record JoinPageView(
     string SideName, string EventName, DateOnly? StartsOn, DateOnly? EndsOn,
     bool IsOpen, int? PlacesLeft, bool WaitlistWhenFull,
     /* P01's own blocks, in the order the board draws them. */
+    /* The SHORT name, where the board uses one. P01's hero says "Task Force Raven", and then
+     * every line under it says "Raven places", "36 places left on Raven", "Join Raven". A player
+     * reads the long form once and the short one six times. */
+    string? ShortName = null,
     string? InvitedBy = null, string? About = null, string? FieldName = null,
     string? TicketUrl = null, int? Cap = null, int Taken = 0,
     DateTimeOffset? ClosesAt = null, bool ApproveOffListJoins = true);
