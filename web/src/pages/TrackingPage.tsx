@@ -105,7 +105,7 @@ export function TrackingPage() {
             </div>
             <div className="mt-1 text-[13px] text-muted">{s.pending.map((p) => `${p.count} ${KIND_WORD[p.kind]}`).join(' · ')}</div>
           </div>
-          {/* G06 (#1064): the list of changes. The send itself is the next issues (#1065, #1066), and the dialog says so. */}
+          {/* G06 (#1064): the list of changes. Changes to players send (#1065); the rest send in #1066, and the dialog says so. */}
           <Button onClick={() => setReviewing(true)} data-testid="review-and-send">Review and send</Button>
         </Card>
       )}

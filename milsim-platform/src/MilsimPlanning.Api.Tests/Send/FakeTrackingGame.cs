@@ -123,6 +123,32 @@ public sealed class FakeTrackingGame
         }
     }
 
+    /// <summary>A marshal moves a player in Tracking's own app, after the send (the field move G06 must not undo).</summary>
+    public void MoveMember(Guid eventId, string email, string unitLabel)
+    {
+        lock (_gate)
+        {
+            Game g = Find(eventId);
+            Member m = g.Members.Single(x => string.Equals(x.Email, email, StringComparison.OrdinalIgnoreCase));
+            string[] parts = unitLabel.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            Unit platoon = UnitFor(g, parts[0], "Platoon", null);
+            m.Unit = unitLabel; m.UnitWire = parts.Length == 1 ? platoon.Wire : UnitFor(g, parts[1], "Squad", platoon.Wire).Wire;
+        }
+    }
+
+    /// <summary>One member as Tracking has them now.</summary>
+    public (string Callsign, string? Unit, string Role, bool Revoked)? MemberOf(Guid eventId, string email)
+    {
+        lock (_gate)
+        {
+            Member? m = Find(eventId).Members.FirstOrDefault(x => string.Equals(x.Email, email, StringComparison.OrdinalIgnoreCase));
+            return m is null ? null : (m.Callsign, m.Unit, Roles[m.Role], m.Revoked);
+        }
+    }
+
+    /// <summary>Calls the fake has seen, so a test can say what was NOT sent.</summary>
+    public int ImportCalls { get; private set; }
+
     /// <summary>The owner's row, under another address than the one Planning knows: Tracking's account email need not match.</summary>
     public void ChangeOwnerRowEmail(Guid eventId, string email) { lock (_gate) Find(eventId).Members[0].Email = email; }
 
@@ -181,6 +207,9 @@ public sealed class FakeTrackingGame
         Game? g = _games.FirstOrDefault(x => x.Id == Guid.Parse(m.Groups["id"].Value));
         if (g is null) return new HttpResponseMessage(HttpStatusCode.NotFound);
         string rest = m.Groups["rest"].Value;
+
+        Match rv = Regex.Match(rest, @"^/members/(?<w>\d+)/revoke$");
+        if (method == "POST" && rv.Success) return Revoke(g, int.Parse(rv.Groups["w"].Value), body);
 
         return (method, rest) switch
         {
@@ -270,6 +299,7 @@ public sealed class FakeTrackingGame
 
     private HttpResponseMessage Import(Game g, string body)
     {
+        ImportCalls++;
         using JsonDocument d = JsonDocument.Parse(body);
         JsonElement[] rows = d.RootElement.GetProperty("rows").EnumerateArray().ToArray();
         // ONE unit label over 32 characters fails the whole import, nothing applied (FieldCoordDb.cs:100).
@@ -302,6 +332,8 @@ public sealed class FakeTrackingGame
             else
             {
                 existing.Callsign = callsign; existing.Unit = unit; existing.UnitWire = unitWire;
+                // The worst case on purpose: an import of a revoked member brings them back, so a test fails if Planning ever sends one.
+                existing.Revoked = false;
                 // You cannot raise your own role by importing yourself (Program.cs:496); lowering works, which is why the job never sends the owner's row.
                 if (string.Equals(existing.Email, OwnerEmail, StringComparison.OrdinalIgnoreCase) && role > existing.Role)
                     errors.Add(new { email, callsign, issue = "you cannot raise your own role" });
@@ -310,6 +342,17 @@ public sealed class FakeTrackingGame
             }
         }
         return Json(200, new { added, updated, errors, total = g.Members.Count, unitsCreated = g.Units.Count - unitsBefore });
+    }
+
+    private HttpResponseMessage Revoke(Game g, int wire, string body)
+    {
+        Member? m = g.Members.FirstOrDefault(x => x.Wire == wire);
+        if (m is null) return new HttpResponseMessage(HttpStatusCode.NotFound);
+        if (m.Revoked) return Json(409, new { error = "Already removed." });
+        if (m.Wire == 1) return Json(400, new { error = "You cannot remove the owner." });
+        m.Revoked = true;
+        string? reason = JsonDocument.Parse(body).RootElement.TryGetProperty("reason", out JsonElement r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null;
+        return Json(200, new { wireId = m.Wire, revokedAt = DateTimeOffset.UtcNow, reason });
     }
 
     private object Ao(Game g) => new { boundary = g.Boundary, grid = g.Grid, basemap = g.Basemap };

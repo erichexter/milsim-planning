@@ -45,6 +45,9 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Send
         ("emails", "Emails and walk-up code"),
     ];
 
+    /// <summary>The one part of an update (#1065): the roster changes a leader ticked. The map, briefing and start are #1066.</summary>
+    public static readonly (string Key, string Title)[] UpdateParts = [("roster", "Roster changes")];
+
     private sealed record Result(string Detail, bool Skipped = false);
 
     private sealed class Run(SendJob job, FactionPlan plan, TrackingToken token, Account sender, CancellationToken ct)
@@ -111,6 +114,17 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Send
 
         // What was sent, kept for G06's "changes since the last send" (#1064). It is written in the same save as Done,
         // so a job is never Done without it.
+        if (job.Kind == SendJobKinds.Update)
+        {
+            // An update moves the baseline only for what it settled. Capturing the whole plan would hide every
+            // change that was not sent (a map edit, an unticked move) from the next list.
+            job.SentSnapshotJson = await SettledAsync(job, plan, ct);
+            job.State = SendJobState.Done;
+            job.FinishedAt = clock.GetUtcNow();
+            Log(job, "update sent");
+            await db.SaveChangesAsync(ct);
+            return;
+        }
         await SendChangesService.CaptureAsync(db, job, plan, sender.Email, ct);
         job.State = SendJobState.Done;
         job.FinishedAt = clock.GetUtcNow();
@@ -156,11 +170,79 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Send
         "units" => UnitsAsync(r),
         "map" => MapAsync(r),
         "points" => PointsAsync(r),
+        "roster" => RosterUpdateAsync(r),
         "briefing" => Task.FromResult(new Result("No sections are marked for Tracking yet.", Skipped: true)),
         "firstOrder" => FirstOrderAsync(r),
         "emails" => EmailsAsync(r),
         _ => throw new StepFailure($"Unknown part '{key}'."),
     };
+
+    // ── Update: the roster changes after the send (#1065) ───────────────────────────────────────
+
+    /// <summary>The last finished job that kept a baseline, other than this one.</summary>
+    private async Task<SentState> BaselineAsync(SendJob job, CancellationToken ct)
+    {
+        SendJob last = await db.SendJobs.AsNoTracking()
+            .Where(j => j.FactionPlanId == job.FactionPlanId && j.Id != job.Id && j.State == SendJobState.Done && j.SentSnapshotJson != null)
+            .OrderByDescending(j => j.FinishedAt).FirstOrDefaultAsync(ct)
+            ?? throw new StepFailure("There is no earlier send to update from. Send the side first.");
+        return SentState.FromJson(last.SentSnapshotJson) ?? throw new StepFailure("The last send has no saved record. Send the side again.");
+    }
+
+    private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
+
+    private async Task<string> SettledAsync(SendJob job, FactionPlan plan, CancellationToken ct)
+    {
+        SentState then = await BaselineAsync(job, ct);
+        UpdateRequest req = JsonSerializer.Deserialize<UpdateRequest>(job.UpdateJson ?? "{}", Web) ?? new([], []);
+        SentState now = await SentState.BuildAsync(db, plan, then.SenderEmail, ct);
+        return SendUpdatePlan.Settle(then, now, req.DoneKeys ?? []).ToJson();
+    }
+
+    private async Task<Result> RosterUpdateAsync(Run r)
+    {
+        UpdateRequest req = JsonSerializer.Deserialize<UpdateRequest>(r.Job.UpdateJson ?? "{}", Web) ?? new([], []);
+        SentState then = await BaselineAsync(r.Job, r.Ct);
+        SentState now = await SentState.BuildAsync(db, r.Plan, then.SenderEmail, r.Ct);
+
+        // A tick for a change that has gone since the leader looked (they put it back) has nothing to send.
+        HashSet<string> current = SendDiff.Compute(then, now, r.Side).Select(c => c.Key).ToHashSet();
+        List<string> keys = [.. req.Keys.Where(current.Contains)];
+
+        // Tracking's roster is read FIRST, now, not when the leader looked: a marshal may have moved someone since.
+        IReadOnlyList<TrackingMember> roster = await tracking.GetRosterAsync(r.Token, r.EventId, r.Ct);
+        UpdateActions plan = SendUpdatePlan.Compute(then, now, roster, r.Job.SenderWireId is { } w ? (uint)w : null, keys, req.Choices);
+
+        if (plan.Rows.Count > 0)
+        {
+            TrackingRosterResult result = await tracking.ImportRosterAsync(r.Token, r.EventId, plan.Rows.ToList(), r.Ct);
+            if (result.Errors.Count > 0)
+                throw new StepFailure($"Tracking would not take {result.Errors.Count} of {plan.Rows.Count} changes: {result.Errors[0].Issue}. The others are in; retry after fixing it.");
+        }
+        foreach (uint wire in plan.Revokes.Select(x => x.Wire))
+        {
+            try { await tracking.RevokeMemberAsync(r.Token, r.EventId, wire, "Removed by a leader in BLUFOR Planning", r.Ct); }
+            catch (TrackingApiException ex) when (ex.Status == 409) { /* already revoked: Tracking agrees */ }
+        }
+
+        // Read it back: every row says what was asked, and every removal is revoked.
+        IReadOnlyList<TrackingMember> after = await tracking.GetRosterAsync(r.Token, r.EventId, r.Ct);
+        foreach (TrackingRosterRow row in plan.Rows)
+        {
+            TrackingMember? m = after.FirstOrDefault(x => string.Equals(x.Email, row.Email, StringComparison.OrdinalIgnoreCase));
+            if (m is null || m.Revoked || !string.Equals(m.Callsign, row.Callsign, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(m.Unit ?? "", row.Unit ?? "", StringComparison.OrdinalIgnoreCase) || !string.Equals(m.Role, row.Role, StringComparison.OrdinalIgnoreCase))
+                throw new StepFailure($"Tracking does not show the change for {row.Callsign}. Retry the failed part.");
+        }
+        foreach ((uint wire, string callsign) in plan.Revokes)
+            if (!after.Any(m => m.WireId == wire && m.Revoked))
+                throw new StepFailure($"Tracking does not show {callsign} as removed. Retry the failed part.");
+
+        r.Job.UpdateJson = JsonSerializer.Serialize(req with { DoneKeys = [.. plan.Done] }, Web);
+
+        string held = plan.Held.Count == 0 ? "" : $" · {Count(plan.Held.Count, "move")} kept as Tracking has it until you choose";
+        return new Result($"{Count(plan.Rows.Count, "player")} changed · {Count(plan.Revokes.Count, "player")} removed{held}" + (plan.Notes.Count == 0 ? "" : $" · {plan.Notes[0]}"));
+    }
 
     // ── 1. The game, and the co-leaders ─────────────────────────────────────────────────────────
 
@@ -492,7 +574,7 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Send
     private void Log(SendJob job, string text) =>
         db.SendLog.Add(new SendLogEntry { SendJobId = job.Id, At = clock.GetUtcNow(), Text = Clip(text, 300) });
 
-    public static string Title(string key) => Parts.First(p => p.Key == key).Title;
+    public static string Title(string key) => Parts.Concat(UpdateParts).First(p => p.Key == key).Title;
     private static bool Same(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
     private static string Clip(string s, int max) => s.Length <= max ? s : s[..(max - 1)] + "…";
     private static string Count(int n, string noun) => n == 1 ? $"1 {noun}" : $"{n} {noun}s";

@@ -771,6 +771,23 @@ export interface SendChangesView {
   lock: { by: string; mine: boolean; state: string } | null
 }
 
+/** G06 (#1065): a move Planning wants for a player who was moved in Tracking since the last send. Held until a leader chooses. */
+export interface RosterConflict {
+  key: string
+  email: string
+  callsign: string
+  planningUnit: string
+  trackingUnit: string
+  title: string
+  detail: string
+}
+
+export interface UpdateReview {
+  available: boolean
+  reason: string | null
+  conflicts: RosterConflict[]
+}
+
 // ── Briefing (B01, #1023) ────────────────────────────────────────────────────
 
 /** Who can read a section once it is published. `coLeaders` never goes to Tracking. */
