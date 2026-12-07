@@ -800,7 +800,9 @@ test.describe('B01 briefing', () => {
 
     // A draft is saved but not published: the API says so.
     await page.getByRole('button', { name: 'Save draft' }).click()
-    await expect(page.getByText('Saved, not published').first()).toBeVisible()
+    // A section that was never published shows "Draft". "Saved, not published" is for an edit to a published one.
+    await expect(page.getByText('Unsaved changes')).toHaveCount(0)
+    await expect(page.getByText('Not published yet')).toBeVisible()
     let mine = (await sections()).find((x) => x.title === title)
     expect(mine?.publishedAt, 'a saved draft is not published').toBeNull()
     expect(mine?.lock?.mine, 'the editor holds the section lock').toBe(true)
