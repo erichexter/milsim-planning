@@ -107,10 +107,15 @@ public sealed class MapCheckService(AppDbContext db, IPlanAccess access, MapPack
         var parts = new List<string>();
         if (tooLong.Count > 0)
             parts.Add($"{Count(tooLong.Count, "unit label")} longer than {unitMax} characters: {string.Join(", ", tooLong)}. Shorten the unit names.");
+        List<string> duplicate = problems.Where(p => p.Reason == "duplicate").Select(p => p.Label).ToList();
+        if (duplicate.Count > 0)
+            parts.Add($"{JoinWords(duplicate)} {(duplicate.Count == 1 ? "is" : "are")} named twice. Tracking would merge them into one unit. Rename one.");
         if (slash.Count > 0)
             parts.Add($"{Count(slash.Count, "unit name")} with a \"/\": {string.Join(", ", slash)}. Tracking splits a unit label at \"/\".");
         return new("names", "fail", title, string.Join(" ", parts));
     }
+
+    private static string JoinWords(IEnumerable<string> l) { var a = l.ToList(); return a.Count <= 1 ? string.Concat(a) : $"{string.Join(", ", a.Take(a.Count - 1))} and {a[^1]}"; }
 
     private static string Count(int n, string noun) => n == 1 ? $"1 {noun}" : $"{n} {noun}s";
 }

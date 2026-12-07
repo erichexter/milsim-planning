@@ -1,0 +1,98 @@
+namespace MilsimPlanning.Api.Data.Entities;
+
+/// <summary>Where a send is: waiting, running, stopped on a part that did not arrive, or finished.</summary>
+public enum SendJobState
+{
+    Queued = 0,
+    Running = 1,
+
+    /// <summary>A part failed. The sender retries it; nothing runs until then.</summary>
+    Stopped = 2,
+    Done = 3,
+}
+
+public enum SendStepState { Pending = 0, Running = 1, Done = 2, Skipped = 3, Failed = 4 }
+
+/// <summary>
+/// One send of one side to BLUFOR Tracking (#1051, README steps 1 to 6): a persisted job, so a restart
+/// resumes it and a retry continues it.
+///
+/// <para><b>ONE LIVE JOB PER PLAN.</b> The unique index on <see cref="FactionPlanId"/> counts every state
+/// but <see cref="SendJobState.Done"/>. A second send cannot start while one is queued, running or
+/// stopped; that is the sender lock. Two people starting at once cannot both win: the database says
+/// which one did.</para>
+///
+/// <para>It runs AS THE SENDER, with their sealed Tracking token (#1049), because Tracking makes a
+/// token's owner the game's owner. <see cref="TrackingEventId"/> is the Tracking id of the game, kept
+/// as soon as the game exists; every later step writes into that game.</para>
+/// </summary>
+public class SendJob
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid FactionPlanId { get; set; }
+
+    /// <summary>The sender: the owner or a co-leader who started it, and whose token it uses.</summary>
+    public Guid SenderAccountId { get; set; }
+
+    /// <summary>Null for a new game; the id of a Tracking game the sender owns, to send into it (Q23).</summary>
+    public Guid? TargetGameId { get; set; }
+
+    public Guid? TrackingEventId { get; set; }
+
+    /// <summary>The sender's own member number in that game: 1 in a new game, theirs in an existing one.</summary>
+    public int? SenderWireId { get; set; }
+
+    /// <summary>
+    /// The ids of the games the sender owned when the send started (JSON array). A game this send made but
+    /// could not record (the answer was lost) is the owned game with this job's name and start that is
+    /// NOT in this list, so a retry finds it instead of making a second one.
+    /// </summary>
+    public string KnownGamesJson { get; set; } = "[]";
+
+    public SendJobState State { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? FinishedAt { get; set; }
+
+    /// <summary>What stopped it, in words for the sender.</summary>
+    public string? Error { get; set; }
+
+    public FactionPlan FactionPlan { get; set; } = null!;
+    public List<SendStep> Steps { get; set; } = [];
+    public List<SendLogEntry> Log { get; set; } = [];
+}
+
+/// <summary>
+/// One part of a send. The keys follow G04's rows: <c>game</c> (with the co-leaders), <c>units</c> (with
+/// the roster), <c>map</c> (AO, grid and base layer), <c>points</c> (points and zones), <c>briefing</c>,
+/// <c>firstOrder</c>. A step that was <see cref="SendStepState.Running"/> when the server stopped has an
+/// unknown result, so it runs again: every step reads Tracking back before it writes.
+/// </summary>
+public class SendStep
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid SendJobId { get; set; }
+    public string Key { get; set; } = "";
+    public int Order { get; set; }
+    public SendStepState State { get; set; }
+
+    /// <summary>What arrived, for the screen: "5 platoons, 14 squads · 164 players".</summary>
+    public string? Detail { get; set; }
+
+    /// <summary>What went wrong, in words for the sender.</summary>
+    public string? Error { get; set; }
+
+    public int Attempts { get; set; }
+    public DateTimeOffset? FinishedAt { get; set; }
+    public SendJob SendJob { get; set; } = null!;
+}
+
+/// <summary>A line of the sending log (G04): a time and a short sentence.</summary>
+public class SendLogEntry
+{
+    /// <summary>A counting number, so the log keeps the order lines were written in even when two share a second.</summary>
+    public long Id { get; set; }
+    public Guid SendJobId { get; set; }
+    public DateTimeOffset At { get; set; }
+    public string Text { get; set; } = "";
+    public SendJob SendJob { get; set; } = null!;
+}

@@ -1,0 +1,465 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using MilsimPlanning.Api.Auth;
+using MilsimPlanning.Api.Data;
+using MilsimPlanning.Api.Data.Entities;
+using MilsimPlanning.Api.Maps;
+
+namespace MilsimPlanning.Api.Send;
+
+/// <summary>A part that cannot go on, with the sentence to show the sender. It stops the job; it is not a crash.</summary>
+public sealed class StepFailure(string message) : Exception(message);
+
+/// <summary>
+/// Does a send job's parts in order, as the sender (#1051, README steps 1 to 6, board G04's rows).
+///
+/// <para><b>EVERY PART READS TRACKING BEFORE IT WRITES.</b> Tracking's units, points and zones have no
+/// idempotency key, so a second write makes a second one. A part that stopped halfway, or whose answer
+/// was lost, is run again from the top, and each write is guarded by what Tracking already holds:
+/// units by (kind, parent, name), points by what they are and who sees them, zones by their shape, the
+/// game by name, start and "not one the sender had before this send". The roster and the map are
+/// upserts. The first order carries a client id, which Tracking uses as its idempotency key. So running
+/// the same job twice over the same game adds nothing.</para>
+///
+/// <para><b>EVERY PART IS CHECKED BY A READ AFTER IT WRITES</b> ("every G09 row lands in Tracking,
+/// checked by GET"): a part is done when Tracking shows it, not when Tracking answered.</para>
+///
+/// <para><b>WHAT IS NEVER SENT.</b> A point or zone marked "Leaders" is filtered out here and nowhere
+/// else needs to remember; so is every unclaimed place (no email). A zone for one platoon or squad is
+/// held back too: Tracking's zones have no audience, so it would show to everybody.</para>
+///
+/// <para>Each part is saved before and after it runs. A part that was Running when the server stopped
+/// has an unknown result and simply runs again. It never touches the sender's own roster row, so the
+/// owner is never re-imported with a lower role.</para>
+/// </summary>
+public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, SenderTokenService tokens, TimeProvider clock, ILogger<SendJobExecutor> log)
+{
+    public static readonly (string Key, string Title)[] Parts =
+    [
+        ("game", "Game and co-leaders"),
+        ("units", "Units and roster"),
+        ("map", "AO boundary, grid, base layer"),
+        ("points", "Points and zones"),
+        ("briefing", "Event briefing"),
+        ("firstOrder", "First order and our email"),
+    ];
+
+    private sealed record Result(string Detail, bool Skipped = false);
+
+    private sealed class Run(SendJob job, FactionPlan plan, TrackingToken token, Account sender, CancellationToken ct)
+    {
+        public SendJob Job { get; } = job;
+        public FactionPlan Plan { get; } = plan;
+        public TrackingToken Token { get; } = token;
+        public Account Sender { get; } = sender;
+        public CancellationToken Ct { get; } = ct;
+        public Guid EventId => Job.TrackingEventId ?? throw new StepFailure("The game is not in Tracking yet.");
+        public uint SenderWire => (uint)(Job.SenderWireId ?? throw new StepFailure("The sender's place in the game is not known yet."));
+        public string Side => Plan.ShortName ?? Plan.SideName;
+    }
+
+    public async Task RunAsync(Guid jobId, CancellationToken ct)
+    {
+        SendJob job = await db.SendJobs.Include(j => j.Steps).FirstAsync(j => j.Id == jobId, ct);
+        if (job.State == SendJobState.Done) return;
+        FactionPlan plan = await db.FactionPlans.FirstAsync(p => p.Id == job.FactionPlanId, ct);
+
+        job.State = SendJobState.Running;
+        job.Error = null;
+        await db.SaveChangesAsync(ct);
+
+        TrackingToken? token = await tokens.OpenAsync(job.FactionPlanId, job.SenderAccountId, ct);
+        Account? sender = await db.Accounts.AsNoTracking().FirstOrDefaultAsync(a => a.Id == job.SenderAccountId, ct);
+        if (token is null || sender is null)
+        {
+            await StopAsync(job, job.Steps.OrderBy(s => s.Order).First(s => s.State is not (SendStepState.Done or SendStepState.Skipped)), plan,
+                "The sender's Tracking access is missing. Open Send to Tracking and send again.", ct);
+            return;
+        }
+
+        var run = new Run(job, plan, token.Value, sender, ct);
+        foreach (SendStep step in job.Steps.OrderBy(s => s.Order).Where(s => s.State is not (SendStepState.Done or SendStepState.Skipped)).ToList())
+        {
+            step.State = SendStepState.Running;
+            step.Attempts++;
+            step.Error = null;
+            await db.SaveChangesAsync(ct);
+            try
+            {
+                Result result = await RunStepAsync(step.Key, run);
+                step.State = result.Skipped ? SendStepState.Skipped : SendStepState.Done;
+                step.Detail = Clip(result.Detail, 500);
+                step.FinishedAt = clock.GetUtcNow();
+                Log(job, $"{Title(step.Key)}: {result.Detail}");
+                await db.SaveChangesAsync(ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;   // the server is stopping: the part stays Running and runs again at start-up
+            }
+            catch (Exception ex)
+            {
+                await StopAsync(job, step, plan, Explain(ex), ct);
+                return;
+            }
+        }
+
+        job.State = SendJobState.Done;
+        job.FinishedAt = clock.GetUtcNow();
+        plan.Status = PlanStatus.InTracking;
+        plan.UpdatedAt = clock.GetUtcNow();
+        Log(job, $"{run.Side} is in BLUFOR Tracking");
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task StopAsync(SendJob job, SendStep step, FactionPlan plan, string message, CancellationToken ct)
+    {
+        step.State = SendStepState.Failed;
+        step.Error = Clip(message, 500);
+        job.State = SendJobState.Stopped;
+        job.Error = Clip(message, 500);
+        Log(job, $"{Title(step.Key)} failed: {message}");
+        SendStep? next = job.Steps.OrderBy(s => s.Order).FirstOrDefault(s => s.Order > step.Order);
+        Log(job, next is null ? "stopped" : $"stopped before {Title(next.Key).ToLowerInvariant()}");
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>The sentence for a failed part. Tracking's own words when it gave a reason; never a token or a stack.</summary>
+    private string Explain(Exception ex)
+    {
+        switch (ex)
+        {
+            case StepFailure f: return f.Message;
+            case TrackingCapException c: return c.Message;
+            case TrackingUnavailableException: return "BLUFOR Tracking did not answer. Nothing was lost. Retry the failed part.";
+            case TrackingFeatureMissingException f: return $"BLUFOR Tracking does not have '{f.Feature}' yet.";
+            case TrackingApiException { Status: 401 or 403 }:
+                return "BLUFOR Tracking no longer accepts the sender's access. Open Send to Tracking and send again.";
+            case TrackingApiException a: return $"BLUFOR Tracking refused it: {a.Message}";
+            default:
+                log.LogError(ex, "A send job part failed with an unexpected error");
+                return "Something went wrong on our side. Retry the failed part. If it fails again, tell support.";
+        }
+    }
+
+    private Task<Result> RunStepAsync(string key, Run r) => key switch
+    {
+        "game" => GameAsync(r),
+        "units" => UnitsAsync(r),
+        "map" => MapAsync(r),
+        "points" => PointsAsync(r),
+        "briefing" => Task.FromResult(new Result("No sections are marked for Tracking yet.", Skipped: true)),
+        "firstOrder" => FirstOrderAsync(r),
+        _ => throw new StepFailure($"Unknown part '{key}'."),
+    };
+
+    // ── 1. The game, and the co-leaders ─────────────────────────────────────────────────────────
+
+    private async Task<Result> GameAsync(Run r)
+    {
+        string name = TrackingSendPlan.GameName(r.Plan.EventName, r.Side);
+        if (r.Job.TrackingEventId is null)
+        {
+            IReadOnlyList<TrackingMine> mine = await tracking.GetMineAsync(r.Token, false, r.Ct);
+            if (r.Job.TargetGameId is { } target)
+            {
+                TrackingMine g = mine.FirstOrDefault(x => x.Id == target && x.OwnerIsMe && x.State != "Ended")
+                    ?? throw new StepFailure("That Tracking game is not yours, or it has ended. Choose another game or send into a new one.");
+                r.Job.TrackingEventId = g.Id;
+                r.Job.SenderWireId = (int)g.MyWireId;
+            }
+            else
+            {
+                DateTimeOffset start = TrackingSendPlan.StartUtc(r.Plan.StartsOn, r.Plan.StartsAtTime, r.Plan.TimeZone)
+                    ?? throw new StepFailure("The start date, time and time zone are not all set.");
+                var known = JsonSerializer.Deserialize<HashSet<Guid>>(r.Job.KnownGamesJson) ?? [];
+                // A game this send made whose answer was lost: owned, same name and start, not there when the send began.
+                List<TrackingMine> adopt = mine.Where(x => x.OwnerIsMe && !known.Contains(x.Id) && x.Name == name && x.StartsAt.UtcDateTime == start.UtcDateTime).ToList();
+                if (adopt.Count > 1)
+                    throw new StepFailure($"Tracking has {adopt.Count} games named \"{name}\" that this send may have made. Delete the extra ones in Tracking, then retry.");
+                if (adopt.Count == 1)
+                {
+                    r.Job.TrackingEventId = adopt[0].Id;
+                    r.Job.SenderWireId = (int)adopt[0].MyWireId;
+                }
+                else
+                {
+                    string? callsign = await db.EventPlayers.AsNoTracking()
+                        .Where(p => p.FactionPlanId == r.Plan.Id && p.AccountId == r.Job.SenderAccountId && p.Callsign != null)
+                        .Select(p => p.Callsign).FirstOrDefaultAsync(r.Ct);
+                    if (callsign is not null && TrackingCaps.Callsign("callsign", callsign) is not null) callsign = null;
+                    TrackingEventCreated made = await tracking.CreateEventAsync(r.Token,
+                        new CreateTrackingEvent(name, r.Plan.FieldName, start, 1, r.Plan.CenterLatE7, r.Plan.CenterLonE7, callsign), r.Ct);
+                    r.Job.TrackingEventId = made.Id;
+                    r.Job.SenderWireId = (int)made.MyWireId;
+                }
+            }
+            // Saved at once: from here every part writes into this game, and a restart must find it.
+            await db.SaveChangesAsync(r.Ct);
+        }
+
+        // Co-leaders, only for a confirmed email (Q18): the sender is already the owner and is never re-imported.
+        List<(string Email, string Callsign)> coLeaders = await CoLeadersAsync(r);
+        if (coLeaders.Count > 0)
+        {
+            TrackingRosterResult result = await tracking.ImportRosterAsync(r.Token, r.EventId,
+                coLeaders.Select(c => new TrackingRosterRow(c.Email, c.Callsign, null, "FactionLeader")).ToList(), r.Ct);
+            if (result.Errors.Count > 0)
+                throw new StepFailure($"Tracking would not take {result.Errors.Count} co-leader(s): {result.Errors[0].Issue}");
+        }
+
+        // Read it back.
+        TrackingEventDetail game = await tracking.GetEventAsync(r.Token, r.EventId, r.Ct);
+        if (r.Job.TargetGameId is null && game.Name != name) throw new StepFailure("Tracking shows the game under another name than the one sent.");
+        foreach ((string email, _) in coLeaders)
+            if (!game.Members.Any(m => string.Equals(m.Email, email, StringComparison.OrdinalIgnoreCase) && m.Role == "FactionLeader"))
+                throw new StepFailure("A co-leader is not in Tracking's game as a Faction leader.");
+
+        string who = coLeaders.Count == 0 ? "you" : $"you and {string.Join(", ", coLeaders.Select(c => c.Callsign))}";
+        return new Result($"{name}; {who} added");
+    }
+
+    private async Task<List<(string Email, string Callsign)>> CoLeadersAsync(Run r)
+    {
+        List<Guid> staff = await db.FactionStaff.AsNoTracking()
+            .Where(s => s.FactionPlanId == r.Plan.Id && s.Role == StaffRole.CoLeader && s.AccountId != r.Job.SenderAccountId)
+            .Select(s => s.AccountId).ToListAsync(r.Ct);
+        if (staff.Count == 0) return [];
+        List<Account> accounts = await db.Accounts.AsNoTracking().Where(a => staff.Contains(a.Id)).ToListAsync(r.Ct);
+        var rows = await db.EventPlayers.AsNoTracking().Where(p => p.FactionPlanId == r.Plan.Id && p.Callsign != null)
+            .Select(p => new { p.AccountId, p.Callsign }).ToListAsync(r.Ct);
+        var taken = rows.Select(p => MilsimPlanning.Import.Rules.CallsignRules.NormalizeForComparison(p.Callsign!)).ToHashSet();
+        var result = new List<(string, string)>();
+        foreach (Account a in accounts.Where(a => a.IsEmailConfirmed).OrderBy(a => a.Email))
+        {
+            string? own = rows.FirstOrDefault(p => p.AccountId == a.Id)?.Callsign;
+            // A callsign already on the roster is theirs and is not "taken" against themselves.
+            if (own is not null) taken.Remove(MilsimPlanning.Import.Rules.CallsignRules.NormalizeForComparison(own));
+            result.Add((a.Email, TrackingSendPlan.CoLeaderCallsign(own, a.DisplayName, a.Email, taken)));
+        }
+        return result;
+    }
+
+    // ── 2. Units, then the roster ───────────────────────────────────────────────────────────────
+
+    private async Task<Result> UnitsAsync(Run r)
+    {
+        List<Platoon> platoons = await db.Platoons.AsNoTracking().Include(p => p.Squads).Where(p => p.FactionPlanId == r.Plan.Id)
+            .OrderBy(p => p.Order).ToListAsync(r.Ct);
+        foreach (Platoon p in platoons)
+        {
+            if (p.Name.Trim().Length > 0 && platoons.Count(o => Same(o.Name, p.Name)) > 1)
+                throw new StepFailure($"Two platoons are called \"{p.Name}\". Tracking would merge them. Rename one.");
+            foreach (Squad s in p.Squads)
+                if (p.Squads.Count(o => Same(o.Name, s.Name)) > 1)
+                    throw new StepFailure($"Two squads in {p.Name} are called \"{s.Name}\". Tracking would merge them. Rename one.");
+        }
+
+        // Read first, write only what is missing. A unit is the same when its kind, parent and name match.
+        List<TrackingUnit> units = [.. await tracking.ListUnitsAsync(r.Token, r.EventId, r.Ct)];
+        foreach (Platoon p in platoons)
+        {
+            TrackingUnit? tp = units.FirstOrDefault(u => u.Kind == "Platoon" && u.ParentUnitWireId is null && Same(u.Name, p.Name));
+            if (tp is null) units.Add(tp = await tracking.AddUnitAsync(r.Token, r.EventId, p.Name, "Platoon", null, r.Ct));
+            foreach (Squad s in p.Squads.OrderBy(x => x.Order))
+                if (!units.Any(u => u.Kind == "Squad" && u.ParentUnitWireId == tp.WireId && Same(u.Name, s.Name)))
+                    units.Add(await tracking.AddUnitAsync(r.Token, r.EventId, s.Name, "Squad", tp.WireId, r.Ct));
+        }
+
+        // The roster. Tracking builds nothing new from the labels: every unit they name is already there.
+        (List<TrackingRosterRow> rows, int leaders) = await PlayerRowsAsync(r);
+        if (rows.Count > 0)
+        {
+            TrackingRosterResult result = await tracking.ImportRosterAsync(r.Token, r.EventId, rows, r.Ct);
+            if (result.Errors.Count > 0)
+                throw new StepFailure($"Tracking would not take {result.Errors.Count} of {rows.Count} players: {result.Errors[0].Issue}. The others are in; retry after fixing it.");
+        }
+
+        // Read it back: every unit, and every player.
+        IReadOnlyList<TrackingUnit> after = await tracking.ListUnitsAsync(r.Token, r.EventId, r.Ct);
+        foreach (Platoon p in platoons)
+        {
+            TrackingUnit? tp = after.FirstOrDefault(u => u.Kind == "Platoon" && u.ParentUnitWireId is null && Same(u.Name, p.Name));
+            if (tp is null || p.Squads.Any(s => !after.Any(u => u.Kind == "Squad" && u.ParentUnitWireId == tp.WireId && Same(u.Name, s.Name))))
+                throw new StepFailure($"Tracking does not show every unit of {p.Name}.");
+        }
+        IReadOnlyList<TrackingMember> roster = await tracking.GetRosterAsync(r.Token, r.EventId, r.Ct);
+        int missing = rows.Count(row => !roster.Any(m => string.Equals(m.Email, row.Email, StringComparison.OrdinalIgnoreCase)));
+        if (missing > 0) throw new StepFailure($"Tracking does not show {missing} of the {rows.Count} players. Retry the failed part.");
+
+        int squadCount = platoons.Sum(p => p.Squads.Count);
+        return new Result($"{Count(platoons.Count, "platoon")}, {Count(squadCount, "squad")} · {Count(rows.Count, "player")}");
+    }
+
+    /// <summary>
+    /// The rows for the people on the side. A person with no email is a place nobody claimed and is not
+    /// sent. The sender and the co-leaders are left out: the sender is the owner already, and a
+    /// co-leader's row went in with the game at its own role, which a player row would lower.
+    /// </summary>
+    private async Task<(List<TrackingRosterRow> Rows, int Leaders)> PlayerRowsAsync(Run r)
+    {
+        var players = await db.EventPlayers.AsNoTracking().Include(p => p.Platoon).Include(p => p.Squad).ThenInclude(s => s!.Platoon)
+            .Where(p => p.FactionPlanId == r.Plan.Id && p.Status == RosterStatus.OnTheSide && p.Email != null)
+            .OrderBy(p => p.Email).ToListAsync(r.Ct);
+        List<Guid> ids = players.Where(p => p.AccountId != null).Select(p => p.AccountId!.Value).ToList();
+        Dictionary<Guid, Account> accounts = await db.Accounts.AsNoTracking().Where(a => ids.Contains(a.Id)).ToDictionaryAsync(a => a.Id, r.Ct);
+        HashSet<string> leaders = (await db.FactionStaff.AsNoTracking().Where(s => s.FactionPlanId == r.Plan.Id)
+                .Join(db.Accounts, s => s.AccountId, a => a.Id, (s, a) => a.Email).ToListAsync(r.Ct))
+            .Select(e => e.ToLowerInvariant()).ToHashSet();
+        leaders.Add(r.Sender.Email.ToLowerInvariant());
+
+        var rows = new List<TrackingRosterRow>();
+        foreach (EventPlayer p in players)
+        {
+            if (leaders.Contains(p.Email!.ToLowerInvariant())) continue;
+            bool confirmed = p.AccountId is { } id && accounts.TryGetValue(id, out Account? a) && a.IsEmailConfirmed;
+            if (TrackingCaps.Callsign("callsign", p.Callsign) is { } bad)
+                throw new StepFailure($"{p.Name}: {bad.Message} Fix the callsign, then retry.");
+            rows.Add(new TrackingRosterRow(p.Email!, p.Callsign!.Trim(), TrackingSendPlan.UnitLabel(p.Platoon, p.Squad), TrackingSendPlan.Role(p.UnitRole, confirmed)));
+        }
+        return (rows, rows.Count(x => x.Role != "Soldier"));
+    }
+
+    // ── 3. The map: AO, grid, base layer ────────────────────────────────────────────────────────
+
+    private async Task<Result> MapAsync(Run r)
+    {
+        FactionPlan p = r.Plan;
+        if (p.AoBoundaryGeoJson is null) throw new StepFailure("The AO is not drawn.");
+        JsonElement boundary = JsonDocument.Parse(p.AoBoundaryGeoJson).RootElement.Clone();
+        await tracking.SetBoundaryAsync(r.Token, r.EventId, boundary, r.Ct);
+        await tracking.SetGridAsync(r.Token, r.EventId, new TrackingGrid(p.GridMode.ToString(), p.GridCellMeters, p.GridOriginLatE7, p.GridOriginLonE7,
+            p.GridLabelPlacement.ToString(), p.GridLabelSize.ToString(), p.GridLineWidthPx, p.GridLineOpacityPct, p.GridLineColor), r.Ct);
+
+        // Satellite is the default and needs nothing; the leader's own tiles are set, and a game that had other tiles is cleared.
+        TrackingAoConfig now = await tracking.GetAoConfigAsync(r.Token, r.EventId, r.Ct);
+        if (p.BasemapJson is not null)
+        {
+            EventBasemapDto b = JsonSerializer.Deserialize<EventBasemapDto>(p.BasemapJson, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+            // The leader attested the imagery when they saved it in Planning (MapService refuses it otherwise).
+            await tracking.SetBasemapAsync(r.Token, r.EventId, new TrackingBasemap(b.Name, b.TileUrl, b.Attribution, b.MinZoom, b.MaxZoom, true), r.Ct);
+        }
+        else if (now.Basemap is not null) await tracking.SetBasemapAsync(r.Token, r.EventId, null, r.Ct);
+
+        TrackingAoConfig after = await tracking.GetAoConfigAsync(r.Token, r.EventId, r.Ct);
+        if (after.Boundary is not { } shown || !TrackingSendPlan.SamePolygon(shown, boundary)) throw new StepFailure("Tracking does not show the AO that was sent.");
+        if (!string.Equals(after.Grid.Mode, p.GridMode.ToString(), StringComparison.OrdinalIgnoreCase) || after.Grid.CellMeters != p.GridCellMeters)
+            throw new StepFailure("Tracking does not show the grid that was sent.");
+        if ((p.BasemapJson is null) != (after.Basemap is null)) throw new StepFailure("Tracking does not show the base layer that was sent.");
+
+        return new Result($"From your map, set in {r.Side}'s game");
+    }
+
+    // ── 4. Points and zones ─────────────────────────────────────────────────────────────────────
+
+    private async Task<Result> PointsAsync(Run r)
+    {
+        List<Platoon> platoons = await db.Platoons.AsNoTracking().Include(p => p.Squads).Where(p => p.FactionPlanId == r.Plan.Id).ToListAsync(r.Ct);
+        IReadOnlyList<TrackingUnit> units = await tracking.ListUnitsAsync(r.Token, r.EventId, r.Ct);
+        Dictionary<Guid, uint> wire = UnitWires(units, platoons);
+        IReadOnlyList<TrackingMember> roster = await tracking.GetRosterAsync(r.Token, r.EventId, r.Ct);
+
+        // LEADERS-ONLY NEVER GOES: dropped here, before anything else looks at the list.
+        List<MapPoi> pois = await db.MapPois.AsNoTracking().Where(x => x.FactionPlanId == r.Plan.Id && !x.LeadersOnly && !x.Retracted).OrderBy(x => x.WireId).ToListAsync(r.Ct);
+        List<MapZone> zones = await db.MapZones.AsNoTracking().Where(x => x.FactionPlanId == r.Plan.Id && !x.LeadersOnly).OrderBy(x => x.CreatedAt).ToListAsync(r.Ct);
+
+        int sentPoints = 0, heldPoints = 0;
+        foreach (var group in pois.GroupBy(p => (p.AudienceScope, p.AudienceUnitId)))
+        {
+            (AudienceScope scope, Guid? unitId) = group.Key;
+            uint? unitWire = null;
+            if (scope != AudienceScope.Faction)
+            {
+                if (unitId is not { } uid || !wire.TryGetValue(uid, out uint w)) { heldPoints += group.Count(); continue; }
+                unitWire = w;
+            }
+            // Tracking lists points AS a member, filtered by who may see them. The sender may view as anyone; a point for
+            // a platoon is read back as one of its members. A unit with nobody in it cannot be read, so its points are not sent.
+            uint? viewer = scope == AudienceScope.Faction ? r.SenderWire : ViewerFor(unitWire!.Value, units, roster);
+            if (viewer is null) { heldPoints += group.Count(); continue; }
+
+            string audience = scope.ToString();
+            List<TrackingPoi> existing = [.. (await tracking.ListPoisAsync(r.Token, r.EventId, viewer.Value, r.Ct)).Pois
+                .Where(p => string.Equals(p.Audience.Scope, audience, StringComparison.OrdinalIgnoreCase) && p.Audience.UnitWireId == unitWire)];
+            foreach (MapPoi p in group)
+            {
+                if (!existing.Any(e => SamePoi(e, p)))
+                    existing.Add(await tracking.CreatePoiAsync(r.Token, r.EventId, new CreateTrackingPoi(p.Icon.ToString(), p.Color, p.LatE7, p.LonE7, p.RadiusM,
+                        audience, unitWire, p.IsObjective, p.ExpireT, r.SenderWire, p.Name, p.Affiliation.ToString()), r.Ct));
+                sentPoints++;
+            }
+            // Read it back.
+            List<TrackingPoi> shown = [.. (await tracking.ListPoisAsync(r.Token, r.EventId, viewer.Value, r.Ct)).Pois
+                .Where(p => string.Equals(p.Audience.Scope, audience, StringComparison.OrdinalIgnoreCase) && p.Audience.UnitWireId == unitWire)];
+            if (group.Any(p => !shown.Any(e => SamePoi(e, p)))) throw new StepFailure("Tracking does not show every point that was sent.");
+        }
+
+        // Zones have no audience in Tracking: one for a platoon or squad would show to everybody, so only the side's own go.
+        List<MapZone> toSend = zones.Where(z => z.AudienceScope == AudienceScope.Faction).ToList();
+        int heldZones = zones.Count - toSend.Count;
+        List<TrackingZone> have = [.. (await tracking.ListZonesAsync(r.Token, r.EventId, r.Ct)).Zones];
+        foreach (MapZone z in toSend)
+        {
+            JsonElement poly = JsonDocument.Parse(z.PolygonJson).RootElement.Clone();
+            if (!have.Any(h => SameZone(h, z, poly)))
+                have.Add(await tracking.CreateZoneAsync(r.Token, r.EventId, new CreateTrackingZone(z.Type.ToString(), poly, z.FillColorRgb, z.FillOpacityPct, z.Label), r.Ct));
+        }
+        List<TrackingZone> zonesShown = [.. (await tracking.ListZonesAsync(r.Token, r.EventId, r.Ct)).Zones];
+        foreach (MapZone z in toSend)
+            if (!zonesShown.Any(h => SameZone(h, z, JsonDocument.Parse(z.PolygonJson).RootElement)))
+                throw new StepFailure("Tracking does not show every zone that was sent.");
+
+        string held = heldPoints + heldZones == 0 ? "" : $" ({heldPoints + heldZones} held back: {(heldPoints > 0 ? "points for a unit nobody is in" : "")}{(heldPoints > 0 && heldZones > 0 ? ", " : "")}{(heldZones > 0 ? "zones for one platoon or squad" : "")})";
+        return new Result($"{Count(sentPoints, "point")}, {Count(toSend.Count, "zone")}{held}");
+    }
+
+    private static bool SamePoi(TrackingPoi t, MapPoi p) =>
+        string.Equals(t.Icon, p.Icon.ToString(), StringComparison.OrdinalIgnoreCase) && t.LatE7 == p.LatE7 && t.LonE7 == p.LonE7 && t.RadiusM == p.RadiusM
+        && string.Equals(t.Name ?? "", p.Name ?? "", StringComparison.Ordinal) && t.Objective == (p.IsObjective || p.Icon == IconType.Objective);
+
+    private static bool SameZone(TrackingZone t, MapZone z, JsonElement poly) =>
+        string.Equals(t.Type, z.Type.ToString(), StringComparison.OrdinalIgnoreCase) && (t.Label ?? "") == (z.Label ?? "") && TrackingSendPlan.SamePolygon(t.Polygon, poly);
+
+    /// <summary>Planning's unit ids to Tracking's wire ids, by matching names as Tracking's roster import does.</summary>
+    private static Dictionary<Guid, uint> UnitWires(IReadOnlyList<TrackingUnit> units, List<Platoon> platoons)
+    {
+        var map = new Dictionary<Guid, uint>();
+        foreach (Platoon p in platoons)
+        {
+            TrackingUnit? tp = units.FirstOrDefault(u => u.Kind == "Platoon" && u.ParentUnitWireId is null && Same(u.Name, p.Name));
+            if (tp is null) continue;
+            map[p.Id] = tp.WireId;
+            foreach (Squad s in p.Squads)
+                if (units.FirstOrDefault(u => u.Kind == "Squad" && u.ParentUnitWireId == tp.WireId && Same(u.Name, s.Name)) is { } ts) map[s.Id] = ts.WireId;
+        }
+        return map;
+    }
+
+    /// <summary>Somebody who sees a unit's points: a member of that unit or of a squad under it.</summary>
+    private static uint? ViewerFor(uint unitWire, IReadOnlyList<TrackingUnit> units, IReadOnlyList<TrackingMember> roster)
+    {
+        HashSet<uint> inside = [unitWire, .. units.Where(u => u.ParentUnitWireId == unitWire).Select(u => u.WireId)];
+        return roster.Where(m => m.Kind == "Player" && !m.Revoked && m.UnitWireId is { } w && inside.Contains(w)).Select(m => (uint?)m.WireId).FirstOrDefault();
+    }
+
+    // ── 5. The first order ──────────────────────────────────────────────────────────────────────
+
+    private async Task<Result> FirstOrderAsync(Run r)
+    {
+        // The client id is Tracking's idempotency key for orders: a repeat answers with the order it has.
+        TrackingOrder order = await tracking.CreateOrderAsync(r.Token, r.EventId,
+            new CreateTrackingOrder(TrackingSendPlan.FirstOrderText, "Faction", null, r.SenderWire, null, 0, $"send-{r.Job.Id:N}-first-order"), r.Ct);
+        if (order.WireId == 0 || order.Text != TrackingSendPlan.FirstOrderText) throw new StepFailure("Tracking did not return the first order.");
+        return new Result("The first order is in. Our email goes out in a later step.");
+    }
+
+    // ── Words ───────────────────────────────────────────────────────────────────────────────────
+
+    private void Log(SendJob job, string text) =>
+        db.SendLog.Add(new SendLogEntry { SendJobId = job.Id, At = clock.GetUtcNow(), Text = Clip(text, 300) });
+
+    public static string Title(string key) => Parts.First(p => p.Key == key).Title;
+    private static bool Same(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
+    private static string Clip(string s, int max) => s.Length <= max ? s : s[..(max - 1)] + "…";
+    private static string Count(int n, string noun) => n == 1 ? $"1 {noun}" : $"{n} {noun}s";
+}

@@ -251,6 +251,33 @@ public class SendCheckTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
     }
 
     [Fact]
+    public async Task Two_units_with_one_name_block_the_send_because_Tracking_would_merge_them()
+    {
+        await ReadyAsync();
+        await AddUnitsAsync("1st Platoon", "Alpha");
+        await AddUnitsAsync("1ST PLATOON", "Bravo");   // the same platoon name, another case
+        JsonElement check = await CheckAsync();
+        OnlyThisFails(check, "names");
+        RowOf(check, "names").GetProperty("detail").GetString().Should().Contain("1st Platoon is named twice").And.Contain("Tracking would merge");
+    }
+
+    [Fact]
+    public async Task A_zone_for_one_platoon_is_a_row_to_look_at_because_Tracking_zones_have_no_audience()
+    {
+        await ReadyAsync();
+        (Guid platoon, _) = await _f.AddUnitsAsync(_planId, "1st Platoon", "1-1 Viper");
+        (await _owner.Client.PostAsJsonAsync(Route("map/zones"), new { type = "Staging", polygon = JsonDocument.Parse(Square).RootElement, label = "Plt zone", audience = new { scope = "Platoon", unitId = platoon } })).EnsureSuccessStatusCode();
+        (await _owner.Client.PostAsJsonAsync(Route("map/zones"), new { type = "Staging", polygon = JsonDocument.Parse(Square).RootElement, label = "Side zone", audience = new { scope = "Faction" } })).EnsureSuccessStatusCode();
+        (await _owner.Client.PostAsJsonAsync(Route("map/zones"), new { type = "Staging", polygon = JsonDocument.Parse(Square).RootElement, label = "Leaders zone", audience = new { scope = "Leaders" } })).EnsureSuccessStatusCode();
+
+        JsonElement check = await CheckAsync();
+        JsonElement row = RowOf(check, "unitZones");
+        row.GetProperty("title").GetString().Should().Be("1 zone for one platoon or squad is not sent", "the side's zone and the leaders-only zone are not this row");
+        row.GetProperty("state").GetString().Should().Be("warn");
+        check.GetProperty("canSend").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
     public async Task The_names_row_is_the_one_validate_map_gives()
     {
         await ReadyAsync();
