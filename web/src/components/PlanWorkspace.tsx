@@ -50,6 +50,16 @@ const NAV: NavItem[] = [
   { to: 'briefing', label: 'Briefing', icon: BookOpen },
 ]
 
+/* What a plain player sees (#1245): their own pages only. The staff rows (Overview, Recruiting, Roster,
+ * Units, Send, Settings) would lead to pages the API refuses, so they are not drawn at all. */
+const PLAYER_NAV: NavItem[] = [
+  { to: 'home', label: 'My place', icon: Home },
+  { to: 'briefing/read', label: 'Briefing', icon: BookOpen },
+  { to: 'map/player', label: 'Map', icon: Map },
+  { to: 'radio', label: 'Radio', icon: Radio },
+  { to: 'announcements', label: 'Announcements', icon: Megaphone },
+]
+
 /** Drawn greyed, not linked: it tells a leader the feature is coming without offering a dead link. */
 const SOON: { label: string; icon: LucideIcon }[] = [
   { label: 'Radio', icon: Radio },
@@ -58,14 +68,27 @@ const SOON: { label: string; icon: LucideIcon }[] = [
 
 export function PlanWorkspace() {
   const { planId = '' } = useParams()
-  const { data, isError, error } = useQuery({
+  /* #1245: the staff overview refuses a plain player (403), and every plan page sits inside this shell,
+   * so a player could open none of them. Load the small shell view first (it answers any role on the
+   * side), and load the staff overview only when that view says the reader is a unit leader or staff. */
+  const shell = useQuery({
+    queryKey: ['overview-shell', planId],
+    queryFn: () => get<OverviewView>(`/plans/${planId}/overview/player`),
+    enabled: !!planId,
+    staleTime: 15_000,
+  })
+  const isPlayer = shell.data?.myRole === 'player'
+  const full = useQuery({
     queryKey: ['overview', planId],
     queryFn: () => get<OverviewView>(`/plans/${planId}/overview`),
-    enabled: !!planId,
+    enabled: !!planId && !!shell.data && !isPlayer,
     // The shell stays mounted across the plan's sub-pages, so one fetch serves them all. A mutation
     // on another page invalidates this key when it changes a count.
     staleTime: 15_000,
   })
+  const data = isPlayer ? shell.data : full.data
+  const isError = shell.isError || (!isPlayer && full.isError)
+  const error = shell.isError ? shell.error : full.error
 
   if (isError) {
     const notFound = error instanceof ApiError && error.status === 404
@@ -112,6 +135,7 @@ function statusChip(view: OverviewView) {
 function PlanSidebar({ planId, view }: { planId: string; view: OverviewView }) {
   const chip = statusChip(view)
   const link = (to: string) => (to ? `/plans/${planId}/${to}` : `/plans/${planId}`)
+  const isPlayer = view.myRole === 'player'
 
   return (
     <aside data-print-hide className="sticky top-14 hidden h-[calc(100vh-56px)] w-60 shrink-0 flex-col gap-1 overflow-y-auto border-r border-line px-3 py-5 md:flex">
@@ -126,7 +150,7 @@ function PlanSidebar({ planId, view }: { planId: string; view: OverviewView }) {
         </span>
       </div>
 
-      {NAV.filter((n) => n.to !== 'send').map(({ to, label, icon: Icon, end }) => (
+      {(isPlayer ? PLAYER_NAV : NAV.filter((n) => n.to !== 'send')).map(({ to, label, icon: Icon, end }) => (
         <NavLink
           key={label}
           to={link(to)}
@@ -143,7 +167,7 @@ function PlanSidebar({ planId, view }: { planId: string; view: OverviewView }) {
       ))}
 
       {/* G05 (#1069): the check-in list exists only once the side is in Tracking. */}
-      {view.facts.status === 'InTracking' && (
+      {!isPlayer && view.facts.status === 'InTracking' && (
         <NavLink
           to={link('game-day')}
           className={({ isActive }) =>
@@ -157,7 +181,7 @@ function PlanSidebar({ planId, view }: { planId: string; view: OverviewView }) {
         </NavLink>
       )}
 
-      {SOON.map(({ label, icon: Icon }) => (
+      {!isPlayer && SOON.map(({ label, icon: Icon }) => (
         <span
           key={label}
           className="flex cursor-default items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-[14px] text-muted/45"
@@ -167,6 +191,8 @@ function PlanSidebar({ planId, view }: { planId: string; view: OverviewView }) {
         </span>
       ))}
 
+      {!isPlayer && (
+        <>
       {/* The handoff gets its own place under the sections, as the board draws it (#1050). */}
       <NavLink
         to={link(view.facts.status === 'InTracking' ? 'tracking' : 'send')}
@@ -193,6 +219,8 @@ function PlanSidebar({ planId, view }: { planId: string; view: OverviewView }) {
           <Settings size={17} aria-hidden /> Faction settings
         </NavLink>
       </div>
+        </>
+      )}
     </aside>
   )
 }
@@ -211,7 +239,7 @@ function PlanTabs({ planId, view }: { planId: string; view: OverviewView }) {
         </span>
       </div>
       <nav aria-label="Plan sections" className="mt-3 flex gap-5 overflow-x-auto">
-        {NAV.map(({ to, label, end }) => (
+        {(view.myRole === 'player' ? PLAYER_NAV : NAV).map(({ to, label, end }) => (
           <NavLink
             key={label}
             to={link(to)}

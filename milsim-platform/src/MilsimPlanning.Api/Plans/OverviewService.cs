@@ -35,8 +35,13 @@ public sealed record OverviewCounts(
     /// <summary>Whole days from today to the start date, or null when no start date is set yet.</summary>
     int? DaysToEvent);
 
-/// <summary>A leader row in the "Leaders" panel (E01). The staff list, trimmed to the top of it.</summary>
-public sealed record OverviewLeader(Guid AccountId, string Name, string? Callsign, string RoleLabel);
+/// <summary>
+/// A leader row in the "Leaders" panel (E01). The staff list, trimmed to the top of it. AccountId is
+/// null, and left out of the JSON, in the player shell (#1245): an account id is not for a plain player.
+/// </summary>
+public sealed record OverviewLeader(
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    Guid? AccountId, string Name, string? Callsign, string RoleLabel);
 
 /// <summary>One line in "Recent activity" (E01). Rendered on the server so the web and an assistant read it the same.</summary>
 public sealed record OverviewActivity(string Text, string Icon, DateTimeOffset At, string Via);
@@ -153,6 +158,46 @@ public sealed class OverviewService(AppDbContext db, ICurrentUser me, IPlanAcces
             planId, FactionPlanService.RoleName(role), myCallsign, Facts(plan), counts, leaders, leaderTotal, activity, readiness,
             SendAvailable: false,
             SendState: await SendStateAsync(planId, ct));
+    }
+
+    /// <summary>
+    /// The workspace shell for a plain player (#1245). Every plan page sits inside the shell, and the shell
+    /// used to load the staff overview, which refuses a plain player (403). So no player could open any
+    /// player page. This is the small view that shell needs and nothing else.
+    ///
+    /// <para>It has the SAME shape as the overview, so the pages keep one type, but it carries none of the
+    /// staff's data: the counts are zero, and there are no activity lines or readiness rows. The only
+    /// leader is the faction leader, by display name and callsign, never an email address (R01 keeps
+    /// addresses to co-leaders and unit leaders). The join link is left out: a player has no use for it.</para>
+    /// </summary>
+    public async Task<OverviewView> GetPlayerShellAsync(Guid planId, CancellationToken ct = default)
+    {
+        PlanRole role = await access.RequireAsync(planId, PlanRole.Player, ct);
+        FactionPlan plan = await db.FactionPlans.AsNoTracking().FirstAsync(p => p.Id == planId, ct);
+
+        var owner = await db.FactionStaff.AsNoTracking()
+            .Where(s => s.FactionPlanId == planId && s.Role == StaffRole.Owner)
+            .Select(s => new { s.AccountId, s.Account.DisplayName })
+            .FirstOrDefaultAsync(ct);
+        string? ownerCallsign = owner is null ? null : await db.EventPlayers.AsNoTracking()
+            .Where(p => p.FactionPlanId == planId && p.AccountId == owner.AccountId && p.Callsign != null)
+            .Select(p => p.Callsign).FirstOrDefaultAsync(ct);
+        List<OverviewLeader> leaders = owner is null
+            ? []
+            : [new OverviewLeader(null, owner.DisplayName ?? "Faction leader", ownerCallsign, "Faction leader")];
+
+        string? myCallsign = await db.EventPlayers.AsNoTracking()
+            .Where(p => p.FactionPlanId == planId && p.AccountId == me.AccountId && p.Callsign != null)
+            .Select(p => p.Callsign)
+            .FirstOrDefaultAsync(ct);
+
+        return new OverviewView(
+            planId, FactionPlanService.RoleName(role), myCallsign,
+            Facts(plan) with { JoinSlug = null },
+            new OverviewCounts(0, plan.Cap, 0, 0, 0, null),
+            leaders, leaders.Count, [], [],
+            SendAvailable: false,
+            SendState: null);
     }
 
     private async Task<string?> SendStateAsync(Guid planId, CancellationToken ct)
