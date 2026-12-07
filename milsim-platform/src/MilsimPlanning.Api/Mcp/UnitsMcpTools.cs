@@ -72,8 +72,11 @@ public sealed partial class PlanningMcpTools
     /// the current units: a unit with an id is kept and renamed, a unit without one is made, and a unit
     /// left out is deleted. Players in a deleted unit are not deleted; they return to "Not assigned".
     ///
-    /// <para><b>NO CONFIRM STEP.</b> Restructuring units emails nobody and changes nobody's access, so
-    /// there is nothing to preview. It still needs a write token and is audited.</para>
+    /// <para><b>A CONFIRM STEP ONLY WHEN A LEADER LOSES ACCESS (#1257).</b> Restructuring units emails
+    /// nobody. But a deleted unit sets its leader back to Player, which takes away leaders-only access.
+    /// So when the list would do that, the first call changes nothing and names those people (as in
+    /// #1256); the second call brings the token. A list that demotes nobody runs at once, as before.
+    /// It needs a write token and is audited.</para>
     /// </summary>
     [McpServerTool(Name = SetUnitsTool, Title = "Set the side's units", ReadOnly = false, Destructive = true, Idempotent = true)]
     [Description("Sets the side's whole unit structure at once: the full list of platoons, each with its squads, in order. " +
@@ -81,10 +84,14 @@ public sealed partial class PlanningMcpTools
                  "one without an id is made; one left out is deleted. Deleting a unit does NOT delete its players: they " +
                  "return to \"Not assigned\". Each name is at most 32 characters (a BLUFOR Tracking cap); nothing changes if " +
                  "any name is refused or any id is not on this side. Returns the side's units after the change. Faction " +
-                 "leader and co-leaders only; needs a token with write access.")]
+                 "leader and co-leaders only; needs a token with write access. If a deleted unit has a squad or platoon leader, " +
+                 "that person goes back to Player and loses leaders-only access. Then the first call changes NOTHING: it names " +
+                 "those people and returns a confirmToken. Show that to the person. If they agree, call again with exactly the " +
+                 "same arguments and the confirmToken, within 10 minutes.")]
     public Task<CallToolResult> SetUnits(
         [Description("The plan's id, from list_my_plans.")] Guid planId,
         [Description("The full list of platoons, in order. An empty list deletes every unit.")] McpUnitPlatoon[] platoons,
+        [Description("The confirmToken from the first call. Leave it out unless a leader would lose access.")] string? confirmToken = null,
         CancellationToken ct = default) =>
         Run(async () =>
         {
@@ -93,6 +100,27 @@ public sealed partial class PlanningMcpTools
                 .Select(p => new SetUnitsPlatoon(p.Id, p.Name, p.IsCommandElement,
                     (p.Squads ?? []).Select(s => new SetUnitsSquad(s.Id, s.Name)).ToList()))
                 .ToList();
-            return await Service<HierarchyService>().SetUnitsAsync(planId, spec, ct);
+            var units = Service<HierarchyService>();
+
+            if (!string.IsNullOrWhiteSpace(confirmToken))
+            {
+                await Service<McpConfirm>().RedeemAsync(confirmToken, SetUnitsTool, planId, spec, ct);
+                return await units.SetUnitsAsync(planId, spec, ct);
+            }
+
+            var losing = await units.LeadersLosingAccessAsync(planId, spec, ct);
+            if (losing.Count == 0) return await units.SetUnitsAsync(planId, spec, ct);
+
+            ConfirmTicket ticket = await Service<McpConfirm>().IssueAsync(SetUnitsTool, planId, spec, ct);
+            return new
+            {
+                status = "needsConfirm",
+                changed = false,
+                confirmToken = ticket.ConfirmToken,
+                expiresAt = ticket.ExpiresAt,
+                leadersLosingAccess = losing.Select(l => new { l.PlayerId, l.Name, l.Callsign, l.Role, unit = l.Unit }),
+                message = $"Nothing is changed yet. {losing.Count} leader(s) would go back to Player and lose leaders-only access " +
+                          "because their unit is deleted. Show this list to the person, then call set_units again with the same arguments and this confirmToken.",
+            };
         });
 }
