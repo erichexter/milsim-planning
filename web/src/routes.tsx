@@ -31,6 +31,7 @@ import { ChangeRequestsPage } from '@/pages/ChangeRequestsPage'
 import { RequestChangePage } from '@/pages/RequestChangePage'
 import { RadioPage } from '@/pages/RadioPage'
 import { AnnouncementsPage } from '@/pages/AnnouncementsPage'
+import { MapEditorPage } from '@/pages/MapEditorPage'
 
 export const makeQueryClient = () =>
   new QueryClient({
@@ -100,6 +101,8 @@ export const routes: RouteObject[] = [
               { path: 'change-requests', element: <ChangeRequestsPage /> },
               /* P08 (#1038): the player's "Ask to change squad". */
               { path: 'request-change', element: <RequestChangePage /> },
+              /* MP2, the map editor (#1028): Tracking's editor, vendored, saving to Planning. Staff only. */
+              { path: 'map/edit', element: <RequireStaff><MapEditorPage /></RequireStaff> },
             ],
           },
           /* C03 and C03c (#1001), step 3 of Plan my side. It is a WIZARD step, not a

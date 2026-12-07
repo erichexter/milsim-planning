@@ -49,4 +49,14 @@ export default defineConfig([
       }],
     },
   },
+  /* The vendored Tracking map editor (#1028). It is Tracking's code as it is, so Planning's style of
+   * hook dependencies is not enforced on it: "fixing" it here would make the next copy from Tracking a
+   * merge instead of a copy. The security rules above still apply to it. */
+  {
+    files: ['src/vendor/**/*.{ts,tsx}'],
+    rules: {
+      'react-hooks/exhaustive-deps': 'off',
+    },
+    linterOptions: { reportUnusedDisableDirectives: 'off' },
+  },
 ])

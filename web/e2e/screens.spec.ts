@@ -68,6 +68,7 @@ const BOARDS: Record<string, string> = {
   R01: 'r01-roster-raven-desktop-1440',
   R02: 'r02-roster-empty-desktop-1440',
   R06: 'r06-roster-mobile-390',
+  MP2: 'mp2-map-editor-raven-s-ao-and-points',
   C06: 'c06-copy-from-a-past-raven-plan-dialog',
   R05: 'r05-change-requests',
   P08: 'p08-request-a-squad-change',
@@ -752,6 +753,24 @@ for (const { w, h } of WIDTHS) {
       await page.getByRole('button', { name: 'Copy from a past plan' }).click()
       await expect(page.getByTestId('copy-parts')).toBeVisible()
       await shot(page, 'C06', w)
+    })
+
+    /* MP2, the map editor (#1028): Tracking's editor, vendored, on Raven's plan. */
+    test('MP2 map editor', async ({ page }) => {
+      test.skip(!wanted('MP2'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await page.goto('/plan/plans')
+      const planId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
+      })
+      if (!planId) throw new Error('this account leads no side, so there is no map to shoot')
+      await page.goto(`/plan/plans/${planId}/map/edit`)
+      await expect(page.locator('.editor-map canvas')).toBeVisible({ timeout: 20_000 })
+      await page.waitForTimeout(1500)
+      await shot(page, 'MP2', w)
     })
 
     test('R01 R02 R06 roster', async ({ page }) => {
