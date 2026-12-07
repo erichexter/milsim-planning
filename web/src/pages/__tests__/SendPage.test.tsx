@@ -238,9 +238,10 @@ describe('G04: a send that did not finish (#1052)', () => {
     showJob({
       ...JOB,
       emailed: 0,
-      steps: JOB.steps.map((s) => ({ ...s, state: 'done' as const, error: null })).concat([
-        { key: 'emails', title: 'Emails and walk-up code', state: 'failed', detail: null, error: 'Tracking did not answer.' },
-      ]),
+      steps: [
+        ...JOB.steps.map((s) => ({ ...s, state: 'done' as const, error: null as string | null })),
+        { key: 'emails', title: 'Emails and walk-up code', state: 'failed' as const, detail: null, error: 'Tracking did not answer.' },
+      ],
     })
     expect(await screen.findByTestId('send-heading')).toHaveTextContent('1 part did not arrive. Players have not been told yet.')
   })
