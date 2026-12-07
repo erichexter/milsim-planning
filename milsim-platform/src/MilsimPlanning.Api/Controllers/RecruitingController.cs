@@ -94,6 +94,15 @@ public sealed class JoinController(RecruitingService recruiting, ClaimService cl
         recruiting.JoinAsync(slug, body?.Name, body?.Callsign, ct);
 
     /// <summary>Take a place that is being held for you after a waitlist offer.</summary>
+    /// <summary>"No thanks" on an offer, or "Leave the waitlist" (#1006).</summary>
+    [HttpPost("offers/{planId:guid}/leave")]
+    [Authorize]
+    public async Task<IActionResult> Leave(Guid planId, CancellationToken ct)
+    {
+        await recruiting.LeaveAsync(planId, ct);
+        return NoContent();
+    }
+
     [HttpPost("offers/{planId:guid}/accept")]
     [Authorize]
     public Task<JoinOutcome> AcceptOffer(Guid planId, CancellationToken ct) =>

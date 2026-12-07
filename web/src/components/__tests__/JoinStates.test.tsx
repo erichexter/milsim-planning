@@ -19,8 +19,8 @@ const BASE: MyJoinState = {
   sentToTracking: false,
 }
 
-const show = (over: Partial<MyJoinState>) =>
-  render(<JoinStates state={{ ...BASE, ...over }} invitedBy="BARON" />)
+const show = (over: Partial<MyJoinState>, onAction?: (w: 'accept' | 'leave') => void) =>
+  render(<JoinStates state={{ ...BASE, ...over }} invitedBy="BARON" onAction={onAction} />)
 
 describe('Join states P03, P03b, P04 (#1006)', () => {
   it('shows nothing when the link is open and there is room', () => {
@@ -49,22 +49,64 @@ describe('Join states P03, P03b, P04 (#1006)', () => {
 
   it('tells a waitlisted player their own number and which way it moves', () => {
     show({ status: 'Waitlisted', waitlistPosition: 3 })
-    expect(screen.getByTestId('waitlist-position')).toHaveTextContent('number 3')
+    expect(screen.getByTestId('waitlist-position')).toHaveTextContent('#3')
     expect(screen.getByText(/your number only goes down/)).toBeInTheDocument()
   })
 
-  it('puts the deadline on an offer, because that is the whole message', () => {
-    /* An offer with no visible expiry is one somebody finds out about after it has gone. */
+  it('lets a waitlisted player leave, with a real button', () => {
+    /* A styled link cannot be reached by a keyboard or a screen reader, and leaving a queue is
+     * an action. The issue asks for this by name. */
+    const acted: string[] = []
+    show({ status: 'Waitlisted', waitlistPosition: 3 }, (w) => acted.push(w))
+    const leave = screen.getByTestId('leave-waitlist')
+    expect(leave.tagName).toBe('BUTTON')
+    leave.click()
+    expect(acted).toEqual(['leave'])
+  })
+
+  it('offers "No thanks" as a real button, not styled text', () => {
+    /* THE ISSUE'S OWN CRITERION. Saying no frees the place for the next person at once, so
+     * somebody who cannot reach the control holds up a queue. */
+    const acted: string[] = []
+    show({ status: 'Offered', offerExpiresAt: '2099-04-18T17:00:00Z' }, (w) => acted.push(w))
+    const no = screen.getByTestId('no-thanks')
+    expect(no.tagName).toBe('BUTTON')
+    no.click()
+    expect(acted).toEqual(['leave'])
+  })
+
+  it('confirms a place through the same control set', () => {
+    const acted: string[] = []
+    show({ status: 'Offered', offerExpiresAt: '2099-04-18T17:00:00Z' }, (w) => acted.push(w))
+    screen.getByTestId('confirm-place').click()
+    expect(acted).toEqual(['accept'])
+  })
+
+  it('says an expired offer expired, and where they are now', () => {
+    /* Falling through to the waitlist card would leave somebody wondering what happened to the
+     * place they were offered. */
+    show({ status: 'Lapsed', waitlistPosition: 9 })
+    const card = screen.getByTestId('state-lapsed')
+    expect(card).toHaveTextContent('Offer expired')
+    expect(card).toHaveTextContent('#9')
+  })
+
+  it('puts the deadline and the time left on an offer', () => {
+    /* An offer with no visible expiry is one somebody finds out about after it has gone, and a
+     * date alone needs arithmetic from somebody reading a phone. */
     show({ status: 'Offered', offerExpiresAt: '2099-04-18T17:00:00Z' })
-    expect(screen.getByTestId('state-offered')).toHaveTextContent(/Take it before/)
+    const card = screen.getByTestId('state-offered')
+    expect(card).toHaveTextContent(/Confirm by/)
+    expect(card).toHaveTextContent(/time left: \d+ h/)
   })
 
   it('still reads sensibly when the offer has no usable date', () => {
     // The control: a bad date must not print "Invalid Date" at somebody.
     show({ status: 'Offered', offerExpiresAt: 'not-a-date' })
     const card = screen.getByTestId('state-offered')
-    expect(card).toHaveTextContent('the offer expires')
+    expect(card).toHaveTextContent('Confirm soon')
     expect(card).not.toHaveTextContent('Invalid')
+    expect(card).not.toHaveTextContent('NaN')
   })
 
   it('says why a waiting player sees nothing', () => {

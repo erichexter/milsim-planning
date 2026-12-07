@@ -407,6 +407,47 @@ public sealed class RecruitingService(
     }
 
     /// <summary>Take an offered place.</summary>
+    /// <summary>
+    /// "No thanks" on P03b, and "Leave the waitlist" above it. Both let somebody out.
+    ///
+    /// <para>DECLINING AN OFFER FREES THE PLACE AT ONCE. The alternative is letting it sit until
+    /// the offer expires, which holds a place nobody wants while the next person on the list
+    /// waits for a timer. Saying no is the fastest way to help them.</para>
+    ///
+    /// <para>Leaving the waitlist is the same action from a different state, so it is one
+    /// method: a person is telling the side they are not coming.</para>
+    /// </summary>
+    public async Task LeaveAsync(Guid planId, CancellationToken ct)
+    {
+        Account account = await gate.RequireAsync(ct);
+
+        /* The caller's own row first, as AcceptOfferAsync does, so a real plan id and a made-up
+         * one answer the same way. */
+        EventPlayer? row = await db.EventPlayers
+            .FirstOrDefaultAsync(p => p.FactionPlanId == planId && p.Email == account.Email, ct);
+
+        if (row is null)
+            throw new ApiProblemException(404, "notOnThisSide", "You are not on this side.");
+
+        if (row.Status is not (RosterStatus.Waitlisted or RosterStatus.Offered))
+        {
+            /* SOMEBODY ON THE SIDE DOES NOT LEAVE THROUGH THIS DOOR. Taking a confirmed player
+             * off their side with one unconfirmed tap is a different action with a different
+             * screen, and the boards do not draw it here. */
+            throw new ApiProblemException(409, "notWaiting",
+                "You are not waiting for a place on this side.");
+        }
+
+        bool wasOffered = row.Status == RosterStatus.Offered;
+        row.Status = RosterStatus.Lapsed;
+        row.OfferExpiresAt = null;
+        await db.SaveChangesAsync(ct);
+
+        /* A DECLINED OFFER IS A FREE PLACE NOW. Settling hands it to the next person on the
+         * waitlist in the same request, rather than leaving it until a timer notices. */
+        if (wasOffered) await SettleOffersAsync(planId, ct);
+    }
+
     public async Task<JoinOutcome> AcceptOfferAsync(Guid planId, CancellationToken ct)
     {
         Account account = await gate.RequireAsync(ct);

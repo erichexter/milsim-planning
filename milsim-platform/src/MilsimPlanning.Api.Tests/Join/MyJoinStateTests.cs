@@ -122,6 +122,61 @@ public class MyJoinStateTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
     }
 
     [Fact]
+    public async Task Declining_an_offer_frees_the_place_for_the_next_person()
+    {
+        /* P03b's "No thanks". The alternative is letting the offer sit until it expires, which
+         * holds a place nobody wants while the next person waits for a timer. */
+        await _f.DbAsync(async db =>
+        {
+            var plan = await db.FactionPlans.FirstAsync(p => p.Id == _planId);
+            plan.Cap = 1;
+            plan.WaitlistWhenFull = true;
+            return await db.SaveChangesAsync();
+        });
+
+        (string first, HttpClient c1) = await JoinerAsync();
+        await c1.PostAsJsonAsync($"api/join/{_slug}", new { Name = "First", Callsign = "ONE" });
+        (string second, HttpClient c2) = await JoinerAsync();
+        await c2.PostAsJsonAsync($"api/join/{_slug}", new { Name = "Second", Callsign = "TWO" });
+
+        await SetStatusAsync(first, RosterStatus.Offered);
+        await SetStatusAsync(second, RosterStatus.Waitlisted, DateTimeOffset.UtcNow.AddHours(-1));
+
+        HttpResponseMessage res = await c1.PostAsync($"api/join/offers/{_planId}/leave", null);
+        res.StatusCode.Should().Be(System.Net.HttpStatusCode.NoContent);
+
+        string gone = await _f.DbAsync(async db =>
+            (await db.EventPlayers.AsNoTracking()
+                .FirstAsync(p => p.FactionPlanId == _planId && p.Email == first)).Status.ToString());
+        gone.Should().Be("Lapsed", "they said no");
+
+        /* THE POINT OF SAYING NO: the next person gets it in the same request. */
+        string next = await _f.DbAsync(async db =>
+            (await db.EventPlayers.AsNoTracking()
+                .FirstAsync(p => p.FactionPlanId == _planId && p.Email == second)).Status.ToString());
+        next.Should().Be("Offered", "the freed place goes straight to the next person waiting");
+    }
+
+    [Fact]
+    public async Task Somebody_on_the_side_cannot_leave_through_the_waitlist_door()
+    {
+        /* The control, and it matters. Taking a confirmed player off their side with one
+         * unticked tap is a different action with a different screen, and P03b does not draw
+         * it. Without this, "let anybody leave" passes the test above. */
+        (string email, HttpClient client) = await JoinerAsync();
+        await client.PostAsJsonAsync($"api/join/{_slug}", new { Name = "Dana", Callsign = "VIPER" });
+        await SetStatusAsync(email, RosterStatus.OnTheSide);
+
+        HttpResponseMessage res = await client.PostAsync($"api/join/offers/{_planId}/leave", null);
+        res.StatusCode.Should().Be(System.Net.HttpStatusCode.Conflict);
+
+        string still = await _f.DbAsync(async db =>
+            (await db.EventPlayers.AsNoTracking()
+                .FirstAsync(p => p.FactionPlanId == _planId && p.Email == email)).Status.ToString());
+        still.Should().Be("OnTheSide", "their place is untouched");
+    }
+
+    [Fact]
     public async Task P04_knows_whether_the_side_has_gone_to_tracking()
     {
         (string email, HttpClient client) = await JoinerAsync();

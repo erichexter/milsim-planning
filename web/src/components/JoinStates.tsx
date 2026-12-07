@@ -1,13 +1,39 @@
+import { useState } from 'react'
 import type { MyJoinState } from '../lib/api'
 
-/** P03, P03b and P04: the five answers to "where do I stand with this side?". */
-export function JoinStates({ state, invitedBy }: { state: MyJoinState; invitedBy: string | null }) {
+/** P03, P03b and P04: the answers to "where do I stand with this side?". */
+export function JoinStates({ state, invitedBy, onAction }: {
+  state: MyJoinState
+  invitedBy: string | null
+  onAction?: (what: 'accept' | 'leave') => Promise<void> | void
+}) {
   const side = state.shortName ?? state.sideName
   const leader = invitedBy ?? 'a leader'
+  const [busy, setBusy] = useState(false)
+
+  async function act(what: 'accept' | 'leave') {
+    if (!onAction) return
+    setBusy(true)
+    try { await onAction(what) } finally { setBusy(false) }
+  }
 
   if (state.status === 'OnTheSide') return <Joined state={state} side={side} leader={leader} />
-  if (state.status === 'Waitlisted') return <Waitlisted state={state} side={side} />
-  if (state.status === 'Offered') return <Offered state={state} side={side} />
+  if (state.status === 'Offered') {
+    return (
+      <Offered
+        state={state}
+        busy={busy}
+        onAccept={() => void act('accept')}
+        onDecline={() => void act('leave')}
+      />
+    )
+  }
+  if (state.status === 'Waitlisted') {
+    return <Waitlisted state={state} side={side} busy={busy} onLeave={() => void act('leave')} />
+  }
+  /* LAPSED IS ITS OWN SCREEN, not a silent fall-through to the waitlist card. Somebody whose
+     offer ran out needs to know that is what happened, and where they are now. */
+  if (state.status === 'Lapsed') return <Lapsed state={state} side={side} />
   if (state.status === 'WaitingForApproval') return <Waiting leader={leader} />
   if (!state.linkIsOpen) return <Closed state={state} side={side} leader={leader} />
   if (state.sideIsFull) return <Full state={state} side={side} leader={leader} />
@@ -63,40 +89,97 @@ function Joined({ state, side, leader }: { state: MyJoinState; side: string; lea
 }
 
 /** P03b, waiting in the queue. */
-function Waitlisted({ state, side }: { state: MyJoinState; side: string }) {
+function Waitlisted({ state, side, onLeave, busy }: {
+  state: MyJoinState; side: string; onLeave: () => void; busy: boolean
+}) {
   return (
     <Card tone="warn" testId="state-waitlisted">
-      <h2 className="text-lg font-semibold text-fg">You are on {side}'s waitlist</h2>
-      {state.waitlistPosition !== null && (
-        <p className="mt-1 text-sm text-fg" data-testid="waitlist-position">
-          You are number {state.waitlistPosition} in the queue.
-        </p>
-      )}
+      <h2 className="text-lg font-semibold text-fg">On the waitlist</h2>
+      <p className="mt-1 text-sm text-muted" data-testid="waitlist-position">
+        {state.waitlistPosition !== null
+          ? `You are #${state.waitlistPosition} on ${side}'s waitlist. We email you if a place opens.`
+          : `You are on ${side}'s waitlist. We email you if a place opens.`}
+      </p>
       <p className="mt-2 text-sm text-muted">
-        We email you if a place opens. Longest wait goes first, so your number only goes down.
+        Longest wait goes first, so your number only goes down.
       </p>
       <p className="mt-2 text-sm text-muted">Your event ticket is not affected.</p>
+      {/* A REAL BUTTON, not a styled link. Somebody using a keyboard or a screen reader has to
+          be able to reach it, and leaving a queue is an action. */}
+      <button
+        type="button"
+        onClick={onLeave}
+        disabled={busy}
+        data-testid="leave-waitlist"
+        className="mt-3 text-sm font-medium text-err underline disabled:opacity-50"
+      >
+        Leave the waitlist
+      </button>
+    </Card>
+  )
+}
+
+/** P03b, the offer ran out. */
+function Lapsed({ state, side }: { state: MyJoinState; side: string }) {
+  return (
+    <Card tone="neutral" testId="state-lapsed">
+      <h2 className="text-lg font-semibold text-fg">Offer expired</h2>
+      <p className="mt-1 text-sm text-muted">
+        {state.waitlistPosition !== null
+          ? `You did not confirm in time. You are back at #${state.waitlistPosition} on ${side}'s waitlist.`
+          : `You did not confirm in time, so the place went to the next person on ${side}'s waitlist.`}
+      </p>
     </Card>
   )
 }
 
 /** P03b, a place is being held. */
-function Offered({ state, side }: { state: MyJoinState; side: string }) {
+function Offered({ state, onAccept, onDecline, busy }: {
+  state: MyJoinState; onAccept: () => void; onDecline: () => void; busy: boolean
+}) {
   const until = state.offerExpiresAt ? new Date(state.offerExpiresAt) : null
-  const ok = until && !Number.isNaN(until.getTime())
+  const ok = until !== null && !Number.isNaN(until.getTime())
+  /* "TIME LEFT" IS WHY THE DEADLINE MEANS ANYTHING. A date on its own needs arithmetic from
+     somebody reading a phone in a Facebook browser; hours left does not.
+     
+     The clock is read ONCE, when the card mounts. Reading it during every render makes the
+     component impure, and the number would drift while the page sat open without the text ever
+     being wrong enough to notice. */
+  const [now] = useState(() => Date.now())
+  const hoursLeft = ok ? Math.max(0, Math.round((until.getTime() - now) / 3600000)) : null
+
   return (
     <Card tone="ok" testId="state-offered">
-      <h2 className="text-lg font-semibold text-fg">A place on {side} is held for you</h2>
-      {/* THE DEADLINE IS THE WHOLE MESSAGE. An offer with no visible expiry is one somebody
-          finds out about after it has gone. */}
-      <p className="mt-1 text-sm text-fg">
+      <h2 className="text-lg font-semibold text-fg">A place opened for you</h2>
+      <p className="mt-1 text-sm text-muted">
         {ok
-          ? `Take it before ${until.toLocaleString('en-US', { weekday: 'long', hour: 'numeric', minute: '2-digit' })}.`
-          : 'Take it soon: the offer expires.'}
+          ? `Confirm by ${until.toLocaleString('en-US', {
+              weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+            })}${hoursLeft !== null ? ` (time left: ${hoursLeft} h)` : ''} or it goes to the next person.`
+          : 'Confirm soon, or the place goes to the next person.'}
       </p>
-      <p className="mt-2 text-sm text-muted">
-        If you do not, the place goes to the next person on the waitlist.
-      </p>
+      <div className="mt-3 flex items-center gap-4">
+        <button
+          type="button"
+          onClick={onAccept}
+          disabled={busy}
+          data-testid="confirm-place"
+          className="rounded-md bg-button px-4 py-2 text-sm font-medium text-ink disabled:opacity-50"
+        >
+          Confirm my place
+        </button>
+        {/* A REAL BUTTON. The board draws "No thanks" as quiet text, and the issue asks for it
+            to be reachable: somebody on a keyboard or a screen reader must be able to say no. */}
+        <button
+          type="button"
+          onClick={onDecline}
+          disabled={busy}
+          data-testid="no-thanks"
+          className="text-sm text-muted underline disabled:opacity-50"
+        >
+          No thanks
+        </button>
+      </div>
     </Card>
   )
 }
