@@ -182,4 +182,30 @@ public class OverviewTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtu
             row.GetProperty("text").GetString().Should().NotMatchRegex(@"\b[a-z]+\.[a-z][A-Za-z]+\b",
                 "a machine code like plan.created must be rendered");
     }
+
+    [Fact]
+    public async Task The_activity_text_carries_no_invitee_address()
+    {
+        /* M5 (#1226): a squad leader reads this feed, and it printed the address of everybody
+         * invited to co-lead. The log keeps the address for staff; the sentence never prints it. */
+        (Person owner, Guid planId) = await SeededPlanAsync();
+        (Person sl, _) = await _f.NewPlayerAsync(planId, name: "Squad leader", unit: UnitRole.SquadLeader);
+        await _f.DbAsync(async db =>
+        {
+            foreach (string action in new[] { "staff.invite", "staff.inviteRevoked", "staff.inviteAccepted", "staff.inviteDeclined" })
+                db.PlanActivities.Add(new PlanActivity
+                {
+                    FactionPlanId = planId, AccountId = owner.Id, Action = action,
+                    Detail = "jo.invitee@example.com", Via = "web", At = _f.Clock.GetUtcNow(),
+                });
+            return await db.SaveChangesAsync();
+        });
+
+        JsonElement view = await sl.Client.GetFromJsonAsync<JsonElement>($"api/plans/{planId}/overview");
+        string raw = view.GetProperty("activity").GetRawText();
+
+        raw.Should().Contain("co-lead", "the control: the lines are still there");
+        raw.Should().NotContain("jo.invitee");
+        raw.Should().NotContain("@example.com");
+    }
 }

@@ -32,7 +32,7 @@ public sealed class StepFailure(string message) : Exception(message);
 /// has an unknown result and simply runs again. It never touches the sender's own roster row, so the
 /// owner is never re-imported with a lower role.</para>
 /// </summary>
-public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, SenderTokenService tokens, PlayerEmailService playerEmails, TimeProvider clock, ILogger<SendJobExecutor> log, IConfiguration config)
+public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, TrackingMeta meta, SenderTokenService tokens, PlayerEmailService playerEmails, TimeProvider clock, ILogger<SendJobExecutor> log, IConfiguration config)
 {
     public static readonly (string Key, string Title)[] Parts =
     [
@@ -226,7 +226,10 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Send
         // One PUT moves the game, and Tracking moves the live walk-up codes with it (EventLifecycleEndpoints.cs:61-72).
         TrackingEventDetail now = await tracking.GetEventAsync(r.Token, r.EventId, r.Ct);
         if (now.StartsAt.UtcDateTime != start.UtcDateTime)
-            await tracking.EditEventAsync(r.Token, r.EventId, new EditTrackingEvent(StartsAt: start), r.Ct);
+        {
+            (DateTimeOffset? end, string? zone) = await EndAndZoneAsync(r, start);
+            await tracking.EditEventAsync(r.Token, r.EventId, new EditTrackingEvent(StartsAt: start, EndsAt: end, TimeZone: zone), r.Ct);
+        }
 
         TrackingEventDetail after = await tracking.GetEventAsync(r.Token, r.EventId, r.Ct);
         if (after.StartsAt.UtcDateTime != start.UtcDateTime) throw new StepFailure("Tracking does not show the new start time. Retry the failed part.");
@@ -355,6 +358,18 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Send
 
     // ── 1. The game, and the co-leaders ─────────────────────────────────────────────────────────
 
+    /// <summary>
+    /// The end time and zone to send (T2), or nulls. Only when Tracking's /meta lists <c>events.endsAtTimeZone</c>:
+    /// an older Tracking ignores or rejects fields it does not know, and Planning keeps the end time itself then.
+    /// An unreachable /meta counts as "not listed", so the send goes ahead without the end rather than failing for it.
+    /// </summary>
+    private async Task<(DateTimeOffset? EndsAt, string? Zone)> EndAndZoneAsync(Run r, DateTimeOffset start)
+    {
+        if (!await meta.SupportsAsync(TrackingFeatures.EndsAtTimeZone, r.Ct)) return (null, null);
+        DateTimeOffset? end = TrackingSendPlan.EndUtc(r.Plan.EndsOn, r.Plan.EndsAtTime, r.Plan.TimeZone, start);
+        return end is null ? (null, null) : (end, r.Plan.TimeZone);
+    }
+
     private async Task<Result> GameAsync(Run r)
     {
         string name = TrackingSendPlan.GameName(r.Plan.EventName, r.Side);
@@ -390,8 +405,10 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Send
                         .Where(p => p.FactionPlanId == r.Plan.Id && p.AccountId == r.Job.SenderAccountId && p.Callsign != null)
                         .Select(p => p.Callsign).FirstOrDefaultAsync(r.Ct);
                     if (callsign is not null && TrackingCaps.Callsign("callsign", callsign) is not null) callsign = null;
+                    (DateTimeOffset? endsAt, string? zone) = await EndAndZoneAsync(r, start);
                     TrackingEventCreated made = await tracking.CreateEventAsync(r.Token,
-                        new CreateTrackingEvent(name, r.Plan.FieldName, start, 1, r.Plan.CenterLatE7, r.Plan.CenterLonE7, callsign, await PlanningLinkAsync(r)), r.Ct);
+                        new CreateTrackingEvent(name, r.Plan.FieldName, start, 1, r.Plan.CenterLatE7, r.Plan.CenterLonE7, callsign,
+                            endsAt, zone, await PlanningLinkAsync(r)), r.Ct);
                     r.Job.TrackingEventId = made.Id;
                     r.Job.SenderWireId = (int)made.MyWireId;
                 }
@@ -428,8 +445,8 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Send
      * accepts (a dev or test address does not, so it never reaches a real Tracking). */
     private async Task<TrackingPlanningLink?> PlanningLinkAsync(Run r)
     {
-        TrackingMetaAnswer? meta = await tracking.ReadMetaAsync(r.Ct);
-        if (meta is null || !meta.Features.Contains(TrackingFeatures.PlanningLink, StringComparer.OrdinalIgnoreCase)) return null;
+        TrackingMetaAnswer? answer = await tracking.ReadMetaAsync(r.Ct);
+        if (answer is null || !answer.Features.Contains(TrackingFeatures.PlanningLink, StringComparer.OrdinalIgnoreCase)) return null;
         string url = $"{(config["Planning:PublicBaseUrl"] ?? "").TrimEnd('/')}/plan/plans/{r.Plan.Id:D}";
         if (!url.StartsWith(TrackingCaps.PlanningUrlPrefix, StringComparison.Ordinal)) return null;
         string side = (r.Plan.ShortName ?? r.Plan.SideName).Trim();

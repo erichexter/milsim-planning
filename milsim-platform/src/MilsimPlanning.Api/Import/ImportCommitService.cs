@@ -22,7 +22,9 @@ public sealed class ImportCommitService(
     RecruitingService recruiting,
     INotificationQueue notifications,
     IConfiguration config,
-    IHttpContextAccessor http)
+    IHttpContextAccessor http,
+    ConfirmedEmailGate confirmed,
+    ICurrentUser me)
 {
     /// <summary>
     /// The most addresses one import may email in a single commit.
@@ -36,6 +38,18 @@ public sealed class ImportCommitService(
     /// leader got an error for an import that had worked and would try it again.</para>
     /// </summary>
     public const int MaxInvitesPerImport = 500;
+
+    /// <summary>
+    /// The most addresses one ACCOUNT may email through imports in 24 hours (#1227, M11).
+    ///
+    /// <para>The per-import cap alone is no cap: a throw-away account can make a plan and import
+    /// again. This counts across every plan the account staffs, so a new plan does not reset it.
+    /// Two full imports fit in a day, which covers a real ticket export and its correction.</para>
+    /// </summary>
+    public const int MaxInvitesPerAccountPerDay = 1000;
+
+    /// <summary>The activity action that counts mail-outs. Detail holds the number of addresses.</summary>
+    private const string InvitedAction = "roster.invited";
 
     /// <summary>
     /// THE FIELDS A ROSTER IS ALLOWED TO HOLD, and the reason this is a list rather than a habit.
@@ -146,6 +160,30 @@ public sealed class ImportCommitService(
          *
          * Refusing the whole commit is the only answer a leader can act on: either untick the
          * box, or bring a smaller file. */
+        /* A MAIL-OUT SENDS FROM OUR DOMAIN, so the sender must have proved their own address first
+         * (#1227, M11). Staff access does not need a confirmed email and Tracking does not
+         * confirm at sign-up, so without this a throw-away account mails 500 strangers.
+         * Checked only when mail would really go out: an import with the box unticked, or one that
+         * adds nobody, needs no confirmed address. */
+        if (emailInvites && addedAddresses.Count > 0)
+        {
+            await confirmed.RequireAsync(ct);
+
+            DateTimeOffset since = now.AddHours(-24);
+            List<string?> recent = await db.PlanActivities.AsNoTracking()
+                .Where(a => a.AccountId == me.AccountId && a.Action == InvitedAction && a.At > since)
+                .Select(a => a.Detail)
+                .ToListAsync(ct);
+            int sentToday = recent.Sum(d => int.TryParse(d, out int n) ? n : 0);
+            if (sentToday + addedAddresses.Count > MaxInvitesPerAccountPerDay)
+            {
+                throw new ApiProblemException(429, "dailyInviteLimit",
+                    $"You have emailed {sentToday} people in the last day. The limit is "
+                    + $"{MaxInvitesPerAccountPerDay}. Untick the box to import without email, "
+                    + "or try again tomorrow.");
+            }
+        }
+
         if (emailInvites && addedAddresses.Count > MaxInvitesPerImport)
         {
             throw new ApiProblemException(400, "tooManyInvites",
@@ -160,6 +198,9 @@ public sealed class ImportCommitService(
          * write. Called after SaveChangesAsync it stages a row nothing ever persists, so the
          * import succeeds and leaves no trace of who did it. */
         activity.Record(planId, "roster.imported", $"{added} added, {updated} updated, {places} places to claim");
+
+        if (emailInvites && addedAddresses.Count > 0)
+            activity.Record(planId, InvitedAction, addedAddresses.Count.ToString());
 
         await db.SaveChangesAsync(ct);
 

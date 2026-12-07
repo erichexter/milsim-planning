@@ -30,7 +30,7 @@ public class McpImportRosterTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
     public async Task InitializeAsync()
     {
         _f = new PlanningApiFactory(pg.ConnectionString);
-        (_owner, _planId) = await _f.NewPlanAsync(confirmOwner: true);
+        (_owner, _planId) = await _f.NewPlanAsync(confirmOwner: true, shortName: "BLUFOR");
         _bot = _f.ClientWith(_f.Tracking.ApiToken(_owner.Id, _owner.Email, name: "Claude", scope: "write"));
     }
 

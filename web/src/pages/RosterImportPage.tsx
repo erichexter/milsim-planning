@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { Check, FileText } from 'lucide-react'
+import { ClaimLinks } from '@/components/ClaimLinks'
 import { Button, Card, Note } from '@/components/ui'
 import { ColumnMatchTable } from '@/components/ColumnMatch'
 import { ApiError, get } from '@/lib/api'
@@ -266,6 +267,7 @@ export function RosterImportPage() {
               ? `The ${short} link is on its way to ${result.emailed} ${result.emailed === 1 ? 'player' : 'players'}.`
               : 'Nobody was emailed. Share the link when you are ready.'}
           </p>
+          <ClaimLinks links={result.links} />
           <Button className="mt-4" onClick={() => navigate(`/plans/${planId}/roster`)}>Back to the roster</Button>
         </Card>
       )}
