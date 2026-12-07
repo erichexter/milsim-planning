@@ -68,6 +68,22 @@ public sealed record SendOnHoldJob(string SenderEmail, string SideName, string R
 /// </summary>
 public sealed record SendReminderJob(string SideName, string HelpUrl, IReadOnlyList<string> RecipientEmails) : NotificationJob;
 
+/// <summary>
+/// A leader's answer, or a freed place, reaches somebody who joined through the link (#1232, M9).
+///
+/// <para>The join screens say "we email you". This is that email. <see cref="Kind"/> is one of
+/// <c>approved</c>, <c>waitlisted</c>, <c>offered</c> or <c>declined</c>. <see cref="OfferExpiresAt"/> is set
+/// only for an offer, because the offer is the one answer that lapses if nobody reads it.</para>
+/// </summary>
+public sealed record JoinDecisionJob(
+    string RecipientEmail,
+    string RecipientName,
+    string SideName,
+    string EventName,
+    string Kind,
+    DateTimeOffset? OfferExpiresAt,
+    string? JoinUrl) : NotificationJob;
+
 public interface INotificationQueue
 {
     ValueTask EnqueueAsync(NotificationJob job, CancellationToken ct = default);
