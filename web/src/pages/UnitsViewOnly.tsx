@@ -19,7 +19,7 @@ import { cn } from '@/lib/utils'
  * collapsed row with its counts, so a 5-platoon side does not push the leader's squads off the screen.
  */
 
-const isRole = (p: UnitPlayer, words: string) => (p.role ?? '').toLowerCase().includes(words)
+const isRole = (p: UnitPlayer, unitRole: 'SquadLeader' | 'PlatoonLeader') => p.unitRole === unitRole
 
 function SquadBlock({ squad }: { squad: UnitSquad }) {
   const count = squad.players.length
@@ -43,7 +43,7 @@ function SquadBlock({ squad }: { squad: UnitSquad }) {
             <li key={p.id} className="flex items-center gap-3 py-1.5">
               <span className="w-20 shrink-0 font-mono text-[12px] font-semibold uppercase tracking-wide text-fg">{p.callsign ?? '—'}</span>
               <span className="min-w-0 flex-1 truncate text-[13px] text-muted">{p.name}</span>
-              {isRole(p, 'squad leader') && (
+              {isRole(p, 'SquadLeader') && (
                 <span className="rounded bg-ok/15 px-1 text-[10px] font-bold uppercase text-ok">SL</span>
               )}
             </li>
@@ -55,7 +55,7 @@ function SquadBlock({ squad }: { squad: UnitSquad }) {
 }
 
 function leaderOf(platoon: UnitPlatoon): UnitPlayer | undefined {
-  return [...platoon.hqPlayers, ...platoon.squads.flatMap((s) => s.players)].find((p) => isRole(p, 'platoon leader'))
+  return [...platoon.hqPlayers, ...platoon.squads.flatMap((s) => s.players)].find((p) => isRole(p, 'PlatoonLeader'))
 }
 
 function playersIn(platoon: UnitPlatoon): number {
