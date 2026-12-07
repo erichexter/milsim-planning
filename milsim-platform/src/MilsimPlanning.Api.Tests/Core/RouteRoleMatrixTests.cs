@@ -320,6 +320,7 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         ["PUT api/plans/{planId:guid}/players/{playerId:guid}/platoon"] = s => new { platoonId = s.PlatoonId },
         ["PUT api/plans/{planId:guid}/players/{playerId:guid}/squad"] = s => new { squadId = s.SquadId },
         ["PATCH api/plans/{planId:guid}/players/{playerId:guid}/role"] = _ => new { role = "SquadLeader" },
+        ["PATCH api/plans/{planId:guid}/players/{playerId:guid}/unit-role"] = _ => new { unitRole = "player" },
         ["POST api/plans/{planId:guid}/players/bulk-assign"] = s =>
             new { playerIds = new[] { s.PlayerRowId }, destination = s.SquadId.ToString() },
         ["POST api/plans/{planId:guid}/change-requests"] = _ => new { note = "Please move me." },

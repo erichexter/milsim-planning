@@ -474,6 +474,66 @@ public class SendJobTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtur
         (await _f.DbAsync(db => db.SendJobs.CountAsync(j => j.FactionPlanId == _planId && j.State != SendJobState.Done))).Should().Be(0);
     }
 
+    // ── A side is sent once; a stopped send is never stranded (#1268) ─────────────────────────────
+
+    [Fact]
+    public async Task A_second_send_is_refused_after_the_side_is_in_Tracking_and_makes_no_second_game()
+    {
+        await StartAsync();
+        (await WaitAsync("done", "stopped")).GetProperty("state").GetString().Should().Be("done");
+        Guid game = TheGame();
+
+        HttpResponseMessage again = await _owner.Client.PostAsJsonAsync(Route(), new { });
+        again.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await again.ReasonAsync()).Should().Be("alreadySent");
+        _game.GameIds().Should().Equal(game);   // still one game
+        (await _f.DbAsync(db => db.SendJobs.CountAsync(j => j.FactionPlanId == _planId))).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_withdrawn_side_cannot_be_sent_again_and_no_ended_game_is_adopted()
+    {
+        await _f.DbAsync(async db =>
+        {
+            (await db.FactionPlans.SingleAsync(p => p.Id == _planId)).Status = PlanStatus.Ended;
+            await db.SaveChangesAsync();
+            return 0;
+        });
+        HttpResponseMessage res = await _owner.Client.PostAsJsonAsync(Route(), new { });
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await res.ReasonAsync()).Should().Be("planEnded");
+        (await _f.DbAsync(db => db.SendJobs.CountAsync(j => j.FactionPlanId == _planId))).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_stopped_send_whose_sender_left_the_staff_is_cancelled_by_the_owner_and_the_side_can_send_again()
+    {
+        _game.Inject("POST units", 0, Fault.Error500, times: 99);
+        await StartAsync(who: _side.Atlas.Client);
+        await WaitAsync("stopped");
+
+        // Control: while the sender is still staff, the owner has nothing to cancel, and the lock holds.
+        (await _owner.Client.DeleteAsync(Route("/schedule"))).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await _owner.Client.PostAsJsonAsync(Route(), new { })).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        (await _owner.Client.DeleteAsync($"api/plans/{_planId}/staff/{_side.Atlas.Id}")).IsSuccessStatusCode.Should().BeTrue();
+
+        // The owner cannot retry (the job runs as the sender), and the answer names the way out.
+        HttpResponseMessage retry = await _owner.Client.PostAsync(Route("/retry"), null);
+        retry.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await retry.Content.ReadAsStringAsync()).Should().Contain("can cancel the send");
+        HttpResponseMessage locked = await _owner.Client.PostAsJsonAsync(Route(), new { });
+        (await locked.Content.ReadAsStringAsync()).Should().Contain("no longer leads this side");
+
+        // The owner cancels it. (The route needs the owner role: RequireAsync Owner.)
+        (await _owner.Client.DeleteAsync(Route("/schedule"))).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await _f.DbAsync(db => db.SendJobs.CountAsync(j => j.FactionPlanId == _planId))).Should().Be(0);
+
+        _game.ClearFaults();
+        await StartAsync();   // the side is free again
+        (await WaitAsync("done", "stopped")).GetProperty("state").GetString().Should().Be("done");   // finish it, so no send runs on after the test
+    }
+
     // ── Who may start one, and when ──────────────────────────────────────────────────────────────
 
     [Fact]
