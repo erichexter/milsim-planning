@@ -22,6 +22,7 @@ import { CoLeaderInvitePage } from '@/pages/CoLeaderInvitePage'
 import { FactionSettingsPage } from '@/pages/FactionSettingsPage'
 import { RecruitingPage } from '@/pages/RecruitingPage'
 import { RosterPage } from '@/pages/RosterPage'
+import { RadioPage } from '@/pages/RadioPage'
 import { AnnouncementsPage } from '@/pages/AnnouncementsPage'
 
 export const makeQueryClient = () =>
@@ -74,6 +75,8 @@ export const routes: RouteObject[] = [
           /* C03b (#1002). The plan sidebar around it is #1009's. */
           { path: '/plans/:planId/recruiting/places', element: <PlacesToClaimPage /> },
           { path: '/plans/:planId/roster', element: <RosterPage /> },
+          /* CM2 (#1032). The plan sidebar around it is #1009's. */
+          { path: '/plans/:planId/radio', element: <RadioPage /> },
           /* CM1 (#1034). The plan sidebar around it is #1009's. */
           { path: '/plans/:planId/announcements', element: <AnnouncementsPage /> },
           { path: '/confirm-email', element: <ConfirmEmailPage /> },

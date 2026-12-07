@@ -131,4 +131,16 @@ public class FactionPlan
     public ICollection<InfoSection> InfoSections { get; set; } = [];
     public ICollection<MapResource> MapResources { get; set; } = [];
     public ICollection<NotificationBlast> NotificationBlasts { get; set; } = [];
+    public ICollection<RadioNet> RadioNets { get; set; } = [];
+
+    // ── Radio (CM2, #1032) ────────────────────────────────────────────────────────────────────
+
+    /// <summary>Which legal channel list the side uses: <c>US</c> or <c>EU</c> (Q14).</summary>
+    public string RadioRegion { get; set; } = "US";
+
+    /// <summary>
+    /// The event's own marshal net (for example <c>MURS1</c>), which the side must keep clear of.
+    /// Null when the leader has not said. It is the event's channel, not the side's.
+    /// </summary>
+    public string? MarshalChannel { get; set; }
 }

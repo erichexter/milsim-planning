@@ -28,6 +28,7 @@ public class AppDbContext : DbContext
     public DbSet<UploadSlot> UploadSlots => Set<UploadSlot>();
     public DbSet<NotificationBlast> NotificationBlasts => Set<NotificationBlast>();
     public DbSet<RosterChangeRequest> RosterChangeRequests => Set<RosterChangeRequest>();
+    public DbSet<RadioNet> RadioNets => Set<RadioNet>();
 
     /// <summary>One row per MCP tool call (#984). Separate from the plan activity log: see McpToolCall.</summary>
     public DbSet<McpToolCall> McpToolCalls => Set<McpToolCall>();
@@ -73,6 +74,8 @@ public class AppDbContext : DbContext
             e.Property(p => p.OpforColor).HasMaxLength(7);
             e.Property(p => p.OpforLeaderEmail).HasMaxLength(320);
             e.Property(p => p.JoinSlug).HasMaxLength(80);
+            e.Property(p => p.RadioRegion).HasMaxLength(8).HasDefaultValue("US");
+            e.Property(p => p.MarshalChannel).HasMaxLength(16);
 
             /* THE SLUG IS GLOBALLY UNIQUE, because it is the whole address: /plan/join/<slug>
              * names one side and nothing else. Filtered, because most plans have no link yet. */
@@ -228,6 +231,15 @@ public class AppDbContext : DbContext
         {
             e.HasOne(r => r.FactionPlan).WithMany(f => f.MapResources).HasForeignKey(r => r.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(r => new { r.FactionPlanId, r.Order });
+        });
+
+        builder.Entity<RadioNet>(e =>
+        {
+            e.Property(n => n.Name).HasMaxLength(32);
+            e.Property(n => n.PrimaryChannel).HasMaxLength(16);
+            e.Property(n => n.AlternateChannel).HasMaxLength(16);
+            e.HasIndex(n => new { n.FactionPlanId, n.Order });
+            e.HasOne(n => n.FactionPlan).WithMany(p => p.RadioNets).HasForeignKey(n => n.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<NotificationBlast>(e =>

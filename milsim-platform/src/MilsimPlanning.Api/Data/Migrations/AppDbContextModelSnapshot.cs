@@ -272,6 +272,10 @@ namespace MilsimPlanning.Api.Data.Migrations
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)");
 
+                    b.Property<string>("MarshalChannel")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
                     b.Property<string>("OpforColor")
                         .HasMaxLength(7)
                         .HasColumnType("character varying(7)");
@@ -287,6 +291,13 @@ namespace MilsimPlanning.Api.Data.Migrations
 
                     b.Property<int?>("OpforSize")
                         .HasColumnType("integer");
+
+                    b.Property<string>("RadioRegion")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasDefaultValue("US");
 
                     b.Property<string>("ShortName")
                         .HasMaxLength(32)
@@ -693,6 +704,48 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.ToTable("Platoons");
                 });
 
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.RadioNet", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AlternateChannel")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("FactionPlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("PlatoonId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PrimaryChannel")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid?>("SquadId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FactionPlanId", "Order");
+
+                    b.ToTable("RadioNets");
+                });
+
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.RosterChangeRequest", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1035,6 +1088,17 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Navigation("FactionPlan");
                 });
 
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.RadioNet", b =>
+                {
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.FactionPlan", "FactionPlan")
+                        .WithMany("RadioNets")
+                        .HasForeignKey("FactionPlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("FactionPlan");
+                });
+
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.RosterChangeRequest", b =>
                 {
                     b.HasOne("MilsimPlanning.Api.Data.Entities.EventPlayer", "EventPlayer")
@@ -1109,6 +1173,8 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Navigation("Platoons");
 
                     b.Navigation("Players");
+
+                    b.Navigation("RadioNets");
 
                     b.Navigation("Staff");
                 });
