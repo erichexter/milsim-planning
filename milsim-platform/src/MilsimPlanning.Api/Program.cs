@@ -260,10 +260,10 @@ app.MapGet("/join/{slug}", async (
          * edge proxy the request Host arrives without its port and the scheme can arrive as
          * http, so building the URL from the request gave "http://127.0.0.1/..." and the card
          * would never load. The rest of the app already reads this setting. */
-        string origin = (cfg["Planning:PublicBaseUrl"]
-            ?? $"{http.Request.Scheme}://{http.Request.Host}{http.Request.PathBase}").TrimEnd('/');
+        string origin = MilsimPlanning.Api.Infrastructure.PublicUrls.PlanBase(cfg,
+            $"{http.Request.Scheme}://{http.Request.Host}{http.Request.PathBase}");
         html = MilsimPlanning.Api.Share.ShareService.Inject(
-            html, card, $"{origin}/plan/join/{slug}", $"{origin}/plan/join/{slug}/card.png");
+            html, card, MilsimPlanning.Api.Infrastructure.PublicUrls.JoinPage(origin, slug), MilsimPlanning.Api.Infrastructure.PublicUrls.JoinPage(origin, slug) + "/card.png");
     }
 
     http.Response.Headers.CacheControl = "no-cache";

@@ -385,7 +385,7 @@ public sealed class RecruitingService(
         string? baseUrl = config["Planning:PublicBaseUrl"]?.TrimEnd('/');
         string? url = string.IsNullOrWhiteSpace(baseUrl) || plan.JoinSlug is null
             ? null
-            : $"{baseUrl}/plan/join/{plan.JoinSlug}";
+            : PublicUrls.JoinPage(baseUrl, plan.JoinSlug);
 
         await notifications.EnqueueAsync(new JoinDecisionJob(
             row.Email, row.Name, plan.ShortName ?? plan.SideName, plan.EventName,

@@ -94,8 +94,7 @@ public sealed partial class PlanningMcpTools
     /// <summary>The plan's page, for the copies: the public base when configured, else this request's own origin.</summary>
     private string PlanLink(Guid planId)
     {
-        string? configured = Service<IConfiguration>()["Planning:PublicBaseUrl"];
-        string root = (configured ?? $"{Http.Request.Scheme}://{Http.Request.Host}{Http.Request.PathBase}").TrimEnd('/');
-        return $"{root}/plans/{planId}";
+        string root = Infrastructure.PublicUrls.PlanBase(Service<IConfiguration>(), $"{Http.Request.Scheme}://{Http.Request.Host}{Http.Request.PathBase}");
+        return Infrastructure.PublicUrls.PlanPage(root, planId);
     }
 }
