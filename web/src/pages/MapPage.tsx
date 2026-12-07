@@ -227,7 +227,7 @@ function AoPreview({ ring }: { ring: [number, number][] | null }) {
   const W = 560, H = 342
   const p = ring ? preview(ring, W, H) : null
   return (
-    <div className="overflow-hidden rounded-[10px] border border-line bg-raised" data-testid="ao-preview">
+    <div className="self-start overflow-hidden rounded-[10px] border border-line bg-raised" data-testid="ao-preview">
       <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full" role="img" aria-label="The AO over satellite imagery">
         {p?.tiles.map((t) => <image key={t.key} href={t.href} x={t.x} y={t.y} width={256} height={256} />)}
         {p && <polygon points={p.ring} fill="rgba(250, 204, 21, 0.08)" stroke="#FACC15" strokeWidth={3} strokeLinejoin="round" />}
