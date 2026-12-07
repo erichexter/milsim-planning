@@ -243,6 +243,7 @@ public class AppDbContext : DbContext
             e.HasOne(r => r.FactionPlan).WithMany().HasForeignKey(r => r.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(r => new { r.EventPlayerId, r.Status });
             e.HasIndex(r => new { r.FactionPlanId, r.Status });
+            e.Property(r => r.Kind).HasMaxLength(16).HasDefaultValue("other");
         });
     }
 }

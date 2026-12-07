@@ -26,6 +26,10 @@ public sealed class ChangeRequestsController(RosterChangeRequestService requests
         return NoContent();
     }
 
+    /// <summary>R05: waiting, approved and denied. Staff decide; platoon and squad leaders see their own unit's.</summary>
+    [HttpGet("change-requests/board")]
+    public Task<ChangeRequestBoard> Board(Guid planId, CancellationToken ct) => requests.BoardAsync(planId, ct);
+
     [HttpGet("change-requests")]
     public Task<List<PendingChangeRequestDto>> Pending(Guid planId, CancellationToken ct) => requests.ListPendingAsync(planId, ct);
 

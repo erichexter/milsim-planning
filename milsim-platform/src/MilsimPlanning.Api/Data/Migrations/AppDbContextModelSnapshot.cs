@@ -711,6 +711,13 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Property<Guid>("FactionPlanId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("other");
+
                     b.Property<string>("Note")
                         .IsRequired()
                         .HasColumnType("text");
@@ -720,6 +727,12 @@ namespace MilsimPlanning.Api.Data.Migrations
 
                     b.Property<int>("Status")
                         .HasColumnType("integer");
+
+                    b.Property<Guid?>("TargetPlatoonId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("TargetSquadId")
+                        .HasColumnType("uuid");
 
                     b.HasKey("Id");
 
