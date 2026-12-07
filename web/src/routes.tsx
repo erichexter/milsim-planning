@@ -39,6 +39,7 @@ import { MapPage } from '@/pages/MapPage'
 import { PlayerMapPage } from '@/pages/PlayerMapPage'
 import { SendPage } from '@/pages/SendPage'
 import { TrackingPage } from '@/pages/TrackingPage'
+import { GameDayPage } from '@/pages/GameDayPage'
 import { UnitsPage } from '@/pages/UnitsPage'
 import { BriefingPage } from '@/pages/BriefingPage'
 import { BriefingRoute } from '@/pages/BriefingRoute'
@@ -138,6 +139,8 @@ export const routes: RouteObject[] = [
               { path: 'briefing/print', element: <BriefingPrintPage /> },
               /* G03 (#1056): the side in Tracking, with the counts Tracking really has. Staff only: the API refuses a unit leader, and E03 shows. */
               { path: 'tracking', element: <RequireStaff><TrackingPage /></RequireStaff> },
+              /* G05 (#1069): who checked in to Tracking, from game day only. Staff only. */
+              { path: 'game-day', element: <RequireStaff><GameDayPage /></RequireStaff> },
             ],
           },
           /* C03 and C03c (#1001), step 3 of Plan my side. It is a WIZARD step, not a
