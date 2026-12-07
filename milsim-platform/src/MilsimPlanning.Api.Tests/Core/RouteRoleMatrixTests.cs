@@ -68,7 +68,9 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         Guid PlanId, Person Owner, Guid SectionId, Guid AttachmentId, Guid MapId,
         Guid ChangeRequestId, Guid PlatoonId, Guid SquadId, Guid PlayerRowId, Person Player,
         /// <summary>A co-leader who really is on this plan, for the {accountId} routes (#1010).</summary>
-        Guid CoLeaderAccountId);
+        Guid CoLeaderAccountId,
+        /// <summary>A sent announcement, for the per-recipient results route (#1034).</summary>
+        Guid BlastId);
 
     private List<Route> PlanRoutes()
     {
@@ -132,8 +134,17 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
             return a.Id;
         });
 
+        // A sent announcement. Straight in, so seeding the matrix queues no email.
+        Guid blastId = await _f.DbAsync(async db =>
+        {
+            var b = new NotificationBlast { Id = Guid.NewGuid(), FactionPlanId = planId, Subject = "Seed", Body = "Seed", SentAt = DateTime.UtcNow };
+            db.NotificationBlasts.Add(b);
+            await db.SaveChangesAsync();
+            return b.Id;
+        });
+
         return new Seed(planId, owner, sectionId, attachmentId, mapId, changeRequestId,
-                        platoonId, squadId, rowId, player, coLeader.Id);
+                        platoonId, squadId, rowId, player, coLeader.Id, blastId);
     }
 
     /// <summary>
@@ -284,6 +295,7 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         /* A REAL row id, not a random one. With a random id the owner also gets 404, and "404 for
          * everybody" reads as a refusal while proving nothing about the caller's role (#1003). */
         url = Replace(url, "rowId", s.PlayerRowId);
+        url = Replace(url, "blastId", s.BlastId);
         url = Replace(url, "resourceId", s.MapId);
         url = Replace(url, "uploadId", Guid.NewGuid());
         // `{id:guid}` means whatever the controller's own resource is: a map under map-resources,
@@ -444,7 +456,7 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         (Person owner, Guid planId) = await _f.NewPlanAsync();
         Person coLeader = await _f.NewCoLeaderAsync(planId);
         Seed s = new(planId, owner, Guid.Empty, Guid.Empty, Guid.Empty, Guid.Empty,
-                     Guid.Empty, Guid.Empty, Guid.Empty, owner, coLeader.Id);
+                     Guid.Empty, Guid.Empty, Guid.Empty, owner, coLeader.Id, Guid.Empty);
 
         (await coLeader.Client.PutAsJsonAsync($"api/plans/{s.PlanId}",
             new { eventName = "OP: KESTREL RIDGE II", sideName = "Task Force Raven" }))

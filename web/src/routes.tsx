@@ -24,6 +24,7 @@ import { RecruitingPage } from '@/pages/RecruitingPage'
 import { RosterPage } from '@/pages/RosterPage'
 import { RosterImportPage } from '@/pages/RosterImportPage'
 import { PlanStepPeoplePage } from '@/pages/PlanStepPeoplePage'
+import { AnnouncementsPage } from '@/pages/AnnouncementsPage'
 
 export const makeQueryClient = () =>
   new QueryClient({
@@ -83,6 +84,8 @@ export const routes: RouteObject[] = [
            * who lands on /plans/new/people after the draft was cleared matches here with the id
            * "new" and is sent back to step 1 rather than shown a broken screen. */
           { path: '/plans/:planId/people', element: <PlanStepPeoplePage /> },
+          /* CM1 (#1034). The plan sidebar around it is #1009's. */
+          { path: '/plans/:planId/announcements', element: <AnnouncementsPage /> },
           { path: '/confirm-email', element: <ConfirmEmailPage /> },
           { path: '/settings', element: <Navigate to="/settings/account" replace /> },
           { path: '/settings/account', element: <AccountSettingsPage /> },
