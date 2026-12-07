@@ -70,13 +70,17 @@ builder.Services.AddScoped<EmailConfirmationService>();
 
 // ── Plans ────────────────────────────────────────────────────────────────────
 builder.Services.AddScoped<IActivityLog, ActivityLog>();
+builder.Services.AddScoped<ActivityService>();
+builder.Services.AddScoped<McpConfirm>();
 builder.Services.AddScoped<FactionPlanService>();
+builder.Services.AddScoped<PlanCreation>();
 builder.Services.AddScoped<RosterService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Import.ImportService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Import.ImportCommitService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Import.ClaimService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Staff.StaffService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Roster.RosterListService>();
+builder.Services.AddScoped<MilsimPlanning.Api.Share.ShareService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Recruiting.RecruitingService>();
 builder.Services.AddScoped<HierarchyService>();
 builder.Services.AddScoped<ContentService>();
@@ -156,6 +160,58 @@ app.UseAuthorization();
 app.MapControllers();
 app.MapProtectedResourceMetadata();
 app.MapMcp("/mcp").RequireAuthorization().RequireRateLimiting(RateLimits.Mcp);
+
+/* THE LINK PREVIEW (#1004). A scraper never runs JavaScript, so the join URL has to carry its
+ * tags in the HTML that is sent. These two routes come BEFORE the single page app fallback,
+ * because that fallback answers everything.
+ *
+ * The page a person gets is the same page, with a bigger head. Serving a scraper something
+ * different from a person is cloaking, and Facebook treats it as such. */
+app.MapGet("/join/{slug}", async (
+    string slug,
+    MilsimPlanning.Api.Share.ShareService share,
+    IWebHostEnvironment env,
+    IConfiguration cfg,
+    HttpContext http,
+    CancellationToken ct) =>
+{
+    string indexPath = Path.Combine(env.WebRootPath ?? "wwwroot", "index.html");
+    if (!File.Exists(indexPath)) return Results.NotFound();
+    string html = await File.ReadAllTextAsync(indexPath, ct);
+
+    MilsimPlanning.Api.Share.ShareCard? card = await share.CardAsync(slug, ct);
+    /* AN UNKNOWN SLUG STILL SERVES THE APP. The page itself says the link is closed or wrong,
+     * in the product's own words. A 404 here would show the browser's error page instead. */
+    if (card is not null)
+    {
+        /* THE CONFIGURED PUBLIC URL, not the request's own host.
+         *
+         * Facebook fetches og:image from whatever this says, from its own servers. Behind the
+         * edge proxy the request Host arrives without its port and the scheme can arrive as
+         * http, so building the URL from the request gave "http://127.0.0.1/..." and the card
+         * would never load. The rest of the app already reads this setting. */
+        string origin = (cfg["Planning:PublicBaseUrl"]
+            ?? $"{http.Request.Scheme}://{http.Request.Host}{http.Request.PathBase}").TrimEnd('/');
+        html = MilsimPlanning.Api.Share.ShareService.Inject(
+            html, card, $"{origin}/plan/join/{slug}", $"{origin}/plan/join/{slug}/card.png");
+    }
+
+    http.Response.Headers.CacheControl = "no-cache";
+    return Results.Content(html, "text/html; charset=utf-8");
+}).AllowAnonymous();
+
+app.MapGet("/join/{slug}/card.png", async (
+    string slug,
+    MilsimPlanning.Api.Share.ShareService share,
+    CancellationToken ct) =>
+{
+    MilsimPlanning.Api.Share.ShareCard? card = await share.CardAsync(slug, ct);
+    if (card is null) return Results.NotFound();
+    /* Scrapers cache the picture hard, and the side colour rarely changes. An hour is long
+     * enough to save the work and short enough that a colour change shows up the same day. */
+    return Results.File(
+        MilsimPlanning.Api.Share.PreviewImage.Png(card.SideColor), "image/png");
+}).AllowAnonymous();
 
 // Unknown API paths answer JSON 404; everything else under /plan is the single-page app.
 app.MapFallback("/api/{**rest}", () => Results.Json(new { error = "Not found.", reason = "notFound" }, statusCode: 404));

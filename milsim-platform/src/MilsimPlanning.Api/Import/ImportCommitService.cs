@@ -4,6 +4,7 @@ using MilsimPlanning.Api.Data;
 using MilsimPlanning.Api.Data.Entities;
 using MilsimPlanning.Api.Infrastructure;
 using MilsimPlanning.Api.Notifications;
+using MilsimPlanning.Api.Plans;
 using MilsimPlanning.Api.Recruiting;
 using MilsimPlanning.Import;
 
@@ -16,6 +17,7 @@ namespace MilsimPlanning.Api.Import;
 public sealed class ImportCommitService(
     AppDbContext db,
     IPlanAccess access,
+    IActivityLog activity,
     TimeProvider clock,
     RecruitingService recruiting,
     INotificationQueue notifications,
@@ -150,6 +152,14 @@ public sealed class ImportCommitService(
                 $"That would email {addedAddresses.Count} people. Untick the box to import "
                 + "without email, or import a smaller file.");
         }
+
+        /* In the plan's activity with the change, so staff can see who imported and how: "web", or
+         * "AI assistant (token name)" when the MCP tool import_roster did it (#1016, #1018).
+         *
+         * BEFORE the save, not after. Record only ADDS the entity to the context; it does not
+         * write. Called after SaveChangesAsync it stages a row nothing ever persists, so the
+         * import succeeds and leaves no trace of who did it. */
+        activity.Record(planId, "roster.imported", $"{added} added, {updated} updated, {places} places to claim");
 
         await db.SaveChangesAsync(ct);
 

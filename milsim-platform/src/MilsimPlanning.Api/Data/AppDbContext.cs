@@ -31,6 +31,8 @@ public class AppDbContext : DbContext
 
     /// <summary>One row per MCP tool call (#984). Separate from the plan activity log: see McpToolCall.</summary>
     public DbSet<McpToolCall> McpToolCalls => Set<McpToolCall>();
+    /// <summary>Previews waiting for a confirm call (#1016). Hashes only.</summary>
+    public DbSet<McpConfirmation> McpConfirmations => Set<McpConfirmation>();
     /// <summary>One row per blast recipient (#975): who it was for, and what happened.</summary>
     public DbSet<EmailDelivery> EmailDeliveries => Set<EmailDelivery>();
     /// <summary>AI assistant tokens made in Settings (#1015). Hashes only.</summary>
@@ -141,6 +143,15 @@ public class AppDbContext : DbContext
             e.HasIndex(c => new { c.FactionPlanId, c.At });
             e.Property(c => c.Tool).HasMaxLength(100);
             e.Property(c => c.Via).HasMaxLength(200);
+        });
+
+        builder.Entity<McpConfirmation>(e =>
+        {
+            e.Property(c => c.TokenHash).HasMaxLength(64);
+            e.Property(c => c.Tool).HasMaxLength(100);
+            e.Property(c => c.ArgumentsHash).HasMaxLength(64);
+            e.Property(c => c.PlanStamp).HasMaxLength(64);
+            e.HasIndex(c => c.TokenHash).IsUnique();
         });
 
         builder.Entity<PersonalAccessToken>(e =>
