@@ -19,6 +19,22 @@ public static class SendDiff
 {
     private const string MapAgain = "Map changed: players are told to download the event map again.";
 
+    // Tracking has no route to edit or remove a point, and none to edit a zone (airsoft-app GameplanEndpoints.cs, ZoneEndpoints.cs).
+    // Sending a changed point would add a second one beside the old. So only a NEW point or zone is sendable; the rest shows greyed.
+    private const string NoEdit = "Tracking cannot edit or remove this yet. Stays in Planning.";
+
+    /// <summary>
+    /// What Tracking's /meta allows (#1066). A unit rename needs <c>units.rename</c> (T5), the Event briefing needs
+    /// <c>events.briefing</c> (T1). Without the feature the row stays on the list, greyed, with the reason, and is not counted.
+    /// Not being able to ask /meta counts as "no": a leader is never promised a send that could not be made.
+    /// </summary>
+    public static List<SendChange> Gate(IEnumerable<SendChange> changes, bool canRename, bool canBriefing, string side) => [.. changes.Select(c => c.Kind switch
+    {
+        "unitRename" when canRename => c with { Sendable = true, Detail = $"The new name goes to {side}'s game." },
+        "briefing" when !canBriefing => c with { Sendable = false, Detail = "Tracking cannot take the Event briefing yet. Stays in Planning." },
+        _ => c,
+    })];
+
     public static List<SendChange> Compute(SentState then, SentState now, string side)
     {
         var all = new List<SendChange>();
@@ -160,22 +176,22 @@ public static class SendDiff
         foreach (SentPoint p in now.Points)
         {
             if (!before.TryGetValue(p.Id, out SentPoint? was)) yield return new SendChange($"point:{p.Id}", "point", $"New point: {p.Name} ({p.Audience})", MapAgain);
-            else if (was with { Audience = p.Audience } != p) yield return new SendChange($"point:{p.Id}", "point", $"Point changed: {p.Name} ({p.Audience})", MapAgain);
+            else if (was with { Audience = p.Audience } != p) yield return new SendChange($"point:{p.Id}", "point", $"Point changed: {p.Name} ({p.Audience})", NoEdit, false);
         }
         HashSet<Guid> here = now.Points.Select(p => p.Id).ToHashSet();
         foreach (SentPoint was in then.Points.Where(p => !here.Contains(p.Id)))
-            yield return new SendChange($"point:{was.Id}", "point", $"Point removed: {was.Name}", MapAgain);
+            yield return new SendChange($"point:{was.Id}", "point", $"Point removed: {was.Name}", NoEdit, false);
 
         Dictionary<Guid, SentZone> zb = then.Zones.ToDictionary(z => z.Id);
         foreach (SentZone z in now.Zones)
         {
             if (!zb.TryGetValue(z.Id, out SentZone? was)) yield return new SendChange($"zone:{z.Id}", "zone", $"New zone: {z.Label} ({z.Audience})", MapAgain);
             else if (was.Label != z.Label || was.Type != z.Type || was.Audience != z.Audience || SameShape(was.Polygon, z.Polygon) is not true)
-                yield return new SendChange($"zone:{z.Id}", "zone", $"Zone changed: {z.Label} ({z.Audience})", MapAgain);
+                yield return new SendChange($"zone:{z.Id}", "zone", $"Zone changed: {z.Label} ({z.Audience})", NoEdit, false);
         }
         HashSet<Guid> zh = now.Zones.Select(z => z.Id).ToHashSet();
         foreach (SentZone was in then.Zones.Where(z => !zh.Contains(z.Id)))
-            yield return new SendChange($"zone:{was.Id}", "zone", $"Zone removed: {was.Label}", MapAgain);
+            yield return new SendChange($"zone:{was.Id}", "zone", $"Zone removed: {was.Label}", NoEdit, false);
     }
 
     // ── Units ───────────────────────────────────────────────────────────────────────────────────
@@ -185,7 +201,7 @@ public static class SendDiff
         Dictionary<Guid, SentUnit> before = then.Units.ToDictionary(u => u.Id);
         foreach (SentUnit u in now.Units)
         {
-            if (!before.TryGetValue(u.Id, out SentUnit? was)) yield return new SendChange($"unit:{u.Id}", "unitAdd", $"New unit: {u.Name}", "The unit is made in the game when its first player is sent.");
+            if (!before.TryGetValue(u.Id, out SentUnit? was)) yield return new SendChange($"unit:{u.Id}", "unitAdd", $"New unit: {u.Name}", "The unit is made in the game when its first player is sent.", false);
             else if (was.Name != u.Name)
                 // Tracking has no rename yet (T5, #1066). It shows greyed and is not counted, so a leader sees it and is not promised it.
                 yield return new SendChange($"unit:{u.Id}", "unitRename", $"Unit renamed: {was.Name} → {u.Name}", "Tracking cannot rename a unit yet. Stays in Planning.", false);

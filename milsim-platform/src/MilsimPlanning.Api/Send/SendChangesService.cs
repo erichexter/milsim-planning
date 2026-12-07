@@ -26,8 +26,12 @@ public sealed record SendChangesView(bool HasBaseline, DateTimeOffset? Since, st
 /// plan that is not Done. So a first send and an update cannot run together, and this view reads the same row
 /// to say who holds it.</para>
 /// </summary>
-public sealed class SendChangesService(AppDbContext db, IPlanAccess access, ICurrentUser me, SendJobService sends)
+public sealed class SendChangesService(AppDbContext db, IPlanAccess access, ICurrentUser me, SendJobService sends, TrackingMeta meta)
 {
+    /// <summary>The list as a leader may use it now: the plain diff, then the rows Tracking's /meta turns on or off (#1066).</summary>
+    public async Task<List<SendChange>> ListAsync(SentState then, SentState now, string side, CancellationToken ct) =>
+        SendDiff.Gate(SendDiff.Compute(then, now, side), await meta.SupportsAsync(TrackingFeatures.UnitsRename, ct), await meta.SupportsAsync(TrackingFeatures.Briefing, ct), side);
+
     public async Task<SendChangesView> ChangesAsync(Guid planId, CancellationToken ct)
     {
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
@@ -44,7 +48,7 @@ public sealed class SendChangesService(AppDbContext db, IPlanAccess access, ICur
         if (last is null || then is null) return new SendChangesView(false, null, side, 0, [], gate);
 
         SentState now = await SentState.BuildAsync(db, plan, then.SenderEmail, ct);
-        List<SendChange> changes = SendDiff.Compute(then, now, side);
+        List<SendChange> changes = await ListAsync(then, now, side, ct);
         return new SendChangesView(true, last.FinishedAt, side, SendDiff.Count(changes), changes, gate);
     }
 

@@ -5,8 +5,8 @@ import { AlertTriangle, Clock, MapPin, Map as MapIcon, Pencil, Send, Shield, Use
 import { Button, Note } from '@/components/ui'
 import { ApiError, get, post, type RosterConflict, type SendChange, type SendChangesView, type SendJobView, type UpdateReview } from '@/lib/api'
 
-/** The changes to players. The map, briefing, points and start are sent by #1066, so until then they are shown and not ticked. */
-const SENDS_NOW = ['add', 'move', 'role', 'callsign', 'remove']
+/** The kinds of change an update can send. A row the server marks not sendable is shown greyed with no tick box. */
+const SENDS_NOW = ['add', 'move', 'role', 'callsign', 'remove', 'start', 'ao', 'grid', 'basemap', 'point', 'zone', 'briefing', 'unitRename']
 
 /** "1st Platoon/1-3 Saber" is "1-3 Saber", as the board writes the buttons. */
 const short = (label: string) => (label ? label.slice(label.lastIndexOf('/') + 1) : 'no unit')

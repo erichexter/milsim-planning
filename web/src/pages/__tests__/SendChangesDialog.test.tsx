@@ -63,16 +63,16 @@ beforeEach(() => {
   saveTokens({ accessToken: 'tok', refreshToken: 'r', expiresIn: 3600 })
 })
 
-describe('G06: send changes to Raven\'s game (#1064)', () => {
+describe('G06: send changes to Raven\'s game (#1064, #1066)', () => {
   it('lists the board\'s changes, counts seven, and greys the rename out with no tick', async () => {
     show()
     const dlg = await open()
     expect(await within(dlg).findByRole('heading', { name: 'Send changes to Raven’s game' })).toBeInTheDocument()
     expect(within(dlg).getAllByTestId('change')).toHaveLength(8)
     expect(within(dlg).getAllByRole('checkbox')).toHaveLength(7)
-    // Only the changes to players send in this release: the move, the role and the removal. The rest show unticked.
-    expect(within(dlg).getByTestId('send-changes-button')).toHaveTextContent('Send 3 changes')
-    expect(within(dlg).getAllByTestId('later')).toHaveLength(4)
+    // Every sendable row starts ticked, and the button counts them, as the board does.
+    expect(within(dlg).getByTestId('send-changes-button')).toHaveTextContent('Send 7 changes')
+    expect(within(dlg).queryAllByTestId('later')).toHaveLength(0)
     const rename = within(dlg).getByText('Unit renamed: 2-2 Arrow → 2-2 Lance II').closest('li')!
     expect(within(rename).queryByRole('checkbox')).toBeNull()
     expect(rename).toHaveTextContent('Tracking cannot rename a unit yet. Stays in Planning.')
@@ -84,10 +84,10 @@ describe('G06: send changes to Raven\'s game (#1064)', () => {
     show()
     const dlg = await open()
     const ao = await within(dlg).findByRole('checkbox', { name: 'AO edge moved 80 m north' })
-    expect(ao).toBeDisabled()
-    expect(ao).not.toBeChecked()
+    expect(ao).toBeEnabled()
+    expect(ao).toBeChecked()
     await userEvent.click(within(dlg).getByRole('checkbox', { name: 'BISHOP removed' }))
-    expect(within(dlg).getByTestId('send-changes-button')).toHaveTextContent('Send 2 changes')
+    expect(within(dlg).getByTestId('send-changes-button')).toHaveTextContent('Send 6 changes')
   })
 
   it('shows the amber row with both buttons, and holds the move until a leader chooses', async () => {
@@ -98,10 +98,10 @@ describe('G06: send changes to Raven\'s game (#1064)', () => {
     expect(row).toHaveTextContent('Field moves win until you choose.')
     expect(within(row).queryByRole('checkbox')).toBeNull()
     const send = within(dlg).getByTestId('send-changes-button')
-    expect(send).toHaveTextContent('Send 2 changes')   // the held move is not counted
+    expect(send).toHaveTextContent('Send 6 changes')   // the held move is not counted
     await userEvent.click(within(row).getByRole('button', { name: 'Keep Tracking (1-3 Saber)' }))
     expect(within(row).getByRole('button', { name: 'Use Planning (1-2 Dagger)' })).toHaveAttribute('aria-pressed', 'false')
-    expect(within(dlg).getByTestId('send-changes-button')).toHaveTextContent('Send 3 changes')
+    expect(within(dlg).getByTestId('send-changes-button')).toHaveTextContent('Send 7 changes')
   })
 
   it('sends only the ticked changes to players, with the choice for the held move, then shows the send', async () => {
@@ -112,13 +112,13 @@ describe('G06: send changes to Raven\'s game (#1064)', () => {
     await userEvent.click(within(dlg).getByTestId('send-changes-button'))
     const call = spy.mock.calls.find(([u, i]) => String(u).endsWith('/send/update') && (i as RequestInit | undefined)?.method === 'POST')
     expect(call).toBeTruthy()
-    expect(JSON.parse((call![1] as RequestInit).body as string)).toEqual({ keys: ['move:wren', 'role:lynx'], choices: { 'move:wren': 'planning' } })
+    expect(JSON.parse((call![1] as RequestInit).body as string)).toEqual({ keys: ['move:wren', 'ao', 'briefing:s', 'point:w', 'role:lynx', 'start'], choices: { 'move:wren': 'planning' } })
   })
 
   it('does not send with nothing ticked, and shows no internal labels', async () => {
     show({ changes: [row('ao', 'ao', 'AO edge moved 80 m north')], count: 1 })
     const dlg = await open()
-    await within(dlg).findAllByTestId('change')
+    await userEvent.click(await within(dlg).findByRole('checkbox', { name: 'AO edge moved 80 m north' }))
     expect(within(dlg).getByTestId('send-changes-button')).toBeDisabled()
     expect(dlg.textContent).not.toMatch(/#\d{3,}|Sonnet|TODO/)
   })

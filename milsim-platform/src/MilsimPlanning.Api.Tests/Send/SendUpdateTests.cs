@@ -244,14 +244,11 @@ public class SendUpdateTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
     public async Task Only_changes_to_players_that_are_on_the_list_can_be_sent()
     {
         await PlanningAsync("larry@example.com", p => p.Callsign = "LARRY2");
-        await _f.DbAsync(async db => { (await db.FactionPlans.SingleAsync(x => x.Id == _planId)).StartsOn = new DateOnly(2026, 12, 19); await db.SaveChangesAsync(); return 0; });
 
         async Task<HttpResponseMessage> Post(params string[] keys) => await _owner.Client.PostAsJsonAsync(Api("update"), new { keys, choices = new { } });
         (await Post()).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await Post("callsign:nobody@example.com")).StatusCode.Should().Be(HttpStatusCode.Conflict);
-        HttpResponseMessage notYet = await Post("start");
-        notYet.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        (await notYet.JsonAsync()).GetProperty("reason").GetString().Should().Be("notYet");
+        (await Post("start")).StatusCode.Should().Be(HttpStatusCode.Conflict, "the start did not move, so it is not on the list (#1066 sends it when it has)");
         (await _owner.Client.PostAsJsonAsync(Api("update"), new { keys = new[] { "callsign:larry@example.com" }, choices = new Dictionary<string, string> { ["callsign:larry@example.com"] = "planning" } }))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest, "a choice belongs to a move");
         _game.MemberOf(_eventId, "larry@example.com")!.Value.Callsign.Should().Be("LARRY");
