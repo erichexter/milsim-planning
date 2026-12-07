@@ -51,6 +51,10 @@ public class InfoSectionTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
         return a.GetProperty("id").GetGuid();
     }
 
+    /// <summary>Players read only PUBLISHED sections (B01), so a test about what a player sees publishes first.</summary>
+    private async Task PublishAsync(HttpClient c, Guid sectionId, Guid? planId = null) =>
+        (await c.PostAsync(P($"/{sectionId}/publish", planId), null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
     [Fact]
     public async Task Staff_write_sections_and_the_side_reads_them_in_order()
     {
@@ -59,6 +63,10 @@ public class InfoSectionTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
         Guid b = await CreateSectionAsync(atlas.Client, "Mission");
         (await atlas.Client.PutAsJsonAsync(P($"/{a}"), new { title = "Situation (updated)", bodyMarkdown = "new" })).StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await _owner.Client.PatchAsJsonAsync(P("/reorder"), new { orderedIds = new[] { b, a } })).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        // ATLAS edited Situation, so ATLAS holds its lock and ATLAS publishes it; the owner publishes Mission.
+        await PublishAsync(atlas.Client, a);
+        await PublishAsync(_owner.Client, b);
 
         (Person player, _) = await _f.NewPlayerAsync(_planId);
         JsonElement list = await player.Client.GetFromJsonAsync<JsonElement>(P(""));
@@ -100,6 +108,7 @@ public class InfoSectionTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
     {
         Guid section = await CreateSectionAsync(_owner.Client);
         Guid attachment = await AttachAsync(_owner.Client, section);
+        await PublishAsync(_owner.Client, section);
 
         (Person player, _) = await _f.NewPlayerAsync(_planId);
         JsonElement list = await player.Client.GetFromJsonAsync<JsonElement>(P(""));
@@ -119,7 +128,7 @@ public class InfoSectionTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
     }
 
     [Theory]
-    [InlineData("map.png", "image/png", 11L * 1024 * 1024, "fileTooLarge")]
+    [InlineData("map.png", "image/png", 26L * 1024 * 1024, "fileTooLarge")]   // over the 25 MB file limit (B01, #1023)
     [InlineData("page.html", "text/html", 100L, "fileTypeNotAllowed")]
     [InlineData("logo.svg", "image/svg+xml", 100L, "fileTypeNotAllowed")]
     public async Task Upload_slots_check_size_and_type(string fileName, string contentType, long size, string reason)

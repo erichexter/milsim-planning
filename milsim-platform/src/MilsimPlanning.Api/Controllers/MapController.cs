@@ -72,7 +72,7 @@ public sealed class MapController(MapService map, MapPackService pack, MapCheckS
     /// Answers 202: the worker renders it. The access check runs in the service before the body is read.
     /// </summary>
     [HttpPost("trace")]
-    [RequestSizeLimit(Files.LocalFileService.MaxFileBytes + 64 * 1024)]
+    [RequestSizeLimit(Files.LocalFileService.MaxTraceFileBytes + 64 * 1024)]
     public async Task<IActionResult> UploadTrace(Guid planId, IFormFile? file, CancellationToken ct)
     {
         await using Stream body = file?.OpenReadStream() ?? Stream.Null;

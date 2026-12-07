@@ -25,6 +25,26 @@ public sealed class InfoSectionsController(ContentService content) : ControllerB
         return NoContent();
     }
 
+    /// <summary>B01 "Add the outline" (X02): the five starter sections, into an empty briefing only.</summary>
+    [HttpPost("outline")]
+    public async Task<IActionResult> AddOutline(Guid planId, CancellationToken ct) =>
+        StatusCode(StatusCodes.Status201Created, await content.AddOutlineAsync(planId, ct));
+
+    /// <summary>Publish the draft: readers get this version from now on.</summary>
+    [HttpPost("{sectionId:guid}/publish")]
+    public Task<InfoSectionDto> Publish(Guid planId, Guid sectionId, CancellationToken ct) => content.PublishAsync(planId, sectionId, ct);
+
+    /// <summary>Take (or refresh) the section's edit lock. 409 when another editor holds it.</summary>
+    [HttpPost("{sectionId:guid}/lock")]
+    public Task<SectionLockDto> Lock(Guid planId, Guid sectionId, CancellationToken ct) => content.AcquireLockAsync(planId, sectionId, ct);
+
+    [HttpDelete("{sectionId:guid}/lock")]
+    public async Task<IActionResult> Unlock(Guid planId, Guid sectionId, CancellationToken ct)
+    {
+        await content.ReleaseLockAsync(planId, sectionId, ct);
+        return NoContent();
+    }
+
     [HttpDelete("{sectionId:guid}")]
     public async Task<IActionResult> Delete(Guid planId, Guid sectionId, CancellationToken ct)
     {
@@ -46,6 +66,13 @@ public sealed class InfoSectionsController(ContentService content) : ControllerB
     [HttpPost("{sectionId:guid}/attachments/confirm")]
     public async Task<IActionResult> Confirm(Guid planId, Guid sectionId, ConfirmAttachmentRequest body, CancellationToken ct) =>
         StatusCode(StatusCodes.Status201Created, await content.ConfirmAttachmentAsync(planId, sectionId, body, ct));
+
+    [HttpDelete("{sectionId:guid}/attachments/{attachmentId:guid}")]
+    public async Task<IActionResult> DeleteAttachment(Guid planId, Guid sectionId, Guid attachmentId, CancellationToken ct)
+    {
+        await content.DeleteAttachmentAsync(planId, sectionId, attachmentId, ct);
+        return NoContent();
+    }
 
     [HttpGet("{sectionId:guid}/attachments/{attachmentId:guid}/download-url")]
     public Task<DownloadUrlResponse> DownloadUrl(Guid planId, Guid sectionId, Guid attachmentId, CancellationToken ct) =>

@@ -46,11 +46,11 @@ const NAV: NavItem[] = [
   { to: 'units', label: 'Units', icon: Layers },
   { to: 'map', label: 'Map', icon: Map },
   { to: 'send', label: 'Send to Tracking', icon: Send },
+  { to: 'briefing', label: 'Briefing', icon: BookOpen },
 ]
 
 /** Drawn greyed, not linked: it tells a leader the feature is coming without offering a dead link. */
 const SOON: { label: string; icon: LucideIcon }[] = [
-  { label: 'Briefing', icon: BookOpen },
   { label: 'Radio', icon: Radio },
   { label: 'Announcements', icon: Megaphone },
 ]

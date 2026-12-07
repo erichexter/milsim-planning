@@ -34,7 +34,7 @@ public sealed class UploadSlotService(
     {
         // A size of zero, or none at all, used to sail past the quota: the pre-write check was guarded by
         // "if the declared size is more than nothing", so declaring nothing skipped it entirely and the
-        // slot reserved nothing while still accepting up to 10 MB. Say what the file is.
+        // slot reserved nothing while still accepting up to the file limit. Say what the file is.
         if (declaredBytes <= 0)
         {
             throw new ApiProblemException(400, "fileSizeRequired",
@@ -42,7 +42,7 @@ public sealed class UploadSlotService(
         }
 
         if (declaredBytes > LocalFileService.MaxFileBytes)
-            throw new ApiProblemException(400, "fileTooLarge", "A file can be at most 10 MB.");
+            throw new ApiProblemException(400, "fileTooLarge", $"A file can be at most {LocalFileService.MaxFileBytes / (1024 * 1024)} MB.");
 
         // A confirmed address before any disk is handed out (B2 narrowed). Anyone can make an account --
         // Tracking's sign-in confirms nothing -- and give themselves a plan they own, so without this the

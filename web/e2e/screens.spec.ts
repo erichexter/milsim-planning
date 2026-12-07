@@ -93,6 +93,7 @@ const BOARDS: Record<string, string> = {
   H01: 'h01-units-builder-drag-and-drop-raven-desktop-1440',
   H02: 'h02-move-a-player-tap-not-drag-mobile-390',
   H03: 'h03-units-view-only-unit-leader-desktop-1440',
+  B01: 'b01-briefing-editor-desktop-1440',
 }
 
 for (const id of ONLY) {
@@ -812,6 +813,40 @@ for (const { w, h } of WIDTHS) {
       await page.goto(`/plan/plans/${planId}/radio`)
       await expect(page.getByTestId('nets')).toBeVisible()
       await shot(page, 'CM2', w)
+    })
+
+    /* B01 (#1023). The board shows a briefing with eight sections, one of them leaders only. The shot
+     * builds that through the API, ONLY when the side has no sections yet, so a second run does not add
+     * a second set. The board is 1440 wide: the phone shot is the same page stacked. */
+    test('B01 briefing editor', async ({ page }) => {
+      test.skip(!wanted('B01'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await page.goto('/plan/plans')
+      const planId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+        const plans = (await (await fetch('/plan/api/plans', { headers: h })).json()) as { lead: { id: string; sideName: string }[] }
+        const id = plans.lead.find((x) => x.sideName.includes('Raven'))?.id ?? plans.lead[0]?.id
+        if (!id) return null
+        const url = `/plan/api/plans/${id}/info-sections`
+        const have = (await (await fetch(url, { headers: h })).json()) as unknown[]
+        if (have.length === 0) {
+          const rows: [string, string, string][] = [
+            ['Situation', 'everyone', 'Task Force Raven'], ['Mission (OPORD)', 'everyone', '## Task Force Raven\nHold Kestrel Ridge (OBJ HAMMER) from game start, Saturday 09:00, until ENDEX Sunday 13:00.\n\n## Scoring\n- Each radio relay held at the top of the hour: 1 point\n- OBJ HAMMER held at ENDEX: 10 points\n- Marshals decide ties'],
+            ['Schedule', 'everyone', 'Gates 06:30'], ['Comms', 'everyone', 'Net 1'], ['SOP', 'everyone', 'Standing orders'],
+            ['What to bring', 'everyone', 'Water'], ["Leaders' annex", 'leaders', 'Objectives'], ['Field rules', 'everyone', 'Pasted from the event rules'],
+          ]
+          for (const [title, audience, bodyMarkdown] of rows) {
+            const made = (await (await fetch(url, { method: 'POST', headers: h, body: JSON.stringify({ title, bodyMarkdown, audience }) })).json()) as { id: string }
+            if (title !== "Leaders' annex") await fetch(`${url}/${made.id}/publish`, { method: 'POST', headers: h })
+          }
+        }
+        return id
+      })
+      if (!planId) throw new Error('this account leads no side, so there is no Briefing page to shoot')
+      await page.goto(`/plan/plans/${planId}/briefing`)
+      await expect(page.getByTestId('briefing-editor')).toBeVisible()
+      await shot(page, 'B01', w)
     })
 
     /* R05 and the player's request page (#1038). The dev seed gives Raven two waiting requests.

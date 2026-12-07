@@ -19,7 +19,16 @@ public sealed record UploadUrlResponse(Guid UploadId, string PresignedPutUrl, st
 /// </summary>
 public sealed class LocalFileService
 {
-    public const long MaxFileBytes = 10L * 1024 * 1024;
+    public const long MaxFileBytes = 25L * 1024 * 1024;
+
+    /// <summary>
+    /// The field-map trace upload (a PDF page or an image that a worker rasterises) stays at 10 MB. The
+    /// general file limit above rose to 25 MB for briefing attachments (B01, #1023: BLUFOR Tracking's limit
+    /// per attachment), and the trace worker's memory and time were sized for 10 MB, so it keeps its own.
+    /// </summary>
+    public const long MaxTraceFileBytes = 10L * 1024 * 1024;
+
+    private static string LimitText => $"A file can be at most {MaxFileBytes / (1024 * 1024)} MB.";
 
     /// <summary>The API's public path base (Program.cs <c>UsePathBase</c>). Upload URLs are root-relative.</summary>
     public const string PathBase = "/plan";
@@ -63,7 +72,7 @@ public sealed class LocalFileService
     {
         CheckType(contentType);
         if (declaredBytes > MaxFileBytes)
-            throw new ApiProblemException(400, "fileTooLarge", "A file can be at most 10 MB.");
+            throw new ApiProblemException(400, "fileTooLarge", LimitText);
 
         Guid uploadId = Guid.NewGuid();
         string name = SafeFileName(fileName);
@@ -149,7 +158,7 @@ public sealed class LocalFileService
                     {
                         throw new ApiProblemException(413, "largerThanDeclared",
                             ceiling >= MaxFileBytes
-                                ? "A file can be at most 10 MB."
+                                ? LimitText
                                 : "That file is larger than the size the upload link was issued for. "
                                   + "Ask for a new upload link for the real size.");
                     }

@@ -696,3 +696,41 @@ export interface SendJobView {
   createdAt: string
   finishedAt: string | null
 }
+
+// ── Briefing (B01, #1023) ────────────────────────────────────────────────────
+
+/** Who can read a section once it is published. `coLeaders` never goes to Tracking. */
+export type BriefingAudience = 'everyone' | 'leaders' | 'coLeaders'
+
+export interface BriefingAttachment {
+  id: string
+  infoSectionId: string
+  friendlyName: string
+  contentType: string
+  fileSizeBytes: number
+}
+
+/** Who has a section open. `mine` is true for the caller's own editor. */
+export interface BriefingLock {
+  name: string
+  at: string
+  mine: boolean
+}
+
+export interface BriefingSection {
+  id: string
+  factionPlanId: string
+  title: string
+  bodyMarkdown: string
+  order: number
+  attachments: BriefingAttachment[]
+  audience: BriefingAudience
+  inTracking: boolean
+  /** Null while the section has never been published. */
+  publishedAt: string | null
+  publishedBy: string | null
+  /** The draft differs from what players read. Only staff are told. */
+  hasUnpublishedChanges: boolean
+  /** Only staff see this. */
+  lock: BriefingLock | null
+}

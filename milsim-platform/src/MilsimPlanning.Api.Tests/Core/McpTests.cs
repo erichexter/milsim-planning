@@ -107,6 +107,8 @@ public class McpTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture>, 
             ["get_units"] = true,
             ["move_player"] = false,
             ["set_units"] = false,
+            ["get_briefing"] = true,
+            ["write_briefing_section"] = false,
         });
     }
 

@@ -39,6 +39,7 @@ import { MapPage } from '@/pages/MapPage'
 import { PlayerMapPage } from '@/pages/PlayerMapPage'
 import { SendPage } from '@/pages/SendPage'
 import { UnitsPage } from '@/pages/UnitsPage'
+import { BriefingEditorPage } from '@/pages/BriefingEditorPage'
 
 export const makeQueryClient = () =>
   new QueryClient({
@@ -126,6 +127,8 @@ export const routes: RouteObject[] = [
               /* H01 (#1020) for staff, H03 (#1021) for a unit leader. UnitsPage picks by role, so no guard: the
                * API refuses a leader's edit anyway. */
               { path: 'units', element: <UnitsPage /> },
+              /* B01, the briefing editor (#1023). Staff only: it writes the briefing. */
+              { path: 'briefing', element: <RequireStaff><BriefingEditorPage /></RequireStaff> },
             ],
           },
           /* C03 and C03c (#1001), step 3 of Plan my side. It is a WIZARD step, not a
