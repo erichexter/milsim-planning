@@ -135,6 +135,36 @@ public class OverviewTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtu
     }
 
     [Fact]
+    public async Task A_plain_player_loads_the_shell_view_without_the_staffs_data()
+    {
+        /* #1245: the workspace shell loaded the staff overview, so a plain player saw "The plan could not
+         * be loaded" on every player page. The shell now asks for this view. It must open for a player
+         * and must carry none of the staff's data. The owner's email is the control for the leak check:
+         * if the view returned the staff list, the address would show up in the body. */
+        (Person owner, Guid planId) = await SeededPlanAsync();
+        (Person player, _) = await _f.NewPlayerAsync(planId, name: "Sam Patel", callsign: "SPARROW");
+
+        HttpResponseMessage res = await player.Client.GetAsync($"api/plans/{planId}/overview/player");
+        res.StatusCode.Should().Be(HttpStatusCode.OK, "a plain player must be able to load the shell");
+        string body = await res.Content.ReadAsStringAsync();
+        using JsonDocument doc = JsonDocument.Parse(body);
+        JsonElement root = doc.RootElement;
+        root.GetProperty("myRole").GetString().Should().Be("player");
+        root.GetProperty("myCallsign").GetString().Should().Be("SPARROW");
+        root.GetProperty("facts").GetProperty("sideName").GetString().Should().Be("Task Force Raven");
+        root.GetProperty("facts").GetProperty("joinSlug").ValueKind.Should().Be(JsonValueKind.Null, "a player has no use for the join link");
+        root.GetProperty("activity").GetArrayLength().Should().Be(0);
+        root.GetProperty("readiness").GetArrayLength().Should().Be(0);
+        root.GetProperty("counts").GetProperty("changeRequestsWaiting").GetInt32().Should().Be(0);
+        body.Should().NotContain(owner.Email, "R01 keeps addresses to co-leaders and unit leaders");
+
+        // The owner reads the same route (the shell is for everyone on the side), and a stranger does not.
+        (await owner.Client.GetAsync($"api/plans/{planId}/overview/player")).StatusCode.Should().Be(HttpStatusCode.OK);
+        Person stranger = await _f.PersonAsync();
+        (await stranger.Client.GetAsync($"api/plans/{planId}/overview/player")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task A_unit_leader_views_the_overview_but_cannot_edit_the_facts()
     {
         // The basis for E03: a squad leader may view the side, so the overview loads; editing the event

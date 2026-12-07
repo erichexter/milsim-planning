@@ -155,6 +155,46 @@ public sealed class OverviewService(AppDbContext db, ICurrentUser me, IPlanAcces
             SendState: await SendStateAsync(planId, ct));
     }
 
+    /// <summary>
+    /// The workspace shell for a plain player (#1245). Every plan page sits inside the shell, and the shell
+    /// used to load the staff overview, which refuses a plain player (403). So no player could open any
+    /// player page. This is the small view that shell needs and nothing else.
+    ///
+    /// <para>It has the SAME shape as the overview, so the pages keep one type, but it carries none of the
+    /// staff's data: the counts are zero, and there are no activity lines or readiness rows. The only
+    /// leader is the faction leader, by display name and callsign, never an email address (R01 keeps
+    /// addresses to co-leaders and unit leaders). The join link is left out: a player has no use for it.</para>
+    /// </summary>
+    public async Task<OverviewView> GetPlayerShellAsync(Guid planId, CancellationToken ct = default)
+    {
+        PlanRole role = await access.RequireAsync(planId, PlanRole.Player, ct);
+        FactionPlan plan = await db.FactionPlans.AsNoTracking().FirstAsync(p => p.Id == planId, ct);
+
+        var owner = await db.FactionStaff.AsNoTracking()
+            .Where(s => s.FactionPlanId == planId && s.Role == StaffRole.Owner)
+            .Select(s => new { s.AccountId, s.Account.DisplayName })
+            .FirstOrDefaultAsync(ct);
+        string? ownerCallsign = owner is null ? null : await db.EventPlayers.AsNoTracking()
+            .Where(p => p.FactionPlanId == planId && p.AccountId == owner.AccountId && p.Callsign != null)
+            .Select(p => p.Callsign).FirstOrDefaultAsync(ct);
+        List<OverviewLeader> leaders = owner is null
+            ? []
+            : [new OverviewLeader(owner.AccountId, owner.DisplayName ?? "Faction leader", ownerCallsign, "Faction leader")];
+
+        string? myCallsign = await db.EventPlayers.AsNoTracking()
+            .Where(p => p.FactionPlanId == planId && p.AccountId == me.AccountId && p.Callsign != null)
+            .Select(p => p.Callsign)
+            .FirstOrDefaultAsync(ct);
+
+        return new OverviewView(
+            planId, FactionPlanService.RoleName(role), myCallsign,
+            Facts(plan) with { JoinSlug = null },
+            new OverviewCounts(0, plan.Cap, 0, 0, 0, null),
+            leaders, leaders.Count, [], [],
+            SendAvailable: false,
+            SendState: null);
+    }
+
     private async Task<string?> SendStateAsync(Guid planId, CancellationToken ct)
     {
         SendJobState? live = await db.SendJobs.AsNoTracking().Where(j => j.FactionPlanId == planId && j.State != SendJobState.Done)

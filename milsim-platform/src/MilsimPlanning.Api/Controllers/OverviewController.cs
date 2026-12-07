@@ -15,4 +15,8 @@ public sealed class OverviewController(OverviewService overview) : ControllerBas
 {
     [HttpGet]
     public Task<OverviewView> Get(Guid planId, CancellationToken ct) => overview.GetAsync(planId, ct);
+
+    /// <summary>The shell for a plain player (#1245): facts and the reader's own role, none of the staff's numbers.</summary>
+    [HttpGet("player")]
+    public Task<OverviewView> GetPlayerShell(Guid planId, CancellationToken ct) => overview.GetPlayerShellAsync(planId, ct);
 }
