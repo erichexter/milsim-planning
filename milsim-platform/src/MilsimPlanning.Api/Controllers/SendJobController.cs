@@ -23,6 +23,11 @@ public sealed class SendJobController(SendJobService sends) : ControllerBase
     public async Task<IActionResult> Retry(Guid planId, CancellationToken ct) =>
         StatusCode(StatusCodes.Status202Accepted, await sends.RetryAsync(planId, ct));
 
+    /// <summary>Emails one player again: the same "your side is in Tracking" mail. One a minute for each player.</summary>
+    [HttpPost("emails/{playerId:guid}/resend")]
+    public async Task<IActionResult> ResendEmail(Guid planId, Guid playerId, CancellationToken ct) =>
+        Ok(await sends.ResendEmailAsync(planId, playerId, ct));
+
     /// <summary>The live send, or the last one. 204 when the side has never been sent.</summary>
     [HttpGet]
     public async Task<IActionResult> Status(Guid planId, CancellationToken ct) =>

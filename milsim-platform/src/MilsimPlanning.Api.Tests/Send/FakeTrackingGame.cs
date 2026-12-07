@@ -50,7 +50,7 @@ public sealed class FakeTrackingGame
     {
         public Guid Id = Guid.NewGuid(); public int Wire; public string Name = ""; public string? Location; public DateTimeOffset StartsAt; public string State = "Scheduled";
         public string OwnerEmail = ""; public List<Member> Members = []; public List<Unit> Units = []; public List<Poi> Pois = []; public List<JsonElement> Zones = [];
-        public Dictionary<string, JsonElement> Orders = []; public JsonElement? Boundary; public JsonElement Grid = Default.Grid; public JsonElement? Basemap;
+        public Dictionary<string, JsonElement> Orders = []; public List<(Guid Id, string Kind, int MaxUses, DateTimeOffset ExpiresAt)> Codes = []; public JsonElement? Boundary; public JsonElement Grid = Default.Grid; public JsonElement? Basemap;
     }
     private static class Default
     {
@@ -172,6 +172,7 @@ public sealed class FakeTrackingGame
             ("POST", "/zones") => AddZone(g, body),
             ("GET", "/zones") => Json(200, new { zones = g.Zones }),
             ("POST", "/orders") => AddOrder(g, body),
+            ("POST", "/join-codes") => AddJoinCode(g, body),
             _ => new HttpResponseMessage(HttpStatusCode.NotFound),
         };
     }
@@ -367,6 +368,21 @@ public sealed class FakeTrackingGame
         });
         g.Zones.Add(zone);   // no idempotency key, and no audience
         return Json(201, zone);
+    }
+
+    /// <summary>The walk-up codes a game has, for "one invite code with the right caps".</summary>
+    public IReadOnlyList<(Guid Id, string Kind, int MaxUses, DateTimeOffset ExpiresAt)> JoinCodes(Guid eventId) { lock (_gate) return Find(eventId).Codes.ToList(); }
+
+    /// <summary>Tracking's rule (TR/JoinCodes.cs): the expiry is the start plus 24 hours; a count over 300 is refused here (the real one cuts it, which the client also guards).</summary>
+    private HttpResponseMessage AddJoinCode(Game g, string body)
+    {
+        JsonElement r = JsonDocument.Parse(body).RootElement;
+        string kind = r.TryGetProperty("kind", out JsonElement k) && k.ValueKind == JsonValueKind.String ? k.GetString()! : "invite";
+        int uses = r.TryGetProperty("maxUses", out JsonElement m) && m.ValueKind == JsonValueKind.Number ? m.GetInt32() : 1;
+        if (uses is < 1 or > 300) return Json(400, new { error = "A code takes 1 to 300 uses.", reason = "badMaxUses" });
+        var code = (Guid.NewGuid(), kind, uses, g.StartsAt.AddHours(24));
+        g.Codes.Add(code);
+        return Json(201, new { id = code.Item1, code = "WALK-" + code.Item1.ToString("N")[..6], joinUrl = "https://example.invalid/join", expiresAt = code.Item4, maxUses = uses, role = "Soldier", unitId = (Guid?)null, kind });
     }
 
     private HttpResponseMessage AddOrder(Game g, string body)

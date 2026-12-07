@@ -9,6 +9,9 @@ public sealed class FakeEmail : IEmailService
     public ConcurrentQueue<OutgoingEmail> Sent { get; } = new();
     public bool Fail;
 
+    /// <summary>Addresses the mail service refuses in a batch (lower case). Lets a test lose ONE recipient and keep the rest.</summary>
+    public HashSet<string> FailTo { get; } = [];
+
     public Task SendAsync(OutgoingEmail email, CancellationToken ct = default)
     {
         if (Fail) throw new EmailSendException("fail for the test", new Exception("smtp"));
@@ -23,8 +26,14 @@ public sealed class FakeEmail : IEmailService
     /// </summary>
     public async Task<EmailBatchResult> SendBatchAsync(IReadOnlyList<OutgoingEmail> emails, CancellationToken ct = default)
     {
-        foreach (var e in emails) await SendAsync(e, ct);
-        return new EmailBatchResult(emails.Select(e => new EmailOutcome(e.To, true, null)).ToList());
+        var outcomes = new List<EmailOutcome>();
+        foreach (var e in emails)
+        {
+            if (FailTo.Contains(e.To.ToLowerInvariant())) { outcomes.Add(new EmailOutcome(e.To, false, "refused for the test")); continue; }
+            await SendAsync(e, ct);
+            outcomes.Add(new EmailOutcome(e.To, true, null));
+        }
+        return new EmailBatchResult(outcomes);
     }
 
     /// <summary>
