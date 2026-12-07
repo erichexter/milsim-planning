@@ -25,13 +25,53 @@ public class CoLeaderInviteTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
 
     public async Task DisposeAsync() => await _f.DisposeAsync();
 
-    /// <summary>An invitation to this address, and the token from the reply.</summary>
+    /// <summary>
+    /// An invitation to this address, and the token from the EMAIL it sent. The reply holds no token (#1225):
+    /// a real invitee has only the email, so a test that read the reply handed itself what the product never delivered.
+    /// </summary>
     private async Task<string> InviteAsync(string email)
     {
+        int before = _f.Email.Sent.Count(m => m.To == email);
         HttpResponseMessage res = await _owner.Client.PostAsJsonAsync(
             $"api/plans/{_planId}/staff/invites", new { email });
         res.StatusCode.Should().Be(HttpStatusCode.OK);
-        return (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString()!;
+        (await res.Content.ReadFromJsonAsync<JsonElement>()).TryGetProperty("token", out _).Should().BeFalse();
+        return TokenFromEmail(_f.Email.Sent.Where(m => m.To == email).Skip(before).Single());
+    }
+
+    private static string TokenFromEmail(MilsimPlanning.Api.Email.OutgoingEmail mail)
+    {
+        System.Text.RegularExpressions.Match m =
+            System.Text.RegularExpressions.Regex.Match(mail.Text, @"/plan/staff-invite/(\S+)");
+        m.Success.Should().BeTrue("the email carries the accept link");
+        return m.Groups[1].Value;
+    }
+
+    [Fact]
+    public async Task The_invite_email_names_the_side_the_sender_and_the_expiry()
+    {
+        await InviteAsync("jo.park@example.com");
+        MilsimPlanning.Api.Email.OutgoingEmail mail = _f.Email.Sent.Single(m => m.To == "jo.park@example.com");
+        mail.Text.Should().Contain("Task Force Raven");
+        mail.Text.Should().Contain("UTC", "the expiry is stated");
+        mail.Subject.Should().Contain("co-lead");
+    }
+
+    [Fact]
+    public async Task A_failed_send_is_reported_not_hidden()
+    {
+        // Control: the happy path above says emailSent true.
+        HttpResponseMessage ok = await _owner.Client.PostAsJsonAsync($"api/plans/{_planId}/staff/invites", new { email = "ok@example.com" });
+        (await ok.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("emailSent").GetBoolean().Should().BeTrue();
+
+        _f.Email.Fail = true;
+        try
+        {
+            HttpResponseMessage res = await _owner.Client.PostAsJsonAsync($"api/plans/{_planId}/staff/invites", new { email = "lost@example.com" });
+            res.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("emailSent").GetBoolean().Should().BeFalse();
+        }
+        finally { _f.Email.Fail = false; }
     }
 
     [Fact]

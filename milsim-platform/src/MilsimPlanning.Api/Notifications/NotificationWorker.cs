@@ -77,6 +77,9 @@ public sealed class NotificationWorker(INotificationQueue queue, IServiceProvide
             case TakeoverRequestedJob takeover:
                 await email.SendAsync(BuildTakeoverRequested(takeover), ct);
                 break;
+            case CoLeaderInviteJob invite:
+                await email.SendAsync(BuildCoLeaderInvite(invite), ct);
+                break;
             case SendOnHoldJob hold:
                 await email.SendAsync(BuildSendOnHold(hold), ct);
                 break;
@@ -123,6 +126,21 @@ public sealed class NotificationWorker(INotificationQueue queue, IServiceProvide
             HeaderSafe(subject),
             EmailHtml.Paragraphs(subject, $"{line1}\n\n{line2}\n\n{line3}", "BLUFOR Planning."),
             $"{line1}\n\n{line2}\n\n{line3}\n\nBLUFOR Planning.");
+    }
+
+    /// <summary>
+    /// The co-leader invitation (#1225). It says which side, who asks, and when the link stops working,
+    /// because the reader may not know the sender's account name. The name is encoded by EmailHtml.
+    /// </summary>
+    internal static OutgoingEmail BuildCoLeaderInvite(CoLeaderInviteJob job)
+    {
+        string when = job.ExpiresAt.UtcDateTime.ToString("d MMMM yyyy, HH:mm 'UTC'");
+        string subject = $"{job.InvitedBy} invited you to co-lead {job.SideName}";
+        string line1 = $"{job.InvitedBy} asked you to co-lead {job.SideName} on BLUFOR Planning.";
+        string line2 = $"Open the link to accept or decline. The link works until {when}.";
+        return new OutgoingEmail(job.RecipientEmail, HeaderSafe(subject),
+            EmailHtml.Paragraphs(subject, $"{line1}\n\n{line2}", job.AcceptUrl, "BLUFOR Planning."),
+            $"{line1}\n\n{line2}\n\n{job.AcceptUrl}\n\nBLUFOR Planning.");
     }
 
     /// <summary>G02b: a scheduled send is on hold. It names the row, the time it must pass by, and where to fix it.</summary>
