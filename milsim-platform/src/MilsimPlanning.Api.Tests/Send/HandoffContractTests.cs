@@ -38,18 +38,18 @@ public class HandoffContractTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         (5, "Roster: callsign, unit, role", nameof(Row05_every_sent_player_has_callsign_unit_and_role_and_nobody_else_is_there)),
         (6, "AO, grid, base layer", nameof(Row06_the_AO_boundary_grid_and_base_layer_read_back) + " and " + nameof(Row06_an_event_map_base_layer_reads_back_as_an_https_XYZ_template)),
         (7, "Points, zones", nameof(Row07_each_member_reads_only_the_points_meant_for_them_and_no_leaders_only_item_exists)),
-        (8, "Briefing sections, nets, files", "#1040 (Tracking route) and #1043; the send step is skipped until then"),
+        (8, "Briefing sections, nets, files", nameof(Row08_a_briefing_version_holds_what_a_player_may_read_and_never_a_co_leaders_section)),
         (9, "Download reminder", nameof(Row09_one_first_order_exists_and_a_second_run_adds_none)),
         (10, "Player email", nameof(Row10_each_sent_player_is_mailed_once_and_Tracking_holds_no_extra_member)),
         (11, "Walk-ups", nameof(Row11_one_invite_code_has_roster_plus_ten_percent_and_expires_a_day_after_start)),
-        (12, "Move a player after sending", "#1065"),
-        (13, "Role change after sending", "#1065"),
-        (14, "Remove a player after sending", "#1065"),
-        (15, "Start moved", "#1066"),
-        (16, "Unit rename", "#1071 and #1066"),
+        (12, "Move a player after sending", nameof(Row12_a_move_made_in_Planning_reads_back_as_the_players_new_unit)),
+        (13, "Role change after sending", nameof(Row13_a_role_change_reads_back_and_keeps_the_unit_a_marshal_set_in_the_field)),
+        (14, "Remove a player after sending", nameof(Row14_a_removal_reads_back_as_revoked_and_the_row_stays)),
+        (15, "Start moved", nameof(Row15_a_moved_start_reads_back_on_the_game_and_on_the_walk_up_code)),
+        (16, "Unit rename", nameof(Row16_a_rename_reads_back_as_the_same_unit_with_the_new_name)),
         (17, "Game-day view (G05)", "#1056 checks the counts; see TrackingStatusTests"),
         (18, "Link back to the plan", "#1070 (Tracking T3 is not built)"),
-        (19, "Withdraw", "#1068"),
+        (19, "Withdraw", nameof(Row19_withdraw_ends_the_game_and_Tracking_reads_it_back_as_Ended)),
         (20, "Scheduled sends", nameof(Row20_the_send_runs_with_the_senders_own_token_and_never_the_session)),
         (21, "Send into a game you own", nameof(Row21_sending_into_an_owned_game_reads_back_as_the_same_game_and_a_foreign_game_is_refused)),
     ];
@@ -97,6 +97,30 @@ public class HandoffContractTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         return JsonDocument.Parse(r.Content.ReadAsStringAsync().Result).RootElement.Clone();
     }
 
+    /// <summary>Send an update of the ticked changes and wait. The app's clock is fixed in tests, so each job is a minute later.</summary>
+    private async Task UpdateAsync(params string[] keys)
+    {
+        _f.Clock.Advance(TimeSpan.FromMinutes(1));
+        await SendAndWaitAt($"api/plans/{_planId}/send/update", new { keys, choices = new { } });
+    }
+
+    private async Task SendAndWaitAt(string url, object body)
+    {
+        (await _owner.Client.PostAsJsonAsync(url, body)).StatusCode.Should().Be(HttpStatusCode.Accepted);
+        DateTime until = DateTime.UtcNow.AddSeconds(60);
+        while (true)
+        {
+            JsonElement job = await (await _owner.Client.GetAsync($"api/plans/{_planId}/send")).JsonAsync();
+            string state = job.GetProperty("state").GetString()!;
+            if (state is "done" or "stopped") { state.Should().Be("done", job.ToString()); return; }
+            if (DateTime.UtcNow > until) throw new TimeoutException(job.ToString());
+            await Task.Delay(100);
+        }
+    }
+
+    private Task PlayerAsync(string email, Action<EventPlayer> change) =>
+        _f.DbAsync(async db => { change(await db.EventPlayers.SingleAsync(x => x.FactionPlanId == _planId && x.Email == email)); await db.SaveChangesAsync(); return 0; });
+
     private Guid TheGame() => _game.GameIds().Should().ContainSingle().Subject;
 
     private record Seen(int Wire, string Email, string Callsign, string? Unit, string Role, bool Revoked);
@@ -125,7 +149,7 @@ public class HandoffContractTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         foreach (var (row, _, by) in Rows.Where(r => r.CheckedBy.StartsWith("Row", StringComparison.Ordinal)))
             foreach (string name in by.Split(" and "))
                 methods.Should().Contain(name, $"row {row}");
-        Rows.Count(r => r.CheckedBy.StartsWith("Row", StringComparison.Ordinal)).Should().BeGreaterThanOrEqualTo(10, "ten rows are checked by a test today");
+        Rows.Count(r => r.CheckedBy.StartsWith("Row", StringComparison.Ordinal)).Should().BeGreaterThanOrEqualTo(17, "seventeen rows are checked by a test today");
     }
 
     // ── rows ─────────────────────────────────────────────────────────────────────────────────────
@@ -333,5 +357,115 @@ public class HandoffContractTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         HttpResponseMessage res = await _owner.Client.PostAsJsonAsync($"api/plans/{_planId}/send", new { into = Guid.NewGuid().ToString() });
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await res.ReasonAsync()).Should().Be("notYourGame");
+    }
+
+    [Fact]
+    public async Task Row08_a_briefing_version_holds_what_a_player_may_read_and_never_a_co_leaders_section()
+    {
+        // Tracking has no GET route for the briefing yet, so the read is the version Tracking stored (the fake keeps
+        // the body of every PUT). The first send skips the briefing; a "Send update" carries it (#1066).
+        await SendAndWaitAsync();
+        _game.Briefings.Should().BeEmpty("the first send does not carry a briefing");
+
+        _f.TrackingApi.On("GET meta", 200, """{"apiVersion":"1.0.4","features":["me","joinCodes.kind","events.briefing"]}""");
+        await _f.DbAsync(async db =>
+        {
+            db.InfoSections.AddRange(
+                new InfoSection { Id = Guid.NewGuid(), FactionPlanId = _planId, Title = "Co-leaders plan", PublishedTitle = "Co-leaders plan", PublishedBodyMarkdown = "COLEADER-SECRET", PublishedAt = DateTimeOffset.UtcNow, Audience = BriefingAudience.CoLeaders, PublishedAudience = BriefingAudience.CoLeaders, InTracking = true, Order = 8 },
+                new InfoSection { Id = Guid.NewGuid(), FactionPlanId = _planId, Title = "Schedule", PublishedTitle = "Schedule", PublishedBodyMarkdown = "Gate 06:30", PublishedAt = DateTimeOffset.UtcNow, InTracking = true, Order = 9 });
+            await db.SaveChangesAsync();
+            return 0;
+        });
+        _f.Clock.Advance(TimeSpan.FromMinutes(1));
+        JsonElement changes = (await (await _owner.Client.GetAsync($"api/plans/{_planId}/send/changes")).JsonAsync()).GetProperty("changes");
+        string key = changes.EnumerateArray().Single(c => c.GetProperty("kind").GetString() == "briefing").GetProperty("key").GetString()!;
+        (await _owner.Client.PostAsJsonAsync($"api/plans/{_planId}/send/update", new { keys = new[] { key }, choices = new { } })).StatusCode.Should().Be(HttpStatusCode.Accepted);
+        DateTime until = DateTime.UtcNow.AddSeconds(60);
+        while (_game.Briefings.Count == 0 && DateTime.UtcNow < until) await Task.Delay(100);
+
+        string stored = _game.Briefings.Should().ContainSingle().Which;
+        stored.Should().Contain("Gate 06:30", "a section for everyone is in the version");
+        stored.Should().NotContain("COLEADER-SECRET", "a co-leaders section never leaves Planning");
+        (await _f.DbAsync(db => db.InfoSections.CountAsync(s => s.FactionPlanId == _planId && s.PublishedAudience == BriefingAudience.CoLeaders))).Should().Be(1, "control: the co-leaders section exists in Planning");
+    }
+
+    [Fact]
+    public async Task Row19_withdraw_ends_the_game_and_Tracking_reads_it_back_as_Ended()
+    {
+        await SendAndWaitAsync();
+        Guid id = TheGame();
+        Get($"/events/{id}").GetProperty("state").GetString().Should().NotBe("Ended", "control: the game is live before");
+
+        HttpResponseMessage res = await _owner.Client.PostAsJsonAsync($"api/plans/{_planId}/withdraw", new { confirmName = "Raven" });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+
+        Get($"/events/{id}").GetProperty("state").GetString().Should().Be("Ended");
+        // The members stay: withdrawing ends the game, it does not delete the roster.
+        RosterRead(id).Should().HaveCount(6);
+    }
+
+    [Fact]
+    public async Task Row12_a_move_made_in_Planning_reads_back_as_the_players_new_unit()
+    {
+        await SendAndWaitAsync();
+        Guid id = TheGame();
+        RosterRead(id).Single(m => m.Email == "kai@example.com").Unit.Should().Be("1st Platoon/1-2 Cobra", "control: where the send put Kai");
+        await PlayerAsync("kai@example.com", p => { p.SquadId = null; p.PlatoonId = _side.SecondPlatoon; });
+        await UpdateAsync("move:kai@example.com");
+        RosterRead(id).Single(m => m.Email == "kai@example.com").Unit.Should().Be("2nd Platoon");
+        RosterRead(id).Should().HaveCount(6, "a move adds nobody");
+    }
+
+    [Fact]
+    public async Task Row13_a_role_change_reads_back_and_keeps_the_unit_a_marshal_set_in_the_field()
+    {
+        await SendAndWaitAsync();
+        Guid id = TheGame();
+        string dana = _side.Dana.Email.ToLowerInvariant();
+        _game.MoveMember(id, dana, "2nd Platoon");   // a marshal moves her in Tracking
+        await PlayerAsync(dana, p => p.UnitRole = UnitRole.PlatoonLeader);
+        await UpdateAsync($"role:{dana}");
+        Seen now = RosterRead(id).Single(m => m.Email == dana);
+        (now.Role, now.Unit, now.Callsign).Should().Be(("PlatoonLeader", "2nd Platoon", "VIPER"), "the row carried Tracking's unit and callsign");
+    }
+
+    [Fact]
+    public async Task Row14_a_removal_reads_back_as_revoked_and_the_row_stays()
+    {
+        await SendAndWaitAsync();
+        Guid id = TheGame();
+        RosterRead(id).Single(m => m.Email == "sam@example.com").Revoked.Should().BeFalse("control: Sam is in the game");
+        await PlayerAsync("sam@example.com", p => p.Status = RosterStatus.Lapsed);
+        await UpdateAsync("remove:sam@example.com");
+        RosterRead(id).Single(m => m.Email == "sam@example.com").Revoked.Should().BeTrue();
+        RosterRead(id).Count(m => m.Revoked).Should().Be(1, "nobody else was revoked");
+    }
+
+    [Fact]
+    public async Task Row15_a_moved_start_reads_back_on_the_game_and_on_the_walk_up_code()
+    {
+        await SendAndWaitAsync();
+        Guid id = TheGame();
+        Get($"/events/{id}").GetProperty("startsAt").GetDateTimeOffset().Should().Be(new DateTimeOffset(2026, 12, 12, 15, 0, 0, TimeSpan.Zero), "control: the first start");
+        await _f.DbAsync(async db => { (await db.FactionPlans.SingleAsync(p => p.Id == _planId)).StartsOn = new DateOnly(2026, 12, 19); await db.SaveChangesAsync(); return 0; });
+        await UpdateAsync("start");
+        Get($"/events/{id}").GetProperty("startsAt").GetDateTimeOffset().Should().Be(new DateTimeOffset(2026, 12, 19, 15, 0, 0, TimeSpan.Zero));
+        Get($"/events/{id}/join-codes").EnumerateArray().Single().GetProperty("expiresAt").GetDateTimeOffset()
+            .Should().Be(new DateTimeOffset(2026, 12, 20, 15, 0, 0, TimeSpan.Zero), "the code moves with the game");
+    }
+
+    [Fact]
+    public async Task Row16_a_rename_reads_back_as_the_same_unit_with_the_new_name()
+    {
+        await SendAndWaitAsync();
+        Guid id = TheGame();
+        _f.TrackingApi.On("GET meta", 200, TrackingFixtures.MetaWithRename);
+        var before = Get($"/events/{id}/units").EnumerateArray().Single(u => u.GetProperty("name").GetString() == "1-1 Viper");
+        int wire = before.GetProperty("wireId").GetInt32();
+        await _f.DbAsync(async db => { (await db.Squads.SingleAsync(s => s.Id == _side.ViperSquad)).Name = "1-1 Viper II"; await db.SaveChangesAsync(); return 0; });
+        await UpdateAsync($"unit:{_side.ViperSquad}");
+        var units = Get($"/events/{id}/units").EnumerateArray().ToList();
+        units.Should().HaveCount(5, "a rename is not a new unit");
+        units.Single(u => u.GetProperty("wireId").GetInt32() == wire).GetProperty("name").GetString().Should().Be("1-1 Viper II");
     }
 }
