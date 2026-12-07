@@ -141,6 +141,47 @@ export interface AccessTokenMade {
   token: string
 }
 
+// ── Radio nets, CM2 (#1032) ─────────────────────────────────────────────────
+
+export interface RadioChannel {
+  id: string
+  label: string
+  frequencyMHz: number
+  needsLicense: boolean
+  lowPower: boolean
+}
+
+export interface RadioRegion {
+  id: string
+  name: string
+  note: string
+}
+
+export interface RadioNet {
+  id: string
+  name: string
+  unitKind: 'side' | 'platoon' | 'squad'
+  unitId: string | null
+  unitName: string
+  primary: RadioChannel
+  alternate: RadioChannel | null
+  check: 'ok' | 'conflict' | 'license' | 'notInRegion'
+}
+
+export interface RadioView {
+  sideName: string
+  shortName: string
+  region: RadioRegion
+  regions: RadioRegion[]
+  channels: RadioChannel[]
+  marshal: RadioChannel | null
+  nets: RadioNet[]
+  conflicts: { channelLabel: string; frequencyMHz: number; nets: string[]; marshal: boolean }[]
+  canEdit: boolean
+  units: { id: string; kind: 'platoon' | 'squad'; name: string }[]
+  log: { at: string; who: string; text: string }[]
+}
+
 /** Who an announcement is for (CM1, #1034). */
 export type AudienceKey = 'everyone' | 'leaders' | 'coLeaders' | 'notInSquad'
 
@@ -180,6 +221,76 @@ export interface Delivery {
   status: 'sent' | 'failed'
   error: string | null
   at: string
+}
+
+/** A plan the leader led before, as C06's "Copy from" list shows it (#1039). */
+export interface CopySource {
+  id: string
+  sideName: string
+  shortName: string
+  eventName: string
+  startsOn: string | null
+  endsOn: string | null
+  players: number
+  platoons: number
+  squads: number
+  sections: number
+  nets: number
+}
+
+// ── Change requests, R05 and P08 (#1038) ────────────────────────────────────
+
+export type ChangeKind = 'squad' | 'platoon' | 'other'
+
+export interface BoardRequest {
+  id: string
+  status: 'Pending' | 'Approved' | 'Denied'
+  kind: ChangeKind
+  note: string
+  commanderNote: string | null
+  createdAt: string
+  resolvedAt: string | null
+  player: { id: string; name: string; callsign: string | null; team: string | null; platoonId: string | null; squadId: string | null; now: string }
+  targetPlatoonId: string | null
+  targetSquadId: string | null
+  target: string | null
+  /** Squad id → how many of the requester's team are already in it. */
+  teamMatesBySquad: Record<string, number>
+}
+
+export interface ChangeRequestBoard {
+  shortName: string
+  canDecide: boolean
+  waiting: BoardRequest[]
+  approved: BoardRequest[]
+  denied: BoardRequest[]
+  squads: { id: string; name: string; platoonId: string; platoonName: string; players: number }[]
+}
+
+export interface MyChangeRequest {
+  id: string
+  note: string
+  status: 'Pending' | 'Approved' | 'Denied'
+  commanderNote: string | null
+  createdAt: string
+  resolvedAt: string | null
+  kind: ChangeKind
+  target: string | null
+}
+
+export interface MyAssignment {
+  id: string
+  name: string
+  callsign: string | null
+  teamAffiliation: string | null
+  role: string | null
+  platoon: { id: string; name: string } | null
+  squad: { id: string; name: string } | null
+  isAssigned: boolean
+}
+
+export interface UnitsTree {
+  platoons: { id: string; name: string; isCommandElement: boolean; squads: { id: string; name: string; players: unknown[] }[] }[]
 }
 
 export interface ConfirmationState {
