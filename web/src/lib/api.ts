@@ -503,7 +503,7 @@ export interface MyJoinState {
   sideName: string
   shortName: string | null
   eventName: string
-  status: 'none' | 'OnTheSide' | 'WaitingForApproval' | 'Waitlisted' | 'Offered' | 'Lapsed'
+  status: 'none' | 'OnTheSide' | 'WaitingForApproval' | 'Waitlisted' | 'Offered' | 'Lapsed' | 'Declined'
   linkIsOpen: boolean
   linkClosedAt: string | null
   sideIsFull: boolean

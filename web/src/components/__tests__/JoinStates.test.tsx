@@ -115,6 +115,13 @@ describe('Join states P03, P03b, P04 (#1006)', () => {
     expect(card).toHaveTextContent('#9')
   })
 
+  it('tells a declined person they were not accepted, with no way back in (#1224)', () => {
+    show({ status: 'Declined' })
+    expect(screen.getByTestId('state-declined')).toHaveTextContent('Not accepted')
+    expect(screen.queryByTestId('state-lapsed')).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
   it('puts the deadline and the time left on an offer', () => {
     /* An offer with no visible expiry is one somebody finds out about after it has gone, and a
      * date alone needs arithmetic from somebody reading a phone. */
