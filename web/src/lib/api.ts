@@ -126,6 +126,44 @@ export interface AccessTokenMade {
   token: string
 }
 
+/** Who an announcement is for (CM1, #1034). */
+export type AudienceKey = 'everyone' | 'leaders' | 'coLeaders' | 'notInSquad'
+
+export interface AudienceOption {
+  key: AudienceKey
+  label: string
+  emailCount: number
+}
+
+/** CM1's compose card. `noAccountYet` people are on the side but cannot be emailed. */
+export interface ComposeView {
+  sideName: string
+  shortName: string
+  audiences: AudienceOption[]
+  noAccountYet: number
+  factsDraft: { subject: string; body: string; changedAt: string } | null
+}
+
+/** One sent announcement. `sending` is true until the per-recipient results are written. */
+export interface Announcement {
+  id: string
+  subject: string
+  body: string
+  sentAt: string
+  recipientCount: number
+  audience: AudienceKey
+  delivered: number
+  failed: number
+  sending: boolean
+}
+
+export interface Delivery {
+  address: string
+  status: 'sent' | 'failed'
+  error: string | null
+  at: string
+}
+
 export interface ConfirmationState {
   confirmed: boolean
   email: string
