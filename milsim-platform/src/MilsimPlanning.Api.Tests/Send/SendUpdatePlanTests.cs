@@ -108,4 +108,17 @@ public class SendUpdatePlanTests
         merge.ToSend.Select(r => r.Email).Should().BeEquivalentTo("kai@example.com", "new@example.com");
         merge.RevokedSkipped.Should().Be(1);
     }
+
+    [Fact]
+    public void A_removal_revokes_only_a_member_Planning_sent_never_the_owner_or_one_who_exists_only_in_Tracking()
+    {
+        SentState then = State(P("SAM", "1st", Viper)), now = State();
+        IReadOnlyList<TrackingMember> roster = [M(1, "BARON", "1st", "FactionLeader"), M(2, "SAM", "1st"), M(9, "WALKUP", null)];
+        // The control: SAM is in the baseline, so SAM is revoked.
+        SendUpdatePlan.Compute(then, now, roster, 1, ["remove:sam@example.com"], NoChoices).Revokes.Should().Equal([(2u, "SAM")]);
+        // Forged keys for the owner and for a member Planning never sent: nothing is revoked.
+        UpdateActions a = SendUpdatePlan.Compute(then, now, roster, 1, ["remove:baron@example.com", "remove:walkup@example.com"], NoChoices);
+        a.Revokes.Should().BeEmpty();
+        a.Done.Should().BeEmpty();
+    }
 }

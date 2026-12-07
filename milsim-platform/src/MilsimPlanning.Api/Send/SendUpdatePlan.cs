@@ -105,6 +105,9 @@ public static class SendUpdatePlan
 
             if (kinds.Contains("remove"))
             {
+                // ONLY SOMEONE PLANNING SENT: they are in the saved baseline. A member who exists only in Tracking
+                // (a walk-up, or a marshal added there) is not Planning's to remove, whatever key was asked for.
+                if (!before.ContainsKey(email)) { notes.Add($"{name} was not sent by Planning, so Planning does not remove them."); continue; }
                 if (m is null || m.Revoked) { Finish(); continue; }   // nothing to take out: Tracking already agrees
                 revokes.Add((m.WireId, name));
                 Finish();
