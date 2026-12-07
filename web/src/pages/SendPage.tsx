@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Check, Circle, Clock, Flag, Hourglass, Info, ListOrdered, Map as MapIcon, Minus, QrCode, RotateCw, Shield, Users, X, XCircle, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, Check, Circle, Clock, Flag, Hourglass, Info, ListOrdered, Map as MapIcon, Minus, QrCode, RotateCw, Shield, Smartphone, Users, X, XCircle, type LucideIcon } from 'lucide-react'
 import { Button, Card, Note } from '@/components/ui'
-import { ApiError, del, get, post, put, type MergePreview, type OwnedGame, type SendCheck, type SendCheckRow, type SendJobView, type SendScheduleView, type SendStepView } from '@/lib/api'
+import { ApiError, del, get, post, put, type MergePreview, type OwnedGame, type SendCheck, type SendCheckRow, type SendJobView, type SendScheduleView, type SendStepView, type TrackingRunnersSetting, type TrackingRunnersView } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 const PREVIEW_ICON: Record<string, LucideIcon> = {
@@ -12,6 +12,7 @@ const PREVIEW_ICON: Record<string, LucideIcon> = {
   coLeaders: Shield,
   roster: Users,
   map: MapIcon,
+  runners: Smartphone,
   firstOrder: ListOrdered,
   emails: QrCode,
 }
@@ -90,6 +91,8 @@ function SendCheckPage({ planId }: { planId: string }) {
 
           <Group title="Required" rows={c.required} planId={planId} />
           {c.recommended.length > 0 && <Group title="Recommended" rows={c.recommended} planId={planId} />}
+
+          <RunnersSetting planId={planId} side={side} />
 
           <div role="radiogroup" aria-labelledby="send-into" className="mt-6 border-t border-line pt-5">
             <h3 id="send-into" className="m-0 mb-2 text-[16px] font-bold">Send into</h3>
@@ -337,6 +340,47 @@ function MergePanel({ planId, game }: { planId: string; game: OwnedGame }) {
           )}
         </div>
       )}
+    </div>
+  )
+}
+
+const RUNNERS: { value: TrackingRunnersSetting; label: string; hint: string }[] = [
+  { value: 'everyPlayer', label: 'Every player', hint: 'Everyone gets the app email.' },
+  { value: 'onePerSquad', label: 'At least one per squad', hint: 'Squad leaders, and anyone you mark as a tracker.' },
+  { value: 'leadersOnly', label: 'Leaders only', hint: 'Squad leaders and up.' },
+]
+
+/**
+ * "Who runs BLUFOR Tracking on this side?" (#1207). The leaders choose it for each side and can change it.
+ * It decides who gets the app email and how G03 counts. The server owns the value; this row only asks.
+ */
+function RunnersSetting({ planId, side }: { planId: string; side: string }) {
+  const qc = useQueryClient()
+  const [error, setError] = useState<string | null>(null)
+  const runners = useQuery({ queryKey: ['send-runners', planId], queryFn: () => get<TrackingRunnersView>(`/plans/${planId}/send/tracking-runners`), enabled: !!planId })
+  async function choose(setting: TrackingRunnersSetting) {
+    setError(null)
+    try {
+      qc.setQueryData(['send-runners', planId], await put<TrackingRunnersView>(`/plans/${planId}/send/tracking-runners`, { setting }))
+      await qc.invalidateQueries({ queryKey: ['send-check', planId] })
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'The setting did not save. Try again.')
+    }
+  }
+  return (
+    <div role="radiogroup" aria-labelledby="send-runners" className="mt-6 border-t border-line pt-5" data-testid="runners">
+      <h3 id="send-runners" className="m-0 mb-1 text-[16px] font-bold">Who runs BLUFOR Tracking on {side}?</h3>
+      <p className="m-0 mb-2 text-[13px] text-muted">The others get the event email, and the app is optional for them.</p>
+      {runners.data ? (
+        RUNNERS.map((r) => (
+          <Radio key={r.value} name="runners" checked={runners.data.setting === r.value} onChange={() => choose(r.value)}>
+            {r.label} <span className="text-[13px] text-muted">· {r.hint}</span>
+          </Radio>
+        ))
+      ) : (
+        <div className="h-16" aria-busy="true" aria-label="Loading the setting" />
+      )}
+      {error && <p role="alert" className="mt-1 text-[13px] text-err" data-testid="runners-error">{error}</p>}
     </div>
   )
 }

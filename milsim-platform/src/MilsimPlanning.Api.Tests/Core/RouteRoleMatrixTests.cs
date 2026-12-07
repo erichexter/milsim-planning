@@ -275,6 +275,9 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         ["POST api/plans/{planId:guid}/send/schedule/send-now"] = _ => null,
         ["POST api/plans/{planId:guid}/send/schedule/confirm-sender"] = _ => null,
         ["POST api/plans/{planId:guid}/send/emails/{playerId:guid}/resend"] = _ => null,
+        // Who runs Tracking (#1207): a valid setting, and a real player id would 404 for the wrong reason, so the mark takes a seeded one.
+        ["PUT api/plans/{planId:guid}/send/tracking-runners"] = _ => new { setting = "onePerSquad" },
+        ["PUT api/plans/{planId:guid}/send/trackers/{playerId:guid}"] = _ => new { isTracker = true },
         ["POST api/plans/{planId:guid}/send/token"] = _ => null,
         ["DELETE api/plans/{planId:guid}/send/token"] = _ => null,
         // C06 (#1039): from the owner's other plan, briefing only (the seed plan already has units).

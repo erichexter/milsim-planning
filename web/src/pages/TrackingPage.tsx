@@ -116,7 +116,39 @@ export function TrackingPage() {
         <WalkUp s={s} />
         <Players s={s} planId={planId} />
       </div>
+      {s.coverage && <Squads c={s.coverage} />}
     </main>
+  )
+}
+
+/**
+ * Squads with a tracker (#1207). When the side says one per squad, or leaders only, the question is "which
+ * squads have somebody running Tracking", not "which players signed in". A squad with none shows its leader,
+ * who is the person to ask.
+ */
+function Squads({ c }: { c: NonNullable<TrackingStatusView['coverage']> }) {
+  const none = c.squads.filter((q) => !q.covered)
+  return (
+    <Card className="mt-5 p-5 md:p-6" data-testid="squads">
+      <h2 className="m-0 text-[18px] font-bold">Squads with a tracker</h2>
+      <p className="mt-1 text-[13.5px] text-muted">
+        {c.basis === 'tracking' ? 'From the roster in BLUFOR Tracking' : 'From Planning’s roster. Tracking could not be read.'}
+      </p>
+      <div className="mt-3 flex items-baseline gap-3">
+        <span className="text-[44px] font-bold leading-none" data-testid="squads-covered">{c.covered} of {c.total}</span>
+        <span className="text-[14px] text-muted">squads have a tracker</span>
+      </div>
+      {none.length > 0 && (
+        <ul className="m-0 mt-4 list-none p-0 text-[14.5px]" data-testid="squads-none">
+          {none.map((q) => (
+            <li key={q.squadId} className="border-l-[3px] border-warn py-1 pl-3">
+              <span className="font-semibold">{q.squad}</span>
+              <span className="text-muted"> · {q.platoon} · {q.leader ? `ask ${q.leader}` : 'no squad leader yet'}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   )
 }
 

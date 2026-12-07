@@ -9,6 +9,7 @@ const STATUS: TrackingStatusView = {
   sent: true, stateWord: 'In Tracking', sideName: 'Raven', sentAt: '2026-12-11T18:00:00Z', gameName: 'OP: KESTREL RIDGE', startsAt: '2026-12-12T15:00:00Z',
   timeZone: 'America/Chicago', gameState: 'Scheduled', read: 'ok', readProblem: null, inTracking: 164, emailed: 141, notConfirmed: 23, gameDay: null, walkUp: null,
   pending: [{ kind: 'roster', count: 2 }], players: [],
+  runners: 'everyPlayer', coverage: null,
 }
 
 const row = (key: string, kind: string, title: string, detail = 'Detail.', sendable = true, tag: string | null = null) => ({ key, kind, title, detail, sendable, tag })

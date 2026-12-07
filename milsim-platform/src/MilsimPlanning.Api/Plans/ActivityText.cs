@@ -34,6 +34,8 @@ public static class ActivityText
             "plan.datesMoved" => $"{who} moved the event dates",
 
             "roster.imported" => $"{who} imported players ({d})",
+            "send.trackingRunners" => $"{who} set who runs BLUFOR Tracking on this side: {d}",
+            "send.trackerMarked" => $"{who} {d}",
             "roster.placeReopened" => $"{who} reopened a place for {d}",
 
             "staff.invite" => $"{who} asked {d} to co-lead",

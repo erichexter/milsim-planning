@@ -144,7 +144,7 @@ public sealed class SendCheckService(
 
         var players = await db.EventPlayers.AsNoTracking()
             .Where(p => p.FactionPlanId == planId && p.Status == RosterStatus.OnTheSide)
-            .Select(p => new Player(p.Name, p.Email, p.Callsign, p.AccountId, p.SquadId, p.PlatoonId, p.UnitRole))
+            .Select(p => new Player(p.Name, p.Email, p.Callsign, p.AccountId, p.SquadId, p.PlatoonId, p.UnitRole, p.IsTracker))
             .ToListAsync(ct);
         List<Player> sent = players.Where(p => p.Email is not null).ToList();
         int places = players.Count - sent.Count;
@@ -181,6 +181,7 @@ public sealed class SendCheckService(
         if (unconfirmed.Count > 0)
             recommended.Add(new("unconfirmed", "warn", $"{Count(unconfirmed.Count, "email")} not confirmed",
                 "Sent as players with no role until they confirm.", "Remind", "roster", Names(unconfirmed)));
+        if (await TrackersRowAsync(plan, sent, ct) is { } trackers) recommended.Add(trackers);
         if (places > 0)
             recommended.Add(new("places", "warn", $"{Count(places, "place")} not claimed", "Names with no email are not sent.", "Claims", "recruiting/places", []));
         /* A zone for one platoon or squad cannot be sent: Tracking's zones have no audience, so it would show to everybody. */
@@ -216,7 +217,25 @@ public sealed class SendCheckService(
     public static string ReadinessText(int ready, int total, int toLookAt) =>
         ready < total ? $"{ready} of {total} ready" : toLookAt > 0 ? $"Ready · {toLookAt} to look at" : "Ready";
 
-    private sealed record Player(string Name, string? Email, string? Callsign, Guid? AccountId, Guid? SquadId, Guid? PlatoonId, UnitRole Unit);
+    private sealed record Player(string Name, string? Email, string? Callsign, Guid? AccountId, Guid? SquadId, Guid? PlatoonId, UnitRole Unit, bool IsTracker);
+
+    /// <summary>
+    /// Squads with nobody expected to run Tracking (#1207). It is a "warn" and never a "fail": the send never
+    /// waits on people who will not run Tracking. Absent when every player runs it, or every squad has one.
+    /// </summary>
+    private async Task<SendCheckRow?> TrackersRowAsync(FactionPlan plan, List<Player> sent, CancellationToken ct)
+    {
+        if (plan.TrackingRunners == TrackingRunners.EveryPlayer) return null;
+        var squads = await db.Squads.AsNoTracking().Where(s => s.Platoon.FactionPlanId == plan.Id)
+            .OrderBy(s => s.Platoon.Order).ThenBy(s => s.Order).Select(s => new { s.Id, s.Name, Platoon = s.Platoon.Name }).ToListAsync(ct);
+        TrackingCoverageView cover = TrackingRunnersPolicy.Coverage(plan.TrackingRunners, squads.Select(s => (s.Id, s.Name, s.Platoon)),
+            [.. sent.Select(p => new TrackingRunnersPolicy.Member(p.Name, p.Callsign, p.Email, p.SquadId, p.Unit, p.IsTracker))], null);
+        List<string> none = cover.Squads.Where(r => !r.Covered).Select(r => r.Leader is { } l ? $"{r.Squad}: ask {l}" : $"{r.Squad}: no squad leader").ToList();
+        if (none.Count == 0) return null;
+        return new("trackers", "warn", $"{Count(none.Count, "squad")} with no tracker",
+            plan.TrackingRunners == TrackingRunners.LeadersOnly ? "Add a squad leader with an email. Tracking shows squads by their leaders." : "Add a squad leader, or mark a player as the squad's tracker.",
+            "Assign", "roster", none.Take(10).ToList());
+    }
 
     private static SendCheckRow FactsRow(FactionPlan p)
     {
@@ -315,9 +334,17 @@ public sealed class SendCheckService(
             new("map", "Map", hasMap
                 ? $"{side}'s AO, {layer} base layer, {Count(points, "point")} and {Count(zones, "zone")} for everyone, a platoon or a squad."
                 : "No AO drawn yet."),
+            new("runners", "Who runs Tracking", p.TrackingRunners switch
+            {
+                TrackingRunners.EveryPlayer => "Every player.",
+                TrackingRunners.LeadersOnly => "Leaders only: squad leaders and up.",
+                _ => "At least one per squad: squad leaders, and anyone you mark as a tracker.",
+            }),
             new("firstOrder", "First order", "\"Download the event map before you drive out.\" A plain order, sent after everything else."),
             new("emails", "Emails and walk-up code",
-                "Planning emails each player: app links and how to sign in (resend for each player)." + (codeUntil is null ? "" : $" One invite-kind code for walk-ups, until {codeUntil}.")),
+                (p.TrackingRunners == TrackingRunners.EveryPlayer
+                    ? "Planning emails each player: app links and how to sign in (resend for each player)."
+                    : "Planning emails the people who run Tracking the app links and how to sign in. Everybody else gets the event email, and the app is optional for them.") + (codeUntil is null ? "" : $" One invite-kind code for walk-ups, until {codeUntil}.")),
         ];
     }
 
