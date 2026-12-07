@@ -272,7 +272,11 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
             new { r2Key = $"plans/{s.PlanId}/maps/{s.MapId}/m.pdf", contentType = "application/pdf", fileSizeBytes = 1024 },
         ["DELETE api/plans/{planId:guid}/map-resources/{id:guid}"] = _ => null,
         ["POST api/plans/{planId:guid}/platoons"] = _ => new { name = "2nd Platoon", isCommandElement = false },
+        ["PUT api/plans/{planId:guid}/platoons/{platoonId:guid}"] = _ => new { name = "Renamed Platoon" },
+        ["DELETE api/plans/{planId:guid}/platoons/{platoonId:guid}"] = _ => null,
         ["POST api/plans/{planId:guid}/platoons/{platoonId:guid}/squads"] = _ => new { name = "Bravo" },
+        ["PUT api/plans/{planId:guid}/squads/{squadId:guid}"] = _ => new { name = "Renamed Squad" },
+        ["DELETE api/plans/{planId:guid}/squads/{squadId:guid}"] = _ => null,
         ["PUT api/plans/{planId:guid}/players/{playerId:guid}/platoon"] = s => new { platoonId = s.PlatoonId },
         ["PUT api/plans/{planId:guid}/players/{playerId:guid}/squad"] = s => new { squadId = s.SquadId },
         ["PATCH api/plans/{planId:guid}/players/{playerId:guid}/role"] = _ => new { role = "SquadLeader" },
@@ -409,6 +413,7 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         url = Replace(url, "sectionId", s.SectionId);
         url = Replace(url, "attachmentId", s.AttachmentId);
         url = Replace(url, "platoonId", s.PlatoonId);
+        url = Replace(url, "squadId", s.SquadId);
         url = Replace(url, "playerId", s.PlayerRowId);
         /* A co-leader that really is on this plan. A random id would make the owner's own call a
          * 404 as well, and "404 for everybody" reads as a refusal while proving nothing. */

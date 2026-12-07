@@ -601,3 +601,60 @@ test.describe('P05 at 390', () => {
     await expect(page.getByTestId('give-up')).toHaveCount(0)
   })
 })
+
+/*
+ * H01, the Units builder (#1020): a native drag moves a player between squads. The page uses HTML5
+ * drag-and-drop; Playwright's dragTo does not drive HTML5 DnD reliably, so this dispatches the drag
+ * events with one shared DataTransfer, the documented way. It restores the move at the end, so the H01
+ * screenshot and the roster counts the other tests read are unchanged.
+ */
+test('H01: a native drag moves a player into another squad', async ({ page }) => {
+  await signIn(page, BARON.email, BARON.password)
+  await page.goto('/plan/plans')
+  await expect(page.getByRole('heading', { name: 'My plans' })).toBeVisible()
+
+  const pick = await page.evaluate(async () => {
+    const token = window.localStorage.getItem('fc_token')
+    const h = { Authorization: `Bearer ${token}` }
+    const plans = (await (await fetch('/plan/api/plans', { headers: h })).json()) as {
+      lead: { id: string; sideName?: string; eventName?: string }[]
+    }
+    const planId =
+      plans.lead.find((x) => x.eventName?.includes('KESTREL RIDGE'))?.id ??
+      plans.lead.find((x) => x.sideName?.includes('Raven'))?.id ??
+      plans.lead[0]?.id
+    if (!planId) return null
+    const tree = (await (await fetch(`/plan/api/plans/${planId}/units`, { headers: h })).json()) as {
+      platoons: { squads: { id: string; players: { id: string }[] }[] }[]
+    }
+    const squads = tree.platoons.flatMap((p) => p.squads)
+    const from = squads.find((s) => s.players.length > 0)
+    const to = squads.find((s) => from && s.id !== from.id && s.players.length < 10)
+    return from && to ? { planId, playerId: from.players[0].id, fromId: from.id, toId: to.id } : null
+  })
+  if (!pick) throw new Error('the Raven seed has no two squads to drag a player between')
+
+  await page.goto(`/plan/plans/${pick.planId}/units`)
+  await expect(page.getByTestId('units-page')).toBeVisible()
+  const player = page.getByTestId(`player-${pick.playerId}`)
+  const target = page.getByTestId(`squad-${pick.toId}`)
+  await expect(player).toBeVisible()
+
+  const dataTransfer = await page.evaluateHandle(() => new DataTransfer())
+  await player.dispatchEvent('dragstart', { dataTransfer })
+  await target.dispatchEvent('dragover', { dataTransfer })
+  await target.dispatchEvent('drop', { dataTransfer })
+  await player.dispatchEvent('dragend', { dataTransfer })
+
+  // After the drop the page reloads from the API, so the player row now sits inside the target squad.
+  await expect(page.getByTestId(`squad-${pick.toId}`).getByTestId(`player-${pick.playerId}`)).toBeVisible()
+
+  await page.evaluate(async ({ planId, playerId, fromId }) => {
+    const token = window.localStorage.getItem('fc_token')
+    await fetch(`/plan/api/plans/${planId}/players/${playerId}/squad`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ squadId: fromId }),
+    })
+  }, pick)
+})

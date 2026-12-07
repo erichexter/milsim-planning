@@ -90,6 +90,7 @@ const BOARDS: Record<string, string> = {
   CM2: 'cm2-radio-raven-nets-channels-conflicts',
   G01: 'g01-send-raven-to-tracking-check-and-preview',
   G04: 'g04-sending-raven-one-part-failed',
+  H01: 'h01-units-builder-drag-and-drop-raven-desktop-1440',
 }
 
 for (const id of ONLY) {
@@ -742,6 +743,17 @@ for (const { w, h } of WIDTHS) {
     /* CM2 (#1032). The board shows nets with one conflict and the marshal net, so the shot sets
      * that up through the API -- ONLY when the side has no nets yet, so a second run does not add
      * a second set (the C03b lesson). */
+    /* H01, the Units builder (#1020). BARON leads Raven, and the dev seed gives KESTREL RIDGE its
+     * command element, a platoon and squads with players, so the shot shows a real structure. The
+     * page edits, so it signs in as a leader (RequireStaff would show E03 to a unit leader). */
+    test('H01 units builder', async ({ page }) => {
+      test.skip(!wanted('H01'), 'not in SHOTS_BOARDS')
+      const planId = await ravenPlan(page)
+      await page.goto(`/plan/plans/${planId}/units`)
+      await expect(page.getByTestId('units-page')).toBeVisible()
+      await shot(page, 'H01', w)
+    })
+
     test('CM2 radio', async ({ page }) => {
       test.skip(!wanted('CM2'), 'not in SHOTS_BOARDS')
       await signIn(page)
