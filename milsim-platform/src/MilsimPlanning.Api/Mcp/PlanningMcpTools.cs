@@ -70,6 +70,92 @@ public sealed class PlanningMcpTools(IHttpContextAccessor accessor)
         return Ok(mine);
     }
 
+    public const string CreateTool = "create_faction_plan";
+
+    /// <summary>
+    /// C01 and C02 in one call (#1017). The same <see cref="PlanCreation"/> the wizard's create calls,
+    /// so the same checks, the same owner row and the same activity entry.
+    ///
+    /// <para><b>A PLAN ALONE NEEDS NO CONFIRM; CO-LEADERS DO.</b> Making a draft plan emails nobody and
+    /// gives nobody else access. An invitation does both once it is accepted, so a call with
+    /// <c>coLeaderEmails</c> previews first and makes nothing until it comes back with the confirm
+    /// token (#1016). The preview says how many invitations will go out, so nobody confirms a plan
+    /// and silently invites ten people (the caution on #1017).</para>
+    ///
+    /// <para><b>THE CHECKS RUN BEFORE THE PREVIEW.</b> A preview of a plan the create would refuse
+    /// wastes the person's yes, so the wizard's checks run first and refuse with the wizard's own
+    /// reasons.</para>
+    /// </summary>
+    [McpServerTool(Name = CreateTool, Title = "Create a faction plan", ReadOnly = false, Destructive = false, Idempotent = false)]
+    [Description("Creates a faction plan (one side at one event) that this account owns, from the event facts and the " +
+                 "side settings. Only eventName and sideName are required. With coLeaderEmails the first call makes " +
+                 "NOTHING: it returns a preview and a confirmToken. Show the preview to the person; if they agree, call " +
+                 "again with exactly the same arguments plus confirmToken, within 10 minutes. Without coLeaderEmails the " +
+                 "plan is made at once. Needs a token with write access.")]
+    public Task<CallToolResult> CreateFactionPlan(
+        [Description("The event's name, for example \"OP: KESTREL RIDGE\". At most 200 characters.")] string eventName,
+        [Description("Your side's full name, for example \"Task Force Raven\". At most 120 characters.")] string sideName,
+        [Description("First day of the event, YYYY-MM-DD.")] DateOnly? startsOn = null,
+        [Description("Last day of the event, YYYY-MM-DD. Not before startsOn.")] DateOnly? endsOn = null,
+        [Description("IANA time zone of the field, for example \"America/Chicago\".")] string? timeZone = null,
+        [Description("The field or venue name.")] string? fieldName = null,
+        [Description("The event's web page, https://…")] string? eventSiteUrl = null,
+        [Description("A short description of the event.")] string? description = null,
+        [Description("Short name used in headings, for example \"Raven\". At most 32 characters.")] string? shortName = null,
+        [Description("Side color as #RRGGBB, for example \"#2EC4B6\".")] string? sideColor = null,
+        [Description("What the opposing side is called. Defaults to \"OPFOR\".")] string? opforName = null,
+        [Description("Most players your side takes, 1 to 5000.")] int? cap = null,
+        [Description("Game start time on startsOn, HH:mm.")] TimeOnly? startsAtTime = null,
+        [Description("Game end time on endsOn, HH:mm.")] TimeOnly? endsAtTime = null,
+        [Description("When the gate opens on startsOn, HH:mm.")] TimeOnly? gateOpensAtTime = null,
+        [Description("OPFOR color as #RRGGBB, for example \"#E0A040\".")] string? opforColor = null,
+        [Description("About how many players OPFOR has. For the briefing only.")] int? opforSize = null,
+        [Description("The OPFOR leader's email, kept as a note. Nothing is sent to it.")] string? opforLeaderEmail = null,
+        [Description("Addresses to invite as co-leaders, at most 10. Needs the confirm step.")] string[]? coLeaderEmails = null,
+        [Description("The confirmToken from the preview, to go ahead with co-leader invitations.")] string? confirmToken = null,
+        CancellationToken ct = default) =>
+        Run(async () =>
+        {
+            RequireWrite();
+            IReadOnlyList<string> invites = PlanCreation.InviteList(coLeaderEmails);
+            var facts = new PlanFacts(eventName, startsOn, endsOn, timeZone, fieldName, eventSiteUrl, description,
+                sideName, shortName, sideColor, opforName, cap, startsAtTime, endsAtTime, gateOpensAtTime,
+                opforColor, opforSize, opforLeaderEmail, invites);
+            FactionPlanService.Validate(facts);
+
+            if (invites.Count > 0)
+            {
+                var confirm = Service<McpConfirm>();
+                if (string.IsNullOrWhiteSpace(confirmToken))
+                {
+                    ConfirmTicket ticket = await confirm.IssueAsync(CreateTool, null, facts, ct);
+                    int asked = (coLeaderEmails ?? []).Select(e => (e ?? "").Trim().ToLowerInvariant()).Where(e => e.Length > 0).Distinct().Count();
+                    return new
+                    {
+                        status = "needsConfirm",
+                        confirmToken = ticket.ConfirmToken,
+                        expiresAt = ticket.ExpiresAt,
+                        preview = new
+                        {
+                            plan = facts with { CoLeaderEmails = null },
+                            coLeaderInvitations = invites,
+                            invitationCount = invites.Count,
+                            leftOutOverTheLimit = asked - invites.Count,
+                        },
+                        message = $"Nothing is made yet. Confirming creates this plan and sends {invites.Count} co-leader " +
+                                  $"invitation{(invites.Count == 1 ? "" : "s")}. An accepted invitation gives that person the " +
+                                  "same rights as the leader, except delete and transfer. Show this to the person, then call " +
+                                  "create_faction_plan again with the same arguments and this confirmToken.",
+                    };
+                }
+                await confirm.RedeemAsync(confirmToken, CreateTool, null, facts, ct);
+            }
+
+            PlanCreated made = await Service<PlanCreation>().CreateAsync(facts, ct);
+            Http.Items[McpAudit.PlanItem] = made.Plan.Id;
+            return new { status = "created", plan = made.Plan, coLeadersInvited = made.CoLeadersInvited };
+        });
+
     private static CallToolResult Ok(object value) => new()
     {
         Content = [new TextContentBlock { Text = JsonSerializer.Serialize(value, Json) }],
@@ -116,7 +202,9 @@ public sealed class PlanningMcpTools(IHttpContextAccessor accessor)
     public const string Instructions =
         "BLUFOR Planning: plan one side (a faction) of an airsoft or milsim event. A faction plan holds the " +
         "event facts, the side, its roster, units, briefing, map and radio nets. You act as the signed-in " +
-        "faction leader and can see only what they can see. Start with whoami, then list_my_plans.";
+        "faction leader and can see only what they can see. Start with whoami, then list_my_plans. A tool that " +
+        "emails people or changes who has access answers first with a preview and a confirmToken and changes " +
+        "nothing: show the preview to the person, and call again with the confirmToken only if they agree.";
 
     public static void AddPlanningMcp(IServiceCollection services)
     {

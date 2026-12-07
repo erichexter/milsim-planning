@@ -84,15 +84,21 @@ public class McpTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture>, 
     }
 
     [Fact]
-    public async Task M0_lists_exactly_the_two_read_only_tools()
+    public async Task The_server_lists_its_tools_and_marks_which_only_read()
     {
         string token = _f.Tracking.ApiToken(Guid.NewGuid(), "tools@example.com");
         (HttpStatusCode status, JsonElement body, _) = await RpcAsync(_f.ClientWith(token), "tools/list");
         status.Should().Be(HttpStatusCode.OK);
         JsonElement tools = body.GetProperty("result").GetProperty("tools");
-        tools.EnumerateArray().Select(t => t.GetProperty("name").GetString()).Should().BeEquivalentTo("whoami", "list_my_plans");
-        foreach (JsonElement t in tools.EnumerateArray())
-            t.GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean().Should().BeTrue();
+        Dictionary<string, bool> readOnly = tools.EnumerateArray().ToDictionary(
+            t => t.GetProperty("name").GetString()!,
+            t => t.GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());
+        readOnly.Should().BeEquivalentTo(new Dictionary<string, bool>
+        {
+            ["whoami"] = true,
+            ["list_my_plans"] = true,
+            ["create_faction_plan"] = false,
+        });
     }
 
     [Fact]
