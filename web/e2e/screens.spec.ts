@@ -61,6 +61,8 @@ const BOARDS: Record<string, string> = {
   R02: 'r02-roster-empty-desktop-1440',
   R06: 'r06-roster-mobile-390',
   C06: 'c06-copy-from-a-past-raven-plan-dialog',
+  R05: 'r05-change-requests',
+  P08: 'p08-request-a-squad-change',
   CM1: 'cm1-announcements',
   CM2: 'cm2-radio-raven-nets-channels-conflicts',
 }
@@ -531,6 +533,34 @@ for (const { w, h } of WIDTHS) {
       await page.goto(`/plan/plans/${planId}/radio`)
       await expect(page.getByTestId('nets')).toBeVisible()
       await shot(page, 'CM2', w)
+    })
+
+    /* R05 and the player's request page (#1038). The dev seed gives Raven two waiting requests.
+     * BARON is on Raven's roster too (Command), so the request page has somebody to ask for; the
+     * shot fills the form and sends nothing. */
+    test('R05 P08 change requests', async ({ page }) => {
+      test.skip(!wanted('R05') && !wanted('P08'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await page.goto('/plan/plans')
+      const planId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
+      })
+      if (!planId) throw new Error('this account leads no side, so there are no change requests to shoot')
+      if (wanted('R05')) {
+        await page.goto(`/plan/plans/${planId}/change-requests`)
+        await expect(page.getByTestId('change-requests')).toBeVisible()
+        await shot(page, 'R05', w)
+      }
+      if (wanted('P08')) {
+        await page.goto(`/plan/plans/${planId}/request-change`)
+        await expect(page.getByTestId('request-change')).toBeVisible()
+        const why = page.getByLabel('Why')
+        if (await why.isVisible()) await why.fill('Please put me with my team Bravo-6 in 1-2.')
+        await shot(page, 'P08', w)
+      }
     })
 
     /* C06 (#1039). The dialog over step 1, as the board draws it. BARON led Raven before (the dev
