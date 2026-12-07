@@ -1,0 +1,190 @@
+using Microsoft.EntityFrameworkCore;
+using MilsimPlanning.Api.Announcements;
+using MilsimPlanning.Api.Auth;
+using MilsimPlanning.Api.Data;
+using MilsimPlanning.Api.Data.Entities;
+using MilsimPlanning.Api.Send;
+
+namespace MilsimPlanning.Api.Plans;
+
+/// <summary>What the Danger zone (S04) shows before anyone confirms: the facts, and what each button would do.</summary>
+public sealed record WithdrawView(
+    string Side, string EventName, string State, int Players, int Emails, bool CanWithdraw, bool IsOwner,
+    bool CanDelete, string? DeleteBlockedReason, string Subject, string Message);
+
+/// <summary><c>ConfirmName</c> is the side's name, typed by the person. <c>Message</c> replaces the default email text.</summary>
+public sealed record WithdrawRequest(string? ConfirmName, string? Message, bool? EmailPlayers);
+
+public sealed record WithdrawResult(bool GameEnded, bool OrderPosted, bool LinkClosed, int Emailed, string? EmailProblem, int TokensQueued);
+
+/// <summary>
+/// Withdraw a side (#1068, board S04): end its game in Tracking, and delete a plan that has nothing in it.
+///
+/// <para><b>ENDING A GAME CANNOT BE UNDONE.</b> Tracking has no "reopen". So three things hold: the person
+/// types the side's name (the web) or brings a confirm token for the preview they read (an assistant); the
+/// calls to Tracking come BEFORE any change here, so a Tracking refusal leaves the plan exactly as it was;
+/// and a second try after a partial failure finishes the job (a game already ended is not ended again).</para>
+///
+/// <para><b>WHO.</b> The owner and every co-leader may withdraw (BUILD-PLAN 3.2: any FactionLeader can end the
+/// game in Tracking). Only the owner may delete. The end runs with the CALLER'S OWN session, so Tracking
+/// decides whether that person may end the game; a co-leader whose email is not confirmed is refused there,
+/// and we say so in words.</para>
+///
+/// <para><b>TOKENS.</b> Every sender token of the plan is queued for revocation in the same save as the status
+/// change (<see cref="SenderTokenService.QueueRevokeAsync(AppDbContext, Guid, Guid?, string, DateTimeOffset, CancellationToken)"/>),
+/// so a game that has ended never leaves a live write token behind. Each is revoked at its owner's next sign-in.</para>
+/// </summary>
+public sealed class WithdrawService(
+    AppDbContext db, IPlanAccess access, ICurrentUser me, ITrackingApi tracking, SenderTokenService tokens,
+    AnnouncementService announcements, IActivityLog activity, TimeProvider clock)
+{
+    public async Task<WithdrawView> ViewAsync(Guid planId, CancellationToken ct)
+    {
+        PlanRole role = await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        FactionPlan plan = await db.FactionPlans.AsNoTracking().FirstAsync(p => p.Id == planId, ct);
+        string side = SideOf(plan);
+        int players = await db.EventPlayers.CountAsync(p => p.FactionPlanId == planId && (p.Status == RosterStatus.OnTheSide || p.Status == RosterStatus.Offered), ct);
+        int emails = (await announcements.ComposeAsync(planId, ct)).Audiences.First(a => a.Key == AnnouncementService.Everyone).EmailCount;
+        (bool canDelete, string? why) = await DeleteStateAsync(plan, ct);
+        if (role < PlanRole.Owner) (canDelete, why) = (false, "Only the faction leader can delete the plan.");
+        return new WithdrawView(side, plan.EventName, StateOf(plan), players, emails, plan.Status == PlanStatus.InTracking, role == PlanRole.Owner,
+            canDelete, why, DefaultSubject(plan), DefaultMessage(plan));
+    }
+
+    public static string SideOf(FactionPlan p) => p.ShortName ?? p.SideName;
+    public static string DefaultSubject(FactionPlan p) => $"{SideOf(p)} is withdrawn from {p.EventName}";
+    public static string DefaultMessage(FactionPlan p) =>
+        $"{SideOf(p)} is withdrawn from {p.EventName}. The game in BLUFOR Tracking has ended. Your leaders will tell you if this changes.";
+
+    private static string StateOf(FactionPlan p) => p.Status switch
+    {
+        PlanStatus.InTracking => "inTracking",
+        PlanStatus.Ended => "ended",
+        _ => "notSent",
+    };
+
+    public async Task<WithdrawResult> WithdrawAsync(Guid planId, WithdrawRequest req, CancellationToken ct, bool viaAssistant = false)
+    {
+        // An assistant may withdraw only after the MCP tool's confirm step, and only with the caller's own stored Tracking token.
+        if (me.IsApiToken && !viaAssistant) throw new InteractiveSessionRequiredException();
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        FactionPlan plan = await db.FactionPlans.FirstAsync(p => p.Id == planId, ct);
+        string side = SideOf(plan);
+
+        if (!viaAssistant && !string.Equals((req.ConfirmName ?? "").Trim(), side, StringComparison.OrdinalIgnoreCase))
+            throw new ApiProblemException(400, "confirmName", $"Type the side's name, {side}, to confirm. Nothing was changed.");
+        if (plan.Status == PlanStatus.Ended)
+            throw new ApiProblemException(409, "alreadyWithdrawn", $"{side} is already withdrawn.");
+        if (plan.Status != PlanStatus.InTracking)
+            throw new ApiProblemException(409, "notInTracking", $"{side} is not in BLUFOR Tracking, so there is no game to end. Delete the plan instead if it is empty.");
+        if (await db.SendJobs.AnyAsync(j => j.FactionPlanId == planId && (j.State == SendJobState.Running || j.State == SendJobState.Queued), ct))
+            throw new ApiProblemException(409, "sendInProgress", "A send is running. Wait until it is done, then withdraw.");
+
+        Guid gameId = await db.SendJobs.AsNoTracking()
+            .Where(j => j.FactionPlanId == planId && j.State == SendJobState.Done && j.TrackingEventId != null)
+            .OrderByDescending(j => j.FinishedAt).Select(j => j.TrackingEventId!.Value).FirstOrDefaultAsync(ct);
+        if (gameId == Guid.Empty)
+            throw new ApiProblemException(409, "noGame", "Planning does not know this side's Tracking game. Nothing was changed.");
+
+        TrackingToken token = viaAssistant
+            ? await tokens.OpenAsync(planId, me.AccountId, ct) ?? throw new ApiProblemException(409, "senderAccessNeeded",
+                "Tracking access is made in the web app, not by an assistant. Ask the person to open Send to Tracking for this side in the web app and allow it once, then call this again.")
+            : tokens.RequireSession();
+
+        // 1. Tell the game, then end it. Both come before any change here.
+        bool ordered = await PostOrderAsync(token, gameId, plan, ct);
+        try
+        {
+            TrackingEventDetail game = await tracking.GetEventAsync(token, gameId, ct);
+            if (!string.Equals(game.State, "Ended", StringComparison.OrdinalIgnoreCase))
+                await tracking.EndEventAsync(token, gameId, ct);
+        }
+        catch (TrackingApiException ex) when (ex.Status == 404)
+        {
+            // The game is gone from Tracking. There is nothing left to end, and the side must still be marked withdrawn.
+        }
+        catch (TrackingApiException ex) when (ex.Status == 401)
+        {
+            throw new ApiProblemException(401, "trackingSessionExpired", "Your BLUFOR sign-in has run out. Sign in again, then try again. Nothing was changed.");
+        }
+        catch (TrackingApiException ex) when (ex.Status == 403)
+        {
+            throw new ApiProblemException(403, "notGameLeader", "BLUFOR Tracking does not let you end this game. Ask the faction leader to withdraw the side. Nothing was changed.");
+        }
+
+        // 2. The side, in ONE save: ended, link closed, every sender token queued for revoke.
+        DateTimeOffset now = clock.GetUtcNow();
+        plan.Status = PlanStatus.Ended;
+        plan.UpdatedAt = now;
+        plan.JoinLinkClosedAt ??= now;
+        int before = await db.SenderTokens.CountAsync(t => t.FactionPlanId == planId && t.RevokedAt == null && t.RevokeRequestedAt == null, ct);
+        await SenderTokenService.QueueRevokeAsync(db, planId, null, SenderTokenService.ReasonGameEnded, now, ct);
+        activity.Record(planId, "plan.withdrawn", viaAssistant ? "via AI assistant" : null);
+        await db.SaveChangesAsync(ct);
+
+        // 3. The email. The game has ended, so a refusal here (a daily limit) must not undo it: say so, and the leader sends it by hand.
+        int emailed = 0;
+        string? problem = null;
+        if (req.EmailPlayers == true)
+        {
+            try
+            {
+                string message = string.IsNullOrWhiteSpace(req.Message) ? DefaultMessage(plan) : req.Message.Trim();
+                emailed = (await announcements.SendAsync(planId, new SendAnnouncementRequest(DefaultSubject(plan), message, AnnouncementService.Everyone), ct)).RecipientCount;
+            }
+            catch (ApiProblemException ex)
+            {
+                problem = ex.Message;
+            }
+        }
+        return new WithdrawResult(true, ordered, true, emailed, problem, before);
+    }
+
+    /// <summary>"X is withdrawn" in the game's orders. Best effort: a refusal here must not stop the end, which is the point.</summary>
+    private async Task<bool> PostOrderAsync(TrackingToken token, Guid gameId, FactionPlan plan, CancellationToken ct)
+    {
+        try
+        {
+            TrackingMine? mine = (await tracking.GetMineAsync(token, false, ct)).FirstOrDefault(g => g.Id == gameId);
+            if (mine is null) return false;
+            string text = $"{SideOf(plan)} is withdrawn";
+            // The client id is Tracking's idempotency key for orders: a second try answers with the order it has.
+            await tracking.CreateOrderAsync(token, gameId, new CreateTrackingOrder(text, "Faction", null, mine.MyWireId, null, 0, $"withdraw-{plan.Id:N}"), ct);
+            return true;
+        }
+        catch (Exception ex) when (ex is TrackingCapException || ex is TrackingApiException { Status: not 401 })
+        {
+            return false;
+        }
+    }
+
+    // ── Delete ───────────────────────────────────────────────────────────────────────────────────
+
+    /// <summary>Empty means never sent and nobody on the roster, in any state. A waitlisted person is still somebody's data.</summary>
+    private async Task<(bool Can, string? Why)> DeleteStateAsync(FactionPlan plan, CancellationToken ct)
+    {
+        if (plan.Status is PlanStatus.InTracking or PlanStatus.Ended || await db.SendJobs.AnyAsync(j => j.FactionPlanId == plan.Id, ct))
+            return (false, "This side was sent to Tracking. Withdraw it instead.");
+        int rows = await db.EventPlayers.CountAsync(p => p.FactionPlanId == plan.Id, ct);
+        return rows > 0
+            ? (false, $"Move or remove the {rows} {(rows == 1 ? "player" : "players")} first, or withdraw instead.")
+            : (true, null);
+    }
+
+    /// <summary>Owner only, session only. Revokes the owner's own Tracking token first, because the delete takes the row that tracks it.</summary>
+    public async Task DeleteAsync(Guid planId, CancellationToken ct)
+    {
+        if (me.IsApiToken) throw new InteractiveSessionRequiredException();
+        await access.RequireAsync(planId, PlanRole.Owner, ct);
+        FactionPlan plan = await db.FactionPlans.FirstAsync(p => p.Id == planId, ct);
+        (bool can, string? why) = await DeleteStateAsync(plan, ct);
+        if (!can) throw new ApiProblemException(409, "planNotEmpty", why!);
+
+        await tokens.RevokeMineAsync(planId, ct);
+        if (await db.SenderTokens.AnyAsync(t => t.FactionPlanId == planId && t.RevokedAt == null, ct))
+            throw new ApiProblemException(409, "coLeaderAccessLive", "A co-leader still has Tracking access for this side. Ask them to remove it, then delete the plan.");
+
+        db.FactionPlans.Remove(plan);
+        await db.SaveChangesAsync(ct);
+    }
+}
