@@ -960,3 +960,71 @@ test.describe('B04 print briefing', () => {
     }
   })
 })
+
+/* G02b, G06 and B02 (#1054, #1064 to #1066, #1024). The dev-only /api/dev/game-day route (state=hold, state=changes)
+ * puts Raven in a held scheduled send, or in a finished send with changes since. It is removed again in `finally`. */
+test.describe('After the send, on the real stack', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  async function ravenAs(page: Page, who: { email: string; password: string }): Promise<string> {
+    await signIn(page, who.email, who.password)
+    await expect(page.getByRole('heading', { name: 'My plans' })).toBeVisible()
+    const id = await page.evaluate(async () => {
+      const token = window.localStorage.getItem('fc_token')
+      const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+      const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+      return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? null
+    })
+    expect(id, 'the account leads Raven in the fixture').not.toBeNull()
+    return id!
+  }
+  const dev = (page: Page, state: string | null) =>
+    page.evaluate(async (st) => (await fetch(st ? `/plan/api/dev/game-day?state=${st}` : '/plan/api/dev/game-day', { method: st ? 'POST' : 'DELETE' })).status, state)
+
+  test('G02b: a send on hold shows why, and offers the three actions', async ({ page }) => {
+    const planId = await ravenAs(page, BARON)
+    try {
+      expect(await dev(page, 'hold')).toBe(200)
+      await page.goto(`/plan/plans/${planId}/send`)
+      await expect(page.getByTestId('send-card')).toHaveAttribute('data-state', 'hold')
+      await expect(page.getByTestId('hold-banner')).toContainText('On hold')
+      await expect(page.getByTestId('hold-detail')).toContainText('A required check failed')
+      await expect(page.getByRole('button', { name: 'Change time' })).toBeVisible()
+      await expect(page.getByTestId('send-now')).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Cancel sending' })).toBeVisible()
+      await expect(page.locator('body')).not.toContainText(/ATLAS and BARON/)
+    } finally {
+      await dev(page, null)
+    }
+  })
+
+  test('G06: the changes list shows what changed, greys the rename, and counts the ticks', async ({ page }) => {
+    const planId = await ravenAs(page, BARON)
+    try {
+      expect(await dev(page, 'changes')).toBe(200)
+      await page.goto(`/plan/plans/${planId}/tracking`)
+      await page.getByTestId('review-and-send').click()
+      await expect(page.getByTestId('change-list')).toBeVisible()
+      const rows = page.getByTestId('change')
+      expect(await rows.count(), 'the seed makes at least five changes').toBeGreaterThanOrEqual(5)
+      await expect(page.getByTestId('change-list')).toContainText('Unit renamed')
+      await expect(page.getByTestId('change-list')).toContainText('removed')
+      // The count on the button is the number of ticks. Untick one and it goes down by one.
+      const boxes = page.getByTestId('change-list').getByRole('checkbox')
+      const checked = await boxes.evaluateAll((els) => els.filter((e) => (e as HTMLInputElement).checked).length)
+      const button = page.getByTestId('send-changes-button')
+      await expect(button).toContainText(`Send ${checked} change`)
+      await boxes.first().uncheck()
+      await expect(button).toContainText(`Send ${checked - 1} change`)
+    } finally {
+      await dev(page, null)
+    }
+  })
+
+  test('B02: the reader page opens for staff and shows the briefing sub line', async ({ page }) => {
+    const planId = await ravenAs(page, BARON)
+    await page.goto(`/plan/plans/${planId}/briefing/read`)
+    await expect(page.getByTestId('briefing-reader')).toBeVisible()
+    await expect(page.getByTestId('briefing-sub')).toContainText('Task Force Raven')
+  })
+})
