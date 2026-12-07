@@ -35,6 +35,9 @@ public sealed class FakeTrackingApiServer : HttpMessageHandler
     /// <summary>Tracking's <c>/auth/tokens</c>, with state (#1049). Off until a test turns it on.</summary>
     public FakeTrackingTokens? Tokens { get; set; }
 
+    /// <summary>A Tracking game API with state (#1051). When set, it answers every <c>/events</c> route.</summary>
+    public FakeTrackingGame? Game { get; set; }
+
     public FakeTrackingApiServer On(string route, int status, string? json = null)
     {
         _routes.GetOrAdd(route, _ => new()).Enqueue(() => Response(status, json));
@@ -55,6 +58,7 @@ public sealed class FakeTrackingApiServer : HttpMessageHandler
         Requests.Enqueue(new SeenRequest(request.Method.Method, path, request.Headers.Authorization?.ToString(),
             request.Content is null ? null : body, request.Content?.Headers.ContentType?.ToString()));
         if (Drop) throw new HttpRequestException("Connection refused");
+        if (Game is not null && Game.Handles(path)) return Game.Handle(request.Method.Method, path, body);
         if (Tokens is not null && path.StartsWith("/auth/tokens", StringComparison.Ordinal))
             return await Tokens.HandleAsync(request.Method.Method, path, request.Headers.Authorization?.Parameter, body);
 

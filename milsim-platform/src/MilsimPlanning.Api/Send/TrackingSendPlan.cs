@@ -1,0 +1,93 @@
+using System.Text.Json;
+using MilsimPlanning.Api.Data.Entities;
+
+namespace MilsimPlanning.Api.Send;
+
+/// <summary>
+/// How Planning's data becomes what Tracking is sent (#1051), as plain functions with no database and no
+/// network, so each rule has a test of its own.
+/// </summary>
+public static class TrackingSendPlan
+{
+    public const string FirstOrderText = "Download the event map before you drive out.";
+
+    /// <summary>"OP: KESTREL RIDGE · Raven": the game's name in Tracking, the same words as G01's preview. At most 120 characters.</summary>
+    public static string GameName(string eventName, string shortName)
+    {
+        string name = $"{eventName.Trim()} · {shortName.Trim()}";
+        if (name.Length <= TrackingCaps.EventNameMax) return name;
+        string tail = $" · {shortName.Trim()}";
+        int room = Math.Max(1, TrackingCaps.EventNameMax - tail.Length - 1);
+        return eventName.Trim()[..Math.Min(eventName.Trim().Length, room)].TrimEnd() + "…" + tail;
+    }
+
+    /// <summary>
+    /// The start as Tracking wants it, one instant. The date and the time are the field's own, in the
+    /// plan's time zone, so a Saturday 09:00 in Chicago is 15:00 UTC in December and 14:00 in July.
+    /// Null when something is missing or the zone is not one this server knows.
+    /// </summary>
+    public static DateTimeOffset? StartUtc(DateOnly? startsOn, TimeOnly? at, string? ianaZone)
+    {
+        if (startsOn is null || at is null || string.IsNullOrWhiteSpace(ianaZone)) return null;
+        try
+        {
+            TimeZoneInfo zone = TimeZoneInfo.FindSystemTimeZoneById(ianaZone);
+            DateTime local = startsOn.Value.ToDateTime(at.Value, DateTimeKind.Unspecified);
+            // A time that does not exist (the hour skipped when clocks go forward) moves to the next that does.
+            if (zone.IsInvalidTime(local)) local = local.AddHours(1);
+            return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(local, zone), TimeSpan.Zero);
+        }
+        catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException) { return null; }
+    }
+
+    /// <summary>A person's Planning role as the role Tracking gives them. Above Soldier only for a confirmed email (Q18).</summary>
+    public static string Role(UnitRole role, bool confirmed) =>
+        !confirmed ? "Soldier" : role switch { UnitRole.PlatoonLeader => "PlatoonLeader", UnitRole.SquadLeader => "SquadLeader", _ => "Soldier" };
+
+    /// <summary>The unit label of a person's row: "platoon/squad", the platoon alone, or none.</summary>
+    public static string? UnitLabel(Platoon? platoon, Squad? squad) =>
+        squad is not null ? TrackingUnitLabels.Label(squad.Platoon.Name, squad.Name)
+        : platoon is not null ? TrackingUnitLabels.Label(platoon.Name, null)
+        : null;
+
+    /// <summary>
+    /// A callsign for a co-leader who has none on the roster: their name, folded to what Tracking stores,
+    /// then made unique among every callsign already taken. Never an email address.
+    /// </summary>
+    public static string CoLeaderCallsign(string? rosterCallsign, string? displayName, string email, ISet<string> taken)
+    {
+        string? chosen = !string.IsNullOrWhiteSpace(rosterCallsign) && TrackingCaps.Callsign("c", rosterCallsign) is null ? rosterCallsign.Trim() : null;
+        chosen ??= MilsimPlanning.Import.Rules.CallsignRules.Suggest(displayName?.Split(' ')[0])
+                   ?? MilsimPlanning.Import.Rules.CallsignRules.Suggest(email.Split('@')[0]) ?? "LEADER";
+        string key(string s) => MilsimPlanning.Import.Rules.CallsignRules.NormalizeForComparison(s);
+        string result = chosen;
+        for (int n = 2; taken.Contains(key(result)); n++)
+        {
+            string suffix = $"-{n}";
+            result = chosen[..Math.Min(chosen.Length, TrackingCaps.CallsignMax - suffix.Length)] + suffix;
+        }
+        taken.Add(key(result));
+        return result;
+    }
+
+    /// <summary>Every number in a GeoJSON geometry, in order, to compare two polygons however each was written.</summary>
+    public static IReadOnlyList<double> Numbers(JsonElement geometry)
+    {
+        var all = new List<double>();
+        void Walk(JsonElement e)
+        {
+            if (e.ValueKind == JsonValueKind.Number) all.Add(e.GetDouble());
+            else if (e.ValueKind == JsonValueKind.Array) foreach (JsonElement c in e.EnumerateArray()) Walk(c);
+            else if (e.ValueKind == JsonValueKind.Object && e.TryGetProperty("geometry", out JsonElement g)) Walk(g);
+            else if (e.ValueKind == JsonValueKind.Object && e.TryGetProperty("coordinates", out JsonElement c)) Walk(c);
+        }
+        Walk(geometry);
+        return all;
+    }
+
+    public static bool SamePolygon(JsonElement a, JsonElement b)
+    {
+        IReadOnlyList<double> x = Numbers(a), y = Numbers(b);
+        return x.Count == y.Count && x.Count > 0 && x.Zip(y).All(p => Math.Abs(p.First - p.Second) < 1e-9);
+    }
+}

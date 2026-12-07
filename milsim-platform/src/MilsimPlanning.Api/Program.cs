@@ -127,6 +127,12 @@ builder.Services.AddScoped<ContentService>();
 builder.Services.AddScoped<MapResourceService>();
 builder.Services.AddScoped<MapService>();
 builder.Services.AddScoped<MapCheckService>();
+builder.Services.AddScoped<MilsimPlanning.Api.Send.SendCheckService>();
+// The send job (#1051): the request starts it, the runner does it, and Send:Enabled (off by default) opens it.
+builder.Services.AddScoped<MilsimPlanning.Api.Send.SendJobService>();
+builder.Services.AddScoped<MilsimPlanning.Api.Send.SendJobExecutor>();
+builder.Services.AddSingleton<MilsimPlanning.Api.Send.SendJobQueue>();
+builder.Services.AddHostedService<MilsimPlanning.Api.Send.SendJobRunner>();
 // The PDF trace layer (#1029): the request stores, the worker renders and cuts tiles.
 builder.Services.AddScoped<TraceLayerService>();
 builder.Services.AddSingleton<TraceQueue>();

@@ -195,7 +195,8 @@ public sealed class TrackingApiClient(HttpClient http, TrackingMeta meta, Tracki
 
     /// <summary>A null base layer clears it. <c>Attested</c> must be true: Tracking records who attested the imagery.</summary>
     public Task<TrackingAoConfig> SetBasemapAsync(TrackingToken token, Guid eventId, TrackingBasemap? basemap, CancellationToken ct) =>
-        SendAsync<TrackingAoConfig>(HttpMethod.Put, $"events/{eventId}/basemap", token, basemap, ct);
+        // A cleared base layer is the JSON value null, which is a body; no body at all is a refused request.
+        SendAsync<TrackingAoConfig>(HttpMethod.Put, $"events/{eventId}/basemap", token, (object?)basemap ?? JsonDocument.Parse("null").RootElement, ct);
 
     public Task<TrackingPoi> CreatePoiAsync(TrackingToken token, Guid eventId, CreateTrackingPoi poi, CancellationToken ct)
     {

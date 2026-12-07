@@ -98,6 +98,8 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
     /// </summary>
     private async Task<Seed> SeedAsync()
     {
+        // The owner's own Tracking games (#1050): send/games asks Tracking for them, so Tracking must answer.
+        _f.TrackingApi.On("GET events/mine", 200, "[]");
         (Person owner, Guid planId) = await _f.NewPlanAsync(confirmOwner: true);
 
         Guid sectionId = (await (await owner.Client.PostAsJsonAsync($"api/plans/{planId}/info-sections",
@@ -239,6 +241,9 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         ["DELETE api/plans/{planId:guid}/map/trace"] = _ => null,
         /* The sender's Tracking token (#1049). No body: the plan is the route and the sender is the
          * caller. A stranger and a player are refused before any call to Tracking is made. */
+        /* Start a send (#1051). A stranger and a player are refused before anything else is asked, and
+         * Send:Enabled is off in this host, so even the owner cannot reach Tracking from here. */
+        ["POST api/plans/{planId:guid}/send"] = _ => new { },
         ["POST api/plans/{planId:guid}/send/token"] = _ => null,
         ["DELETE api/plans/{planId:guid}/send/token"] = _ => null,
         // C06 (#1039): from the owner's other plan, briefing only (the seed plan already has units).
