@@ -503,7 +503,7 @@ export interface MyJoinState {
   sideName: string
   shortName: string | null
   eventName: string
-  status: 'none' | 'OnTheSide' | 'WaitingForApproval' | 'Waitlisted' | 'Offered' | 'Lapsed'
+  status: 'none' | 'OnTheSide' | 'WaitingForApproval' | 'Waitlisted' | 'Offered' | 'Lapsed' | 'Declined'
   linkIsOpen: boolean
   linkClosedAt: string | null
   sideIsFull: boolean
@@ -532,6 +532,8 @@ export interface RecruitingView {
      a day, and "we are recruiting" tells nobody which game. */
   eventName: string | null
   startsOn: string | null
+  /** True when the close time comes from the event dates, so it moves when they move. */
+  closesFollowsEvent?: boolean
 }
 
 // ── Faction overview (E01/E02, #1009) ──────────────────────────────────────────
@@ -565,7 +567,8 @@ export interface OverviewCounts {
 }
 
 export interface OverviewLeader {
-  accountId: string
+  /** Absent in the player shell (#1245): a plain player does not get account ids. */
+  accountId?: string
   name: string
   callsign: string | null
   roleLabel: string
