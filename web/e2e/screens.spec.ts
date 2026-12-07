@@ -83,6 +83,8 @@ const BOARDS: Record<string, string> = {
   CM1: 'cm1-announcements',
   CM2: 'cm2-radio-raven-nets-channels-conflicts',
   H01: 'h01-units-builder-drag-and-drop-raven-desktop-1440',
+  H02: 'h02-move-a-player-tap-not-drag-mobile-390',
+  H03: 'h03-units-view-only-unit-leader-desktop-1440',
 }
 
 for (const id of ONLY) {
@@ -705,6 +707,37 @@ for (const { w, h } of WIDTHS) {
       await page.goto(`/plan/plans/${planId}/units`)
       await expect(page.getByTestId('units-page')).toBeVisible()
       await shot(page, 'H01', w)
+    })
+
+    /* H02 (#1021). The move control open on a player. At 390 that is the bottom sheet the board draws; at
+     * 1440 it is the desktop menu. BARON, because moving is staff work. */
+    test('H02 move a player', async ({ page }) => {
+      test.skip(!wanted('H02'), 'not in SHOTS_BOARDS')
+      const planId = await ravenPlan(page)
+      await page.goto(`/plan/plans/${planId}/units`)
+      await expect(page.getByTestId('units-page')).toBeVisible()
+      await page.getByTestId('not-assigned').locator('[data-testid^="move-"]').first().click()
+      await expect(page.getByTestId(w < 768 ? 'move-sheet' : 'move-menu')).toBeVisible()
+      await shot(page, 'H02', w)
+    })
+
+    /* H03 (#1021). A unit leader's view. VIPER is a squad leader on Raven, so this is the same screen
+     * the board draws for a platoon leader, with that leader's own squad in the banner. */
+    test('H03 units view only', async ({ page }) => {
+      test.skip(!wanted('H03'), 'not in SHOTS_BOARDS')
+      await signIn(page, VIPER.email, VIPER.password)
+      await page.goto('/plan/plans')
+      const planId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[]; playIn: { id: string; sideName: string }[] }
+        const all = [...(body.lead ?? []), ...(body.playIn ?? [])]
+        return all.find((x) => x.sideName.includes('Raven'))?.id ?? all[0]?.id ?? null
+      })
+      if (!planId) throw new Error('VIPER is on no side, so there is no H03 to shoot')
+      await page.goto(`/plan/plans/${planId}/units`)
+      await expect(page.getByTestId('units-view-only')).toBeVisible()
+      await shot(page, 'H03', w)
     })
 
     test('CM2 radio', async ({ page }) => {
