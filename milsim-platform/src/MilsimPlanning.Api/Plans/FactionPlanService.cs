@@ -125,6 +125,22 @@ public sealed class FactionPlanService(AppDbContext db, ICurrentUser me, IPlanAc
         return ToDto(plan, PlanRole.Owner);
     }
 
+    /// <summary>
+    /// Does <see cref="ListMineAsync"/> return at least one plan? The same question, answered with two
+    /// cheap existence checks instead of the whole list and its readiness work (#1133). My plans asks it
+    /// through the account, which is a single-row read, so a new account sees O02 at once instead of the
+    /// list chrome for as long as the plans query runs. Keep the two in step: a plan on one side and not
+    /// the other would show the wrong first screen. A player row counts only for a confirmed email, as in
+    /// the list.
+    /// </summary>
+    public async Task<bool> HasAnyPlanAsync(Guid accountId, CancellationToken ct = default)
+    {
+        if (await db.FactionStaff.AnyAsync(s => s.AccountId == accountId, ct)) return true;
+        Account? account = await db.Accounts.AsNoTracking().FirstOrDefaultAsync(a => a.Id == accountId, ct);
+        if (account is null || !account.IsEmailConfirmed) return false;
+        return await db.EventPlayers.AnyAsync(p => p.AccountId == accountId && p.Email == account.Email, ct);
+    }
+
     public async Task<MyPlans> ListMineAsync(CancellationToken ct = default)
     {
         Guid accountId = me.AccountId;
