@@ -345,6 +345,11 @@ public class HandoffContractTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
     [Fact]
     public async Task Row21_sending_into_an_owned_game_reads_back_as_the_same_game_and_a_foreign_game_is_refused()
     {
+        // A game the sender does not own is refused before anything starts. (First: once a side is sent, a send is refused as alreadySent, #1268.)
+        HttpResponseMessage res = await _owner.Client.PostAsJsonAsync($"api/plans/{_planId}/send", new { into = Guid.NewGuid().ToString() });
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await res.ReasonAsync()).Should().Be("notYourGame");
+
         Guid mine = _game.AddOwnedGame("Raven ahead of time", new DateTimeOffset(2026, 12, 12, 15, 0, 0, TimeSpan.Zero));
         await SendAndWaitAsync(new { into = mine.ToString() });
 
@@ -352,11 +357,6 @@ public class HandoffContractTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         Get("/events/mine").EnumerateArray().Should().ContainSingle().Which.GetProperty("ownerIsMe").GetBoolean().Should().BeTrue();
         RosterRead(mine).Single(m => m.Email == _owner.Email.ToLowerInvariant()).Role.Should().Be("FactionLeader");
         RosterRead(mine).Should().HaveCountGreaterThan(1, "control: the side's roster did go into that game");
-
-        // A game the sender does not own is refused before anything starts.
-        HttpResponseMessage res = await _owner.Client.PostAsJsonAsync($"api/plans/{_planId}/send", new { into = Guid.NewGuid().ToString() });
-        res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await res.ReasonAsync()).Should().Be("notYourGame");
     }
 
     [Fact]
