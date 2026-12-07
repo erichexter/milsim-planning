@@ -503,7 +503,7 @@ export interface MyJoinState {
   sideName: string
   shortName: string | null
   eventName: string
-  status: 'none' | 'OnTheSide' | 'WaitingForApproval' | 'Waitlisted' | 'Offered' | 'Lapsed'
+  status: 'none' | 'OnTheSide' | 'WaitingForApproval' | 'Waitlisted' | 'Offered' | 'Lapsed' | 'Declined'
   linkIsOpen: boolean
   linkClosedAt: string | null
   sideIsFull: boolean
@@ -567,7 +567,8 @@ export interface OverviewCounts {
 }
 
 export interface OverviewLeader {
-  accountId: string
+  /** Absent in the player shell (#1245): a plain player does not get account ids. */
+  accountId?: string
   name: string
   callsign: string | null
   roleLabel: string
