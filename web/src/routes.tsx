@@ -38,6 +38,7 @@ import { MapEditorPage } from '@/pages/MapEditorPage'
 import { MapPage } from '@/pages/MapPage'
 import { PlayerMapPage } from '@/pages/PlayerMapPage'
 import { SendPage } from '@/pages/SendPage'
+import { TrackingPage } from '@/pages/TrackingPage'
 import { UnitsPage } from '@/pages/UnitsPage'
 import { BriefingPage } from '@/pages/BriefingPage'
 import { BriefingRoute } from '@/pages/BriefingRoute'
@@ -135,6 +136,8 @@ export const routes: RouteObject[] = [
               { path: 'briefing/read', element: <BriefingPage /> },
               /* B04, the briefing on A4 (#1025). Anyone on the side: the API filters sections and nets by role. */
               { path: 'briefing/print', element: <BriefingPrintPage /> },
+              /* G03 (#1056): the side in Tracking, with the counts Tracking really has. Staff only: the API refuses a unit leader, and E03 shows. */
+              { path: 'tracking', element: <RequireStaff><TrackingPage /></RequireStaff> },
             ],
           },
           /* C03 and C03c (#1001), step 3 of Plan my side. It is a WIZARD step, not a

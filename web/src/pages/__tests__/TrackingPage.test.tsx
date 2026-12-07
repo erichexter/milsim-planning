@@ -1,0 +1,132 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { ACCOUNT, json, renderAt, routeFetch } from '@/test/render'
+import { saveTokens } from '@/lib/session'
+import type { TrackingStatusView } from '@/lib/api'
+
+const VIEW: TrackingStatusView = {
+  sent: true,
+  stateWord: 'In Tracking',
+  sideName: 'Raven',
+  sentAt: '2026-12-11T18:00:00Z',
+  gameName: 'OP: KESTREL RIDGE',
+  startsAt: '2026-12-12T15:00:00Z',
+  timeZone: 'America/Chicago',
+  gameState: 'Scheduled',
+  read: 'ok',
+  readProblem: null,
+  inTracking: 164,
+  emailed: 141,
+  notConfirmed: 23,
+  gameDay: null,
+  walkUp: { hint: '…2RQX', maxUses: 181, uses: 22, expiresAt: '2026-12-13T15:00:00Z', usable: true },
+  pending: [{ kind: 'roster', count: 2 }, { kind: 'map', count: 1 }],
+  players: [
+    { playerId: 'pl1', name: 'Kai Lund', callsign: 'KITE', email: 'sent', emailedAt: '2026-12-11T18:01:00Z' },
+    { playerId: 'pl2', name: 'Sam Cole', callsign: 'MAKO', email: 'failed', emailedAt: null },
+  ],
+}
+
+function show(view: Partial<TrackingStatusView> = {}, status = 200) {
+  const calls: string[] = []
+  vi.spyOn(globalThis, 'fetch').mockImplementation(
+    routeFetch({
+      'GET /plan/api/account': () => json(ACCOUNT),
+      'GET /plan/api/plans/p1/send/tracking': () => json({ ...VIEW, ...view }, status),
+      'POST /plan/api/plans/p1/send/emails/pl1/resend': () => { calls.push('resend pl1'); return json({ playerId: 'pl1', state: 'sent' }) },
+    }),
+  )
+  renderAt('/plans/p1/tracking')
+  return calls
+}
+
+beforeEach(() => {
+  vi.restoreAllMocks()
+  saveTokens({ accessToken: 'tok', refreshToken: 'r', expiresIn: 3600 })
+})
+
+describe('G03: the side in Tracking (#1056)', () => {
+  it('shows the roster Tracking holds, the mails sent and the unconfirmed emails', async () => {
+    show()
+    expect(await screen.findByRole('heading', { name: 'Raven in BLUFOR Tracking' })).toBeInTheDocument()
+    expect(screen.getByTestId('in-tracking')).toHaveTextContent('164')
+    expect(screen.getByTestId('emailed')).toHaveTextContent('141')
+    expect(screen.getByTestId('not-confirmed')).toHaveTextContent('23')
+  })
+
+  it('before game day draws no signed-in or checked-in count and says why', async () => {
+    show()
+    await screen.findByTestId('tracking-page')
+    expect(screen.queryByTestId('checked-in')).toBeNull()
+    expect(screen.queryByText(/signed in/i)).toBeNull()
+    expect(screen.getByTestId('no-signin-note')).toHaveTextContent('only on game day')
+  })
+
+  it('on game day shows the checked-in count the server gave', async () => {
+    show({ gameDay: { checkedIn: 132, total: 164 } })
+    expect(await screen.findByTestId('checked-in')).toHaveTextContent('132 of 164 checked in')
+    expect(screen.queryByTestId('no-signin-note')).toBeNull()
+  })
+
+  it.each([['In Tracking'], ['Live in Tracking']])('uses the state word %s', async (word) => {
+    show({ stateWord: word })
+    expect(await screen.findByTestId('state-word')).toHaveTextContent(new RegExp(`^${word}$`))
+  })
+
+  it('shows the code’s uses and expiry and says the code itself is not kept', async () => {
+    show()
+    const code = await screen.findByTestId('walk-up-code')
+    expect(code).toHaveTextContent('22 of 181 uses')
+    expect(code).toHaveTextContent('Until')
+    expect(screen.getByTestId('walk-up')).toHaveTextContent('Tracking shows the code once')
+  })
+
+  it('counts the changes not in Tracking yet and leaves "Review and send" off', async () => {
+    show()
+    const banner = await screen.findByTestId('pending')
+    expect(banner).toHaveTextContent('3 changes are not in Tracking yet')
+    expect(banner).toHaveTextContent('2 roster · 1 map')
+    expect(within(banner).getByRole('button', { name: 'Review and send' })).toBeDisabled()
+  })
+
+  it('has no change banner when nothing changed since the send', async () => {
+    show({ pending: [] })
+    await screen.findByTestId('tracking-page')
+    expect(screen.queryByTestId('pending')).toBeNull()
+  })
+
+  it('resends to the one player picked and says it went out', async () => {
+    const calls = show()
+    await screen.findByTestId('players')
+    const send = screen.getByTestId('resend')
+    expect(send).toBeDisabled()
+    await userEvent.selectOptions(screen.getByLabelText('Resend our email to one player'), 'pl1')
+    await userEvent.click(send)
+    expect(await screen.findByTestId('resend-result')).toHaveTextContent('The email went out again.')
+    expect(calls).toEqual(['resend pl1'])
+  })
+
+  it('shows a dash and a notice, not a made-up number, when Tracking could not be read', async () => {
+    show({ read: 'unavailable', readProblem: 'BLUFOR Tracking did not answer.', inTracking: null, walkUp: null })
+    expect(await screen.findByTestId('read-problem')).toHaveTextContent('BLUFOR Tracking did not answer.')
+    expect(screen.getByTestId('in-tracking')).toHaveTextContent('–')
+    expect(screen.getByTestId('emailed')).toHaveTextContent('141')
+  })
+
+  it('says the side is not in Tracking before the first send', async () => {
+    show({ sent: false })
+    expect(await screen.findByRole('heading', { name: 'Raven is not in BLUFOR Tracking yet' })).toBeInTheDocument()
+  })
+
+  it('tells a person without access that only leaders can see it', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({
+        'GET /plan/api/account': () => json(ACCOUNT),
+        'GET /plan/api/plans/p1/send/tracking': () => json({ title: 'Forbidden' }, 403),
+      }),
+    )
+    renderAt('/plans/p1/tracking')
+    expect(await screen.findByText('Only the faction leader and co-leaders can see this.')).toBeInTheDocument()
+  })
+})

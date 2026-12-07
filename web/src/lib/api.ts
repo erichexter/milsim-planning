@@ -728,6 +728,29 @@ export interface SendJobView {
   finishedAt: string | null
 }
 
+/** G03 (#1056): the side in Tracking. Only counts Tracking really has; `gameDay` is null before game day. */
+export interface TrackingStatusView {
+  sent: boolean
+  stateWord: string | null
+  sideName: string
+  sentAt: string | null
+  gameName: string | null
+  startsAt: string | null
+  timeZone: string | null
+  gameState: string | null
+  /** `unavailable` when Tracking could not be read: then every number from Tracking is null. */
+  read: 'ok' | 'unavailable'
+  readProblem: string | null
+  inTracking: number | null
+  emailed: number
+  notConfirmed: number
+  gameDay: { checkedIn: number; total: number } | null
+  /** The code itself is never here: Tracking lists only a hint. */
+  walkUp: { hint: string | null; maxUses: number; uses: number; expiresAt: string; usable: boolean } | null
+  pending: { kind: 'schedule' | 'roster' | 'units' | 'map' | 'briefing'; count: number }[]
+  players: { playerId: string; name: string; callsign: string | null; email: 'sent' | 'failed'; emailedAt: string | null }[]
+}
+
 // ── Briefing (B01, #1023) ────────────────────────────────────────────────────
 
 /** Who can read a section once it is published. `coLeaders` never goes to Tracking. */

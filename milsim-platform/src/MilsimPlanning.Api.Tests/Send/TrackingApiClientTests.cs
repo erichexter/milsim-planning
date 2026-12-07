@@ -80,6 +80,10 @@ public class TrackingApiClientTests
         new(nameof(ITrackingApi.CreateJoinCodeAsync), $"POST events/{EventId}/join-codes", 200, JoinCode, Fields("kind", "maxUses", "role", "unitId"),
             async api => { var r = await api.CreateJoinCodeAsync(Token, Game, new("invite", 300), default);
                 r.Code.Should().Be("K7PQ-92XM"); r.Kind.Should().Be("invite"); r.MaxUses.Should().Be(300); }),
+        new(nameof(ITrackingApi.ListJoinCodesAsync), $"GET events/{EventId}/join-codes", 200,
+            """[{"id":"5e1f6a52-4a9e-4d1d-9a3e-0c6f1f0a4004","hint":"…92XM","role":"Soldier","unitId":null,"expiresAt":"2026-12-13T15:00:00Z","maxUses":300,"uses":22,"usesRemaining":278,"revokedAt":null,"usable":true,"kind":"invite"}]""", null,
+            async api => { var r = await api.ListJoinCodesAsync(Token, Game, default);
+                r.Should().ContainSingle(); r[0].Uses.Should().Be(22); r[0].MaxUses.Should().Be(300); r[0].Hint.Should().Be("…92XM"); r[0].Usable.Should().BeTrue(); }),
         new(nameof(ITrackingApi.RevokeJoinCodeAsync), "DELETE join-codes/5e1f6a52-4a9e-4d1d-9a3e-0c6f1f0a4004", 204, null, null,
             api => api.RevokeJoinCodeAsync(Token, Guid.Parse("5e1f6a52-4a9e-4d1d-9a3e-0c6f1f0a4004"), default)),
         new(nameof(ITrackingApi.PutBriefingAsync), $"PUT events/{EventId}/briefing", 200, BriefingVersion, Fields("sections", "fileIds"),

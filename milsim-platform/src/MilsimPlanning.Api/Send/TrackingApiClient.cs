@@ -66,6 +66,7 @@ public interface ITrackingApi
     Task<TrackingOrder> CreateOrderAsync(TrackingToken token, Guid eventId, CreateTrackingOrder order, CancellationToken ct);
     Task<TrackingJoinCode> CreateJoinCodeAsync(TrackingToken token, Guid eventId, CreateTrackingJoinCode request, CancellationToken ct);
     Task RevokeJoinCodeAsync(TrackingToken token, Guid codeId, CancellationToken ct);
+    Task<IReadOnlyList<TrackingJoinCodeInfo>> ListJoinCodesAsync(TrackingToken token, Guid eventId, CancellationToken ct);
 
     // The Event briefing (T1). Needs the `events.briefing` feature, which Tracking master does not have yet.
     Task<TrackingBriefingVersion> PutBriefingAsync(TrackingToken token, Guid eventId, IReadOnlyList<BriefingSection> sections,
@@ -251,6 +252,9 @@ public sealed class TrackingApiClient(HttpClient http, TrackingMeta meta, Tracki
         ]);
         return SendAsync<TrackingJoinCode>(HttpMethod.Post, $"events/{eventId}/join-codes", token, request, ct);
     }
+
+    public Task<IReadOnlyList<TrackingJoinCodeInfo>> ListJoinCodesAsync(TrackingToken token, Guid eventId, CancellationToken ct) =>
+        SendAsync<IReadOnlyList<TrackingJoinCodeInfo>>(HttpMethod.Get, $"events/{eventId}/join-codes", token, null, ct);
 
     public Task RevokeJoinCodeAsync(TrackingToken token, Guid codeId, CancellationToken ct) =>
         SendAsync<JsonElement?>(HttpMethod.Delete, $"join-codes/{codeId}", token, null, ct);
