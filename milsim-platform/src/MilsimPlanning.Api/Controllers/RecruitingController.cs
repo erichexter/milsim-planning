@@ -39,6 +39,11 @@ public sealed class RecruitingController(RecruitingService recruiting) : Control
         return NoContent();
     }
 
+    /// <summary>A new claim link for one open place. The old link stops working. Shown once.</summary>
+    [HttpPost("places/{placeId:guid}/link")]
+    public Task<ClaimLink> NewPlaceLink(Guid planId, Guid placeId, CancellationToken ct) =>
+        recruiting.NewPlaceLinkAsync(planId, placeId, ct);
+
     [HttpPost("approvals/{rowId:guid}")]
     public async Task<IActionResult> Approve(Guid planId, Guid rowId, CancellationToken ct)
     {

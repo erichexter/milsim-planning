@@ -3,7 +3,9 @@ import { useParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, Link2 } from 'lucide-react'
 import { Button, Card, Chip, Note } from '@/components/ui'
+import { ClaimLinks } from '@/components/ClaimLinks'
 import { del, get, post, type PlaceRow, type PlacesView } from '@/lib/api'
+import type { ClaimLinkItem } from '@/lib/claimLinks'
 
 /**
  * C03b, "Places to claim" (#1002).
@@ -16,6 +18,8 @@ export function PlacesToClaimPage() {
   const qc = useQueryClient()
   const key = ['places', planId]
   const [copied, setCopied] = useState<string | null>(null)
+  /* New links made on this page. The server shows each one once, so this state is the only copy. */
+  const [fresh, setFresh] = useState<ClaimLinkItem[]>([])
 
   const { data, isError } = useQuery({
     queryKey: key,
@@ -30,6 +34,15 @@ export function PlacesToClaimPage() {
   const notHim = useMutation({
     mutationFn: (placeId: string) => del<void>(`/plans/${planId}/recruiting/places/${placeId}/claim`),
     onSuccess: () => void qc.invalidateQueries({ queryKey: key }),
+  })
+
+  const newLink = useMutation({
+    mutationFn: (placeId: string) => post<ClaimLinkItem>(`/plans/${planId}/recruiting/places/${placeId}/link`),
+    onSuccess: (link) => {
+      /* A second new link for the same person replaces the first: the first no longer works. */
+      setFresh((all) => [...all.filter((l) => l.name !== link.name), link])
+      void qc.invalidateQueries({ queryKey: key })
+    },
   })
 
   if (isError) {
@@ -79,7 +92,7 @@ export function PlacesToClaimPage() {
           Share the {data.sideName} link in your Facebook group or group text. Each player confirms
           their own email, picks their name from your list and fills in a callsign. A name picked
           from the list waits for you or a co-leader; a player who opens their own claim link
-          (you message it to them) is in at once.
+          is in at once. Make a link for a name with New link, then message it to that person.
         </p>
       </Card>
 
@@ -113,8 +126,11 @@ export function PlacesToClaimPage() {
                               onClick={() => notHim.mutate(p.id)}>Not them</button>
                     </span>
                   )}
-                  {p.status === 'open' && (
-                    <span className="text-muted">Message them their claim link</span>
+                  {(p.status === 'open' || p.status === 'closed') && (
+                    <button type="button" className="font-semibold text-link"
+                            aria-label={`New link for ${p.name}`}
+                            disabled={newLink.isPending}
+                            onClick={() => newLink.mutate(p.id)}>New link</button>
                   )}
                 </td>
               </tr>
@@ -122,6 +138,9 @@ export function PlacesToClaimPage() {
           </tbody>
         </table>
       </Card>
+
+      {newLink.isError && <Note tone="error">A new link could not be made. Try again.</Note>}
+      <ClaimLinks links={fresh} title="New links" />
 
       {data.places.length === 0 && (
         <Note tone="info">

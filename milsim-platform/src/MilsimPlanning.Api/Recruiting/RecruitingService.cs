@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using MilsimPlanning.Api.Auth;
 using MilsimPlanning.Api.Data;
 using MilsimPlanning.Api.Data.Entities;
+using MilsimPlanning.Api.Import;
 using MilsimPlanning.Api.Infrastructure;
 using MilsimPlanning.Api.Plans;
 
@@ -546,6 +547,37 @@ public sealed class RecruitingService(
         place.Status = RosterStatus.OnTheSide;
         activity.Record(planId, "roster.placeReopened", place.Name);
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// A new claim link for one place that nobody has taken (#1228, review M3).
+    ///
+    /// <para>The old token is stored as a hash only, so it can never be shown again. A leader who
+    /// lost the import page, or whose link expired, needs a fresh one. This replaces the hash, so the
+    /// old link stops working at once: two live links for one place would be two ways in.</para>
+    ///
+    /// <para>Refused for a place that is already taken or waiting for approval. A new link there
+    /// would let a second person claim a place that has an owner.</para>
+    /// </summary>
+    public async Task<ClaimLink> NewPlaceLinkAsync(Guid planId, Guid placeId, CancellationToken ct)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+
+        EventPlayer place = await db.EventPlayers
+            .FirstOrDefaultAsync(p => p.Id == placeId && p.FactionPlanId == planId && p.ClaimTokenHash != null, ct)
+            ?? throw new ApiProblemException(404, "noSuchPlace", "That place is not on this side.");
+
+        if (place.ClaimedAt is not null || place.Email is not null)
+            throw new ApiProblemException(409, "placeTaken", "Somebody has taken that place already.");
+
+        string token = EventPlayerClaim.NewToken();
+        place.ClaimTokenHash = EventPlayerClaim.Hash(token);
+        place.ClaimTokenExpiresAt = clock.GetUtcNow() + EventPlayerClaim.Lifetime;
+        place.ClaimRevokedAt = null;
+        activity.Record(planId, "roster.placeLinkRenewed", place.Name);
+        await db.SaveChangesAsync(ct);
+
+        return new ClaimLink(place.Name, token);
     }
 
     // ── Shared rules ──────────────────────────────────────────────────────────────────────────

@@ -94,4 +94,24 @@ describe('C03b: places to claim (#1002)', () => {
     mount({ ...VIEW, places: [], open: 0, claimed: 0, needApproval: 0 })
     expect(await screen.findByText(/No names waiting/)).toBeInTheDocument()
   })
+  it('makes a new link for an open place and shows it once (#1228)', async () => {
+    const made: string[] = []
+    mount(VIEW, {
+      'POST /plan/api/plans/p1/recruiting/places/p3/link': () => {
+        made.push('p3')
+        return json({ name: 'Omar Haddad', token: 'freshTok' })
+      },
+    })
+    const rows = await screen.findByTestId('place-rows')
+    // Only open places get the button: the two claimed rows must not.
+    expect(within(rows).getAllByRole('button', { name: /New link for/ })).toHaveLength(2)
+    await userEvent.click(within(rows).getByRole('button', { name: 'New link for Omar Haddad' }))
+    expect(made).toEqual(['p3'])
+    expect(await screen.findByTestId('claim-links')).toHaveTextContent('/plan/claim/freshTok')
+  })
+
+  it('offers a new link for a closed place too', async () => {
+    mount({ ...VIEW, places: [{ ...VIEW.places[2], status: 'closed' }] })
+    expect(await screen.findByRole('button', { name: 'New link for Omar Haddad' })).toBeInTheDocument()
+  })
 })

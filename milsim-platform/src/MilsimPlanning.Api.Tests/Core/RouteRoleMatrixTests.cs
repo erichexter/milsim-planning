@@ -360,6 +360,8 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
 
         // "Not him" on C03b (#1002). No body: the place is the route and the caller is the leader.
         ["DELETE api/plans/{planId:guid}/recruiting/places/{placeId:guid}/claim"] = _ => null,
+        // A new claim link for one open place (#1228). No body.
+        ["POST api/plans/{planId:guid}/recruiting/places/{placeId:guid}/link"] = _ => null,
 
         /* Not a staff route: the caller is somebody who was offered a place. A stranger gets 404,
          * the same as every other plan route, so the matrix can check it the same way. */
