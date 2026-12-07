@@ -29,6 +29,7 @@ import { ChangeRequestsPage } from '@/pages/ChangeRequestsPage'
 import { RequestChangePage } from '@/pages/RequestChangePage'
 import { RadioPage } from '@/pages/RadioPage'
 import { AnnouncementsPage } from '@/pages/AnnouncementsPage'
+import { PlayerHomePage } from '@/pages/PlayerHomePage'
 import { MapEditorPage } from '@/pages/MapEditorPage'
 import { MapPage } from '@/pages/MapPage'
 
@@ -98,6 +99,8 @@ export const routes: RouteObject[] = [
               { path: 'change-requests', element: <ChangeRequestsPage /> },
               /* P08 (#1038): the player's "Ask to change squad". */
               { path: 'request-change', element: <RequestChangePage /> },
+              /* P05 and P06, the player home (#1037): the player's own page, so no guard. */
+              { path: 'home', element: <PlayerHomePage /> },
               /* MP2, the map editor (#1028): Tracking's editor, vendored, saving to Planning. Staff only. */
               { path: 'map/edit', element: <RequireStaff><MapEditorPage /></RequireStaff> },
               /* MP1, the map at a glance (#1027). Staff only, like the editor. */
