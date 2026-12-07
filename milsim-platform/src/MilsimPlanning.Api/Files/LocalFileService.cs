@@ -263,6 +263,21 @@ public sealed class LocalFileService
         catch (FileNotFoundException) { /* already gone */ }
     }
 
+    /// <summary>
+    /// Removes one folder of a resource with everything in it: the trace layer's tiles (#1029), which
+    /// are thousands of files under one folder. The path is built from three ids, never from a key a
+    /// client sent, and is checked to stay under the root like every other path here.
+    /// </summary>
+    public void DeleteFolder(Guid planId, Guid resourceId, Guid folderId)
+    {
+        string dir = Path.GetDirectoryName(PathFor(Key(planId, resourceId, folderId, "x")))!;
+        try { Directory.Delete(dir, recursive: true); }
+        catch (DirectoryNotFoundException) { /* already gone */ }
+        string? resourceDir = Path.GetDirectoryName(dir);
+        if (resourceDir is not null && Directory.Exists(resourceDir) && !Directory.EnumerateFileSystemEntries(resourceDir).Any())
+            Directory.Delete(resourceDir);
+    }
+
     public Stream? OpenRead(string key)
     {
         string path = PathFor(key);

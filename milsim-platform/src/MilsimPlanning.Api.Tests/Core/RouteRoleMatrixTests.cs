@@ -175,6 +175,20 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
             return (z.Id, st.Id, sl.Id);
         });
 
+        /* A trace layer waiting for pins (#1029), with its page image on disk, so the image and pins
+         * routes answer the owner for real. 1000 x 1000 pixels; the pins below fit it. */
+        await _f.DbAsync(async db =>
+        {
+            var t = new MapTraceLayer { FactionPlanId = planId, FileName = "field-map.png", ContentType = "image/png", SizeBytes = 1,
+                SourceFolder = Guid.NewGuid(), ImageFolder = Guid.NewGuid(), ImageWidth = 1000, ImageHeight = 1000,
+                Status = TraceStatus.NeedsPins, Version = 1, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow };
+            db.MapTraceLayers.Add(t);
+            await db.SaveChangesAsync();
+            await _f.Services.GetRequiredService<MilsimPlanning.Api.Files.LocalFileService>().SaveAsync(
+                MilsimPlanning.Api.Files.LocalFileService.Key(planId, t.Id, t.ImageFolder.Value, "page.jpg"), new MemoryStream([0xFF, 0xD8, 0xFF]), default);
+            return 0;
+        });
+
         // A second plan the owner leads, for the copy-from route (#1039).
         Guid copySourceId = (await (await owner.Client.PostAsJsonAsync("api/plans",
             new { eventName = "OP: IRON RIDGE", sideName = "Task Force Raven" })).Content
@@ -213,6 +227,16 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         ["POST api/plans/{planId:guid}/map/pois"] = _ => new { icon = "Rally", color = 0x22c55e, latE7 = 302_000_000, lonE7 = -977_000_000, radiusM = 0 },
         ["PATCH api/plans/{planId:guid}/map/pois/{wireId:long}"] = _ => new { name = "Water point" },
         ["DELETE api/plans/{planId:guid}/map/pois/{wireId:long}"] = _ => null,
+        /* The trace layer (#1029). The upload is multipart; as for the import preview, the matrix
+         * asks whether the wrong caller is refused, and the service checks access before it reads
+         * the body. The pins fit the seeded 1000 x 1000 page. */
+        ["POST api/plans/{planId:guid}/map/trace"] = _ => new { },
+        ["PUT api/plans/{planId:guid}/map/trace/pins"] = _ => new { pins = new[] {
+            new { x = 0.0, y = 0.0, latE7 = 302_600_000, lonE7 = -977_600_000 },
+            new { x = 1000.0, y = 0.0, latE7 = 302_600_000, lonE7 = -977_400_000 },
+            new { x = 0.0, y = 1000.0, latE7 = 302_400_000, lonE7 = -977_600_000 } } },
+        ["PUT api/plans/{planId:guid}/map/trace/opacity"] = _ => new { opacityPct = 40 },
+        ["DELETE api/plans/{planId:guid}/map/trace"] = _ => null,
         // C06 (#1039): from the owner's other plan, briefing only (the seed plan already has units).
         ["POST api/plans/{planId:guid}/copy-from"] = s => new { sourcePlanId = s.CopySourceId, units = false, briefing = true, radioNets = false },
         // Radio nets (#1032): legal channels, so a 400 cannot pass as a refusal.
@@ -387,6 +411,8 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         // a change request under change-requests.
         if (url.Contains("map-resources/{id")) url = Replace(url, "id", s.MapId);
         if (url.Contains("change-requests/{id")) url = Replace(url, "id", s.ChangeRequestId);
+        // A trace tile (#1029): a real tile address; the seeded layer has no tiles, so the owner gets 204.
+        url = Regex.Replace(url, @"\{(z|x|y)(:[^}]*)?\}", "1");
         url = Regex.Replace(url, @"\{[^}]*:guid[^}]*\}", Guid.NewGuid().ToString());
         url = Regex.Replace(url, @"\{[^}]*\}", "file.pdf");
         return url.TrimStart('/');

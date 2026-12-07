@@ -18,7 +18,7 @@ public sealed record MapCheck(IReadOnlyList<MapCheckRow> Rows, IReadOnlyList<str
 ///
 /// <para>The rows are the board's: AO boundary, base layer tile test, map pack within Tracking
 /// limits, names within Tracking's limits. "Not sent" lists the leaders-only points and zones, which
-/// stay in Planning (review 2 M10).</para>
+/// stay in Planning (review 2 M10), and so does the PDF trace layer (review 2 M9).</para>
 ///
 /// <para>This reads only. The tile test is RUN by <see cref="MapPackService.TileTestAsync"/>; this
 /// reports its last result, so reading the check never calls a tile server.</para>
@@ -52,6 +52,9 @@ public sealed class MapCheckService(AppDbContext db, IPlanAccess access, MapPack
             .OrderBy(z => z.CreatedAt).Select(z => z.Label ?? z.Type.ToString()).ToListAsync(ct);
         if (leaderPoints.Count > 0) notSent.Add($"{Count(leaderPoints.Count, "leaders-only point")}: {string.Join(", ", leaderPoints)}");
         if (leaderZones.Count > 0) notSent.Add($"{Count(leaderZones.Count, "leaders-only zone")}: {string.Join(", ", leaderZones)}");
+        /* The PDF trace layer (#1029) stays in Planning: it is the leader's drawing aid, not the map. */
+        string? trace = await db.MapTraceLayers.AsNoTracking().Where(t => t.FactionPlanId == planId).Select(t => t.FileName).FirstOrDefaultAsync(ct);
+        if (trace is not null) notSent.Add($"The trace layer: {trace}");
         return new MapCheck(rows, notSent);
     }
 

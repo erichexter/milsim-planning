@@ -728,6 +728,82 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.ToTable("MapStructures");
                 });
 
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.MapTraceLayer", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("CornersJson")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid>("FactionPlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<Guid?>("ImageFolder")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("ImageHeight")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ImageWidth")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("MaxZoom")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("MinZoom")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("OpacityPct")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PinsJson")
+                        .HasColumnType("text");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("SourceFolder")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("TilesFolder")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FactionPlanId")
+                        .IsUnique();
+
+                    b.ToTable("MapTraceLayers");
+                });
+
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.MapZone", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1399,6 +1475,15 @@ namespace MilsimPlanning.Api.Data.Migrations
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.MapStructure", b =>
+                {
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.FactionPlan", null)
+                        .WithMany()
+                        .HasForeignKey("FactionPlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.MapTraceLayer", b =>
                 {
                     b.HasOne("MilsimPlanning.Api.Data.Entities.FactionPlan", null)
                         .WithMany()

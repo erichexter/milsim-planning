@@ -20,6 +20,12 @@
 
   <ItemGroup>
     <PackageReference Include="CsvHelper" Version="33.1.0" />
+    <!-- PDF trace layer (#1029). Docnet.Core wraps PDFium (MIT wrapper, BSD engine) and ships its own
+         native library, so the image needs no apt package. SkiaSharp (MIT) with the no-dependencies Linux
+         assets cuts the tiles. Exact versions, at least two weeks old when chosen. -->
+    <PackageReference Include="Docnet.Core" Version="2.6.0" />
+    <PackageReference Include="SkiaSharp" Version="4.157.0" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.157.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.11">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
