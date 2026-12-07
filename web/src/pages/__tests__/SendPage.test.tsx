@@ -282,7 +282,7 @@ const SCHEDULED: SendJobView = {
   schedule: { dueAt: '2026-12-12T00:00:00Z', dueLabel: 'Fri Dec 11, 18:00', followsDate: true, zone: 'America/Chicago', holdReason: null, holdRow: null, holdAt: null, remindPlayers: false, scheduledBy: 'BARON' },
 }
 
-const calls = (spy: ReturnType<typeof vi.spyOn>, verb: string, tail: string) =>
+const calls = (spy: { mock: { calls: unknown[][] } }, verb: string, tail: string) =>
   spy.mock.calls.filter(([u, init]) => String(u).endsWith(tail) && (init as RequestInit | undefined)?.method === verb)
 
 describe('G02: confirm the send (#1054)', () => {
