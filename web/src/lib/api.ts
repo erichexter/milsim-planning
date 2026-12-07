@@ -233,6 +233,21 @@ export interface PlayerHome {
   changeRequestPending: boolean
 }
 
+/** A plan the leader led before, as C06's "Copy from" list shows it (#1039). */
+export interface CopySource {
+  id: string
+  sideName: string
+  shortName: string
+  eventName: string
+  startsOn: string | null
+  endsOn: string | null
+  players: number
+  platoons: number
+  squads: number
+  sections: number
+  nets: number
+}
+
 // ── Change requests, R05 and P08 (#1038) ────────────────────────────────────
 
 export type ChangeKind = 'squad' | 'platoon' | 'other'
@@ -353,6 +368,75 @@ export interface RecruitingView {
      a day, and "we are recruiting" tells nobody which game. */
   eventName: string | null
   startsOn: string | null
+}
+
+// ── Faction overview (E01/E02, #1009) ──────────────────────────────────────────
+
+export interface OverviewFacts {
+  eventName: string
+  sideName: string
+  shortName: string
+  sideColor: string
+  status: 'Draft' | 'Recruiting' | 'InTracking' | 'Ended'
+  opforName: string
+  startsOn: string | null
+  endsOn: string | null
+  fieldName: string | null
+  eventSiteUrl: string | null
+  joinSlug: string | null
+  gateOpensAtTime: string | null
+  startsAtTime: string | null
+  endsAtTime: string | null
+  timeZone: string | null
+}
+
+export interface OverviewCounts {
+  signedUp: number
+  cap: number | null
+  inASquad: number
+  notAssigned: number
+  changeRequestsWaiting: number
+  /** Whole days to the start date, or null when no date is set (the card is left out). */
+  daysToEvent: number | null
+}
+
+export interface OverviewLeader {
+  accountId: string
+  name: string
+  callsign: string | null
+  roleLabel: string
+}
+
+export interface OverviewActivity {
+  text: string
+  icon: string
+  at: string
+  via: string
+}
+
+/** One readiness row. Only features that exist this milestone get a row (#1009). */
+export interface ReadinessRow {
+  key: string
+  title: string
+  state: 'ok' | 'warn' | 'todo'
+  detail: string
+  actionLabel: string | null
+  actionPath: string | null
+}
+
+export interface OverviewView {
+  planId: string
+  myRole: PlanRole
+  /** The reader's own callsign on this side, for the E03 "signed in as …" line. Null for staff. */
+  myCallsign: string | null
+  facts: OverviewFacts
+  counts: OverviewCounts
+  leaders: OverviewLeader[]
+  leaderTotal: number
+  activity: OverviewActivity[]
+  readiness: ReadinessRow[]
+  /** False until Send to Tracking (a later milestone) exists, so the panel shows no live send button. */
+  sendAvailable: boolean
 }
 
 /** The staff table on Faction settings, S03 (#1010). */

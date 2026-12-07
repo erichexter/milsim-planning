@@ -72,7 +72,9 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         /// <summary>A sent announcement, for the per-recipient results route (#1034).</summary>
         Guid BlastId,
         /// <summary>A radio net, for the {netId} routes (#1032).</summary>
-        Guid NetId);
+        Guid NetId,
+        /// <summary>A second plan the owner leads, to copy from (#1039).</summary>
+        Guid CopySourceId);
 
     private List<Route> PlanRoutes()
     {
@@ -154,8 +156,13 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
             return n.Id;
         });
 
+        // A second plan the owner leads, for the copy-from route (#1039).
+        Guid copySourceId = (await (await owner.Client.PostAsJsonAsync("api/plans",
+            new { eventName = "OP: IRON RIDGE", sideName = "Task Force Raven" })).Content
+            .ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
         return new Seed(planId, owner, sectionId, attachmentId, mapId, changeRequestId,
-                        platoonId, squadId, rowId, player, coLeader.Id, blastId, netId);
+                        platoonId, squadId, rowId, player, coLeader.Id, blastId, netId, copySourceId);
     }
 
     /// <summary>
@@ -166,6 +173,8 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
     {
         ["PUT api/plans/{planId:guid}"] = _ => new { eventName = "OP: KESTREL RIDGE II", sideName = "Task Force Raven" },
         ["POST api/plans/{planId:guid}/copy"] = _ => new { copyInfoSectionIds = Array.Empty<Guid>() },
+        // C06 (#1039): from the owner's other plan, briefing only (the seed plan already has units).
+        ["POST api/plans/{planId:guid}/copy-from"] = s => new { sourcePlanId = s.CopySourceId, units = false, briefing = true, radioNets = false },
         // Radio nets (#1032): legal channels, so a 400 cannot pass as a refusal.
         ["POST api/plans/{planId:guid}/radio/nets"] = _ => new { name = "Matrix", primaryChannel = "FRS9" },
         ["PUT api/plans/{planId:guid}/radio/nets/{netId:guid}"] = _ => new { name = "Seed", primaryChannel = "FRS10" },
@@ -265,6 +274,8 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
     private static readonly HashSet<string> PlayerMay = new(StringComparer.Ordinal)
     {
         "GET api/plans/{planId:guid}",
+        // NOT the overview (E01/E02, #1009): it is for unit leaders and up, because it carries staff
+        // activity and addresses. A plain player must be refused there, and this list proves it.
         "GET api/plans/{planId:guid}/announcements",
         "GET api/plans/{planId:guid}/info-sections",
         "GET api/plans/{planId:guid}/map-resources",
@@ -483,7 +494,7 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         (Person owner, Guid planId) = await _f.NewPlanAsync();
         Person coLeader = await _f.NewCoLeaderAsync(planId);
         Seed s = new(planId, owner, Guid.Empty, Guid.Empty, Guid.Empty, Guid.Empty,
-                     Guid.Empty, Guid.Empty, Guid.Empty, owner, coLeader.Id, Guid.Empty, Guid.Empty);
+                     Guid.Empty, Guid.Empty, Guid.Empty, owner, coLeader.Id, Guid.Empty, Guid.Empty, Guid.Empty);
 
         (await coLeader.Client.PutAsJsonAsync($"api/plans/{s.PlanId}",
             new { eventName = "OP: KESTREL RIDGE II", sideName = "Task Force Raven" }))
