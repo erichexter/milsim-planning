@@ -96,6 +96,7 @@ const BOARDS: Record<string, string> = {
   B01: 'b01-briefing-editor-desktop-1440',
   B02: 'b02-briefing-player-view-desktop-1440',
   B03: 'b03-briefing-player-view-mobile-390',
+  B04: 'b04-briefing-print-light-a4-794x1123',
 }
 
 for (const id of ONLY) {
@@ -849,6 +850,28 @@ for (const { w, h } of WIDTHS) {
       await page.goto(`/plan/plans/${planId}/briefing`)
       await expect(page.getByTestId('briefing-editor')).toBeVisible()
       await shot(page, 'B01', w)
+    })
+
+    /* B04 (#1025), the A4 print briefing. Two PNGs of the page at 1440 and 390, like every board, and the
+     * PDF the browser makes from it at A4 (B04-a4.pdf), which is the thing the board actually is. Needs the
+     * B01 shot's sections on the side: run B01 first on a fresh database, or write a briefing yourself. */
+    test('B04 print briefing', async ({ page }) => {
+      test.skip(!wanted('B04'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await page.goto('/plan/plans')
+      const planId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const plans = (await (await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })).json()) as { lead: { id: string; sideName: string }[] }
+        return (plans.lead.find((x) => x.sideName.includes('Raven')) ?? plans.lead[0])?.id ?? null
+      })
+      if (!planId) throw new Error('this account leads no side, so there is no briefing to print')
+      await page.goto(`/plan/plans/${planId}/briefing/print`)
+      await expect(page.getByTestId('brief-sheet')).toBeVisible()
+      await shot(page, 'B04', w)
+      if (w === 1440) {
+        await page.emulateMedia({ media: 'print' })
+        await page.pdf({ path: `${DIR}/B04-a4.pdf`, preferCSSPageSize: true, printBackground: true })
+      }
     })
 
     /* R05 and the player's request page (#1038). The dev seed gives Raven two waiting requests.

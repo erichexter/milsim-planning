@@ -24,7 +24,9 @@ function fake(list: BriefingSection[], lastSeenAt: string | null) {
   const marked: number[] = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(routeFetch({
     'GET /plan/api/account': () => json(ACCOUNT),
-    [`GET ${BASE}`]: () => json(list),
+    [`GET ${BASE}?view=published`]: () => json(list),
+    // The plain list is the EDITOR's: it holds a staff member's draft. The reader must never ask for it.
+    [`GET ${BASE}`]: () => { throw new Error('The reader must ask for ?view=published, not the editor list') },
     [`GET ${BASE}/visit`]: () => json({ lastSeenAt }),
     [`POST ${BASE}/visit`]: () => { marked.push(Date.now()); return json({ lastSeenAt: '2026-12-07T00:00:00Z' }) },
     [`GET ${BASE}/s2/attachments/a1/download-url`]: () => json({ downloadUrl: '/plan/api/plans/p1/info-sections/s2/attachments/a1/file' }),

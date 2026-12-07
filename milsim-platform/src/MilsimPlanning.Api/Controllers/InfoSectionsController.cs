@@ -11,8 +11,13 @@ namespace MilsimPlanning.Api.Controllers;
 [Authorize]
 public sealed class InfoSectionsController(ContentService content) : ControllerBase
 {
+    /// <summary>
+    /// The editor list. With <c>?view=published</c> it is the reader view: the published snapshot for every
+    /// role, staff included, and no draft. Handouts and the reading page use that one.
+    /// </summary>
     [HttpGet]
-    public Task<List<InfoSectionDto>> List(Guid planId, CancellationToken ct) => content.ListAsync(planId, ct);
+    public Task<List<InfoSectionDto>> List(Guid planId, [FromQuery] string? view, CancellationToken ct) =>
+        content.ListAsync(planId, string.Equals(view, "published", StringComparison.OrdinalIgnoreCase), ct);
 
     /// <summary>B02: when the caller last opened the briefing (their own row). Declared before the {sectionId} routes.</summary>
     [HttpGet("visit")]

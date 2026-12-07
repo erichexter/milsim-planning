@@ -18,7 +18,7 @@ public sealed partial class PlanningMcpTools
     public Task<CallToolResult> GetBriefing(
         [Description("The plan's id, from list_my_plans.")] Guid planId,
         CancellationToken ct = default) =>
-        Run(async () => await Service<ContentService>().ListAsync(planId, ct));
+        Run(async () => await Service<ContentService>().ListAsync(planId, ct: ct));
 
     /// <summary>
     /// B01 for an assistant (#1026): write ONE briefing section through the same <see cref="ContentService"/>

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { expect, test, type Page } from '@playwright/test'
 import { ATLAS, BARON, VIPER } from './fixture'
 
@@ -876,5 +877,76 @@ test.describe('B01 briefing', () => {
     await page.getByRole('button', { name: 'Delete it' }).click()
     await expect.poll(async () => (await sections()).some((x) => x.title === title)).toBe(false)
     expect(cspErrors, 'the editor must run under Planning\'s CSP').toEqual([])
+  })
+})
+
+/* B04, the A4 print briefing (#1025), against the real stack. It prints the real page to a PDF with the
+ * browser's own print path, the same one a leader uses, and reads the PDF back: the page size, the text,
+ * and that the app chrome did not print. A section with a unique title is published first and removed
+ * after, so a second run on the same database starts where the first did. */
+test.describe('B04 print briefing', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  test('prints an A4 PDF with the published text and no app chrome', async ({ page }) => {
+    await signIn(page, BARON.email, BARON.password)
+    await expect(page.getByRole('heading', { name: 'My plans' })).toBeVisible()
+    const planId = await page.evaluate(async () => {
+      const token = window.localStorage.getItem('fc_token')
+      const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+      const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+      return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? null
+    })
+    expect(planId, 'BARON leads Raven in the fixture').not.toBeNull()
+    const api = (method: string, path: string, body?: unknown) =>
+      page.evaluate(async ({ method, url, body }) => {
+        const token = window.localStorage.getItem('fc_token')
+        const res = await fetch(url, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+        return { status: res.status, json: res.status === 204 ? null : ((await res.json().catch(() => null)) as { id?: string } | null) }
+      }, { method, url: `/plan/api/plans/${planId}/info-sections${path}`, body })
+
+    const title = `E2E print ${Date.now()}`
+    const draftTitle = `E2E draft ${Date.now()}`
+    const made = await api('POST', '', { title, bodyMarkdown: 'Hold **OBJ HAMMER** until ENDEX.', audience: 'everyone' })
+    const draft = await api('POST', '', { title: draftTitle, bodyMarkdown: 'Not ready.', audience: 'everyone' })
+    expect(made.status).toBe(201)
+    expect(draft.status).toBe(201)
+    try {
+      expect((await api('POST', `/${made.json!.id}/publish`)).status).toBeLessThan(300)
+
+      await page.goto(`/plan/plans/${planId}/briefing/print`)
+      await expect(page.getByTestId('brief-sheet')).toBeVisible()
+      await page.emulateMedia({ media: 'print' })
+      // The chrome around the sheet is gone in print: the sidebar and the header.
+      expect(await page.locator('aside').first().evaluate((el) => getComputedStyle(el).display)).toBe('none')
+      expect(await page.locator('header').first().evaluate((el) => getComputedStyle(el).display)).toBe('none')
+
+      const pdf = await page.pdf({ preferCSSPageSize: true })
+      expect(pdf.length, 'the PDF has content').toBeGreaterThan(2000)
+      const text = pdf.toString('latin1')
+      // A4 is 595 x 842 points. Letter would be 612 x 792, so this fails if @page brief stops applying.
+      const box = text.match(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/)
+      expect(box, 'the PDF names a page size').not.toBeNull()
+      expect(Number(box![1])).toBeCloseTo(595.28, 0)
+      expect(Number(box![2])).toBeCloseTo(841.89, 0)
+
+      // The text: read with pdftotext when the host has it. The A4 size above is checked either way.
+      let words: string | null = null
+      try {
+        words = execFileSync('pdftotext', ['-layout', '-', '-'], { input: pdf }).toString('utf8')
+      } catch {
+        test.info().annotations.push({ type: 'note', description: 'pdftotext not installed: PDF text not read' })
+      }
+      if (words !== null) {
+        expect(words).toContain(title)
+        expect(words).toContain('OBJ HAMMER')
+        expect(words, 'a draft is not printed').not.toContain(draftTitle)
+        expect(words, 'the app header does not print').not.toContain('My plans')
+        expect(words).toMatch(/page 1 of \d+/)
+      }
+    } finally {
+      await page.emulateMedia({ media: 'screen' })
+      await api('DELETE', `/${made.json!.id}`)
+      await api('DELETE', `/${draft.json!.id}`)
+    }
   })
 })

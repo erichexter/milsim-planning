@@ -43,7 +43,7 @@ export function BriefingPage() {
   const staff = plan.myRole === 'owner' || plan.myRole === 'coLeader'
   const base = `/plans/${planId}/info-sections`
 
-  const sections = useQuery({ queryKey: ['briefing-read', planId], queryFn: () => get<BriefingSection[]>(base), enabled: !!planId })
+  const sections = useQuery({ queryKey: ['briefing-read', planId], queryFn: () => get<BriefingSection[]>(`${base}?view=published`), enabled: !!planId })
   const visit = useQuery({
     queryKey: ['briefing-visit', planId],
     queryFn: () => get<{ lastSeenAt: string | null }>(`${base}/visit`),
@@ -53,7 +53,8 @@ export function BriefingPage() {
     refetchOnWindowFocus: false,
   })
 
-  // Staff also read the draft in the editor; this page is what players get, so show only published text.
+  // `?view=published`: the plain list gives STAFF their draft text and draft audience. This page is what
+  // players read, so it asks for the published snapshot for every role (Planning #1189).
   const list = (sections.data ?? []).filter((s) => s.publishedAt !== null)
   const seen = visit.data?.lastSeenAt
   const changed = visit.isSuccess ? list.filter((s) => isChanged(s, seen)) : []

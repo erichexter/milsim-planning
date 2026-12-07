@@ -38,7 +38,15 @@ public sealed class ContentService(
     /// <summary>The five sections "Add the outline" makes (board X02 copy, #1013).</summary>
     public static readonly string[] OutlineTitles = ["Situation", "Mission (OPORD)", "Schedule", "What to bring", "Rules"];
 
-    public async Task<List<InfoSectionDto>> ListAsync(Guid planId, CancellationToken ct = default)
+    /// <summary>
+    /// The list for the editor (<paramref name="publishedOnly"/> false) or the READER view (true).
+    ///
+    /// The reader view is what a handout or a reading page must use. Staff get their DRAFT from the editor
+    /// list, so a leader who printed from it after editing a published section would print unpublished text,
+    /// under the draft's audience. The reader view returns the published snapshot for every role, staff
+    /// included, leaves out every section that was never published, and applies the PUBLISHED audience.
+    /// </summary>
+    public async Task<List<InfoSectionDto>> ListAsync(Guid planId, bool publishedOnly = false, CancellationToken ct = default)
     {
         PlanRole role = await access.RequireAsync(planId, PlanRole.Player, ct);
         List<InfoSection> sections = await db.InfoSections
@@ -50,6 +58,8 @@ public sealed class ContentService(
 
         // Filtered in memory, after the read: the audience rule is a role comparison that lives in one
         // place (CanRead), and a briefing is a few dozen rows.
+        if (publishedOnly)
+            return sections.Where(s => CanSeePublished(role, s)).Select(s => ToDto(s, role, publishedView: true)).ToList();
         return sections.Where(s => CanSee(role, s)).Select(s => ToDto(s, role)).ToList();
     }
 
@@ -372,6 +382,18 @@ public sealed class ContentService(
     /// else reads only a PUBLISHED section, by the audience it was PUBLISHED with, so editing a section's
     /// audience in the draft changes nothing for readers until the next publish.
     /// </summary>
+    /// <summary>The reader view's rule: only a published section, by its PUBLISHED audience, for staff too.</summary>
+    private static bool CanSeePublished(PlanRole role, InfoSection s)
+    {
+        if (s.PublishedAt is null) return false;
+        return s.PublishedAudience switch
+        {
+            BriefingAudience.Everyone => role >= PlanRole.Player,
+            BriefingAudience.Leaders => role >= PlanRole.SquadLeader,
+            _ => IsStaff(role),
+        };
+    }
+
     private static bool CanSee(PlanRole role, InfoSection s)
     {
         if (IsStaff(role)) return true;
@@ -483,10 +505,10 @@ public sealed class ContentService(
     /// What <paramref name="role"/> may see of a section. Staff get the draft and its publish state and lock.
     /// Everyone else gets the published snapshot ONLY: no draft text, no draft audience, no lock.
     /// </summary>
-    private InfoSectionDto ToDto(InfoSection s, PlanRole role)
+    private InfoSectionDto ToDto(InfoSection s, PlanRole role, bool publishedView = false)
     {
         List<AttachmentDto> attachments = s.Attachments.Select(ToDto).ToList();
-        if (!IsStaff(role))
+        if (publishedView || !IsStaff(role))
             return new InfoSectionDto(s.Id, s.FactionPlanId, s.PublishedTitle ?? s.Title, s.PublishedBodyMarkdown, s.Order, attachments,
                 AudienceName(s.PublishedAudience), s.InTracking, s.PublishedAt, s.PublishedBy, false, null);
 

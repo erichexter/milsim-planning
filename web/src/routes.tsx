@@ -41,6 +41,7 @@ import { SendPage } from '@/pages/SendPage'
 import { UnitsPage } from '@/pages/UnitsPage'
 import { BriefingPage } from '@/pages/BriefingPage'
 import { BriefingRoute } from '@/pages/BriefingRoute'
+import { BriefingPrintPage } from '@/pages/BriefingPrintPage'
 
 export const makeQueryClient = () =>
   new QueryClient({
@@ -132,6 +133,8 @@ export const routes: RouteObject[] = [
               { path: 'briefing', element: <BriefingRoute /> },
               /* B02 and B03, the briefing as a player reads it (#1024). No guard: the API returns only what the reader may see. */
               { path: 'briefing/read', element: <BriefingPage /> },
+              /* B04, the briefing on A4 (#1025). Anyone on the side: the API filters sections and nets by role. */
+              { path: 'briefing/print', element: <BriefingPrintPage /> },
             ],
           },
           /* C03 and C03c (#1001), step 3 of Plan my side. It is a WIZARD step, not a
