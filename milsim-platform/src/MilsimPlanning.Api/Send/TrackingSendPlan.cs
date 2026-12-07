@@ -40,6 +40,17 @@ public static class TrackingSendPlan
         catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException) { return null; }
     }
 
+    /// <summary>
+    /// The end as Tracking wants it (T2), by the same rule as <see cref="StartUtc"/>. Null when the end is not
+    /// set, the zone is unknown, or it is not after <paramref name="start"/>: Tracking answers 400
+    /// <c>endsBeforeStart</c> for that, and a wrong end time must never stop a send that works without one.
+    /// </summary>
+    public static DateTimeOffset? EndUtc(DateOnly? endsOn, TimeOnly? at, string? ianaZone, DateTimeOffset? start)
+    {
+        DateTimeOffset? end = StartUtc(endsOn, at, ianaZone);
+        return end is { } e && start is { } s && e > s ? e : null;
+    }
+
     /// <summary>A person's Planning role as the role Tracking gives them. Above Soldier only for a confirmed email (Q18).</summary>
     public static string Role(UnitRole role, bool confirmed) =>
         !confirmed ? "Soldier" : role switch { UnitRole.PlatoonLeader => "PlatoonLeader", UnitRole.SquadLeader => "SquadLeader", _ => "Soldier" };

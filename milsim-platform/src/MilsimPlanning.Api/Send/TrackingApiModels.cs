@@ -1,14 +1,22 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace MilsimPlanning.Api.Send;
 
 // ── Requests: what Planning sends. Names and shapes are Tracking's (airsoft-app 10db35a). ─────────
 
 public sealed record CreateTrackingEvent(string Name, string? Location, DateTimeOffset StartsAt, int SessionCount = 1,
-    int? CenterLatE7 = null, int? CenterLonE7 = null, string? Callsign = null);
+    int? CenterLatE7 = null, int? CenterLonE7 = null, string? Callsign = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? EndsAt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TimeZone = null);
 
-/// <summary>Every field optional: Tracking's edit is a patch (absent = unchanged).</summary>
-public sealed record EditTrackingEvent(string? Name = null, string? Location = null, DateTimeOffset? StartsAt = null, int? SessionCount = null);
+/// <summary>
+/// Every field optional: Tracking's edit is a patch (absent = unchanged). <c>EndsAt</c> and <c>TimeZone</c> (T2) are
+/// left out of the body when null, not written as null, so a Tracking that does not know them never sees the names.
+/// </summary>
+public sealed record EditTrackingEvent(string? Name = null, string? Location = null, DateTimeOffset? StartsAt = null, int? SessionCount = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? EndsAt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TimeZone = null);
 
 public sealed record TrackingRosterRow(string Email, string Callsign, string? Unit, string Role, int? PlatoonColor = null);
 
@@ -118,4 +126,7 @@ public static class TrackingFeatures
 
     /// <summary>T5 (BUILD-PLAN section 4): <c>PUT /events/{id}/units/{wire}</c>. Until /meta lists it, G06 greys out a unit rename.</summary>
     public const string UnitsRename = "units.rename";
+
+    /// <summary>T2 (BUILD-PLAN section 4): <c>EndsAt</c> and <c>TimeZone</c> on create and edit. Without it Planning keeps the end time to itself.</summary>
+    public const string EndsAtTimeZone = "events.endsAtTimeZone";
 }
