@@ -261,6 +261,10 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
          * caller. A stranger and a player are refused before any call to Tracking is made. */
         /* Start a send (#1051). A stranger and a player are refused before anything else is asked, and
          * Send:Enabled is off in this host, so even the owner cannot reach Tracking from here. */
+        /* The Danger zone (#1068). Only a refusal is checked for these two: the owner's own withdraw and delete
+         * have their own tests (WithdrawTests), because running them here would end or remove the seeded plan. */
+        ["POST api/plans/{planId:guid}/withdraw"] = _ => new { confirmName = "Task Force Raven" },
+        ["DELETE api/plans/{planId:guid}"] = _ => null,
         ["POST api/plans/{planId:guid}/send"] = _ => new { },
         ["POST api/plans/{planId:guid}/send/retry"] = _ => null,
         // Scheduled sends (#1054): a valid body, so a 400 for a bad time cannot pass as a refusal.

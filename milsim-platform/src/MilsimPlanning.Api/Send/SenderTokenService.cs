@@ -299,7 +299,7 @@ public sealed class SenderTokenService(
     }
 
     /// <summary>The caller's own session bearer, or a refusal for an API token. Making and revoking tokens is a person's job.</summary>
-    private TrackingToken RequireSession()
+    public TrackingToken RequireSession()
     {
         if (me.IsApiToken) throw new InteractiveSessionRequiredException();
         return SessionOrNull() ?? throw new InteractiveSessionRequiredException();

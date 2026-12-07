@@ -62,6 +62,7 @@ const BOARDS: Record<string, string> = {
   R04: 'r04-import-csv-check-rows',
   A05: 'a05-co-leader-invite-confirm-email-accept',
   S03: 's03-raven-co-leaders-and-permissions',
+  S04: 's04-danger-zone-withdraw-or-delete-raven-s-plan-desktop-1440',
   E01: 'e01-faction-overview-raven-desktop-1440',
   E02: 'e02-faction-overview-raven-mobile-390',
   E03: 'e03-no-access-roster-editing-unit-leader-desktop-1440',
@@ -318,6 +319,34 @@ for (const { w, h } of WIDTHS) {
        * with no leaders rather than a broken fetch. */
       await expect(page.getByTestId('staff-rows').locator('tr')).not.toHaveCount(0)
       await shot(page, 'S03', w)
+    })
+
+    /* S04 (#1068), the Danger zone. The board draws a side that is IN TRACKING, and the dev seed has none (the
+     * dev Tracking is a stand-in for sign-in only, so it cannot take a send). So this asks the server what
+     * state the side is in and fails by name if it is not "inTracking": a shot of "not in Tracking yet" filed
+     * against this board would be a different screen. Put the side there first, in the dev database:
+     *   UPDATE "FactionPlans" SET "Status" = 2 WHERE "SideName" LIKE '%Raven%';
+     * The shot only reads; it never presses Withdraw. */
+    test('S04 danger zone', async ({ page }) => {
+      test.skip(!wanted('S04'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await page.goto('/plan/plans')
+      const planId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
+      })
+      if (!planId) throw new Error('this account leads no side, so there is no Danger zone to shoot')
+
+      await page.goto(`/plan/plans/${planId}/settings/danger`)
+      await expect(page.getByTestId('danger-zone')).toBeVisible()
+      await expect(
+        page.getByTestId('withdraw-card').getByRole('button', { name: /^Withdraw / }),
+        'the side is not in Tracking, so this would not be the board\'s screen (see the comment above this test)',
+      ).toBeVisible()
+      await expect(page.getByTestId('delete-card').getByRole('button', { name: /delete plan/i })).toBeDisabled()
+      await shot(page, 'S04', w)
     })
 
     /* E04 recruiting (#1003). BARON leads Raven, so this signs in as him and walks to the side's
