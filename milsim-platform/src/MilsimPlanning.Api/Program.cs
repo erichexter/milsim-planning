@@ -67,12 +67,15 @@ else
 }
 builder.Services.AddScoped<ConfirmedEmailGate>();
 builder.Services.AddScoped<EmailConfirmationService>();
+builder.Services.AddScoped<MilsimPlanning.Api.Accounts.AccountDeletionService>();
+builder.Services.AddScoped<MilsimPlanning.Api.Accounts.AccountBillingService>();
 
 // ── Plans ────────────────────────────────────────────────────────────────────
 builder.Services.AddScoped<IActivityLog, ActivityLog>();
 builder.Services.AddScoped<ActivityService>();
 builder.Services.AddScoped<McpConfirm>();
 builder.Services.AddScoped<FactionPlanService>();
+builder.Services.AddScoped<OverviewService>();
 builder.Services.AddScoped<PlanCopyService>();
 builder.Services.AddScoped<PlanCreation>();
 builder.Services.AddScoped<RosterService>();
@@ -81,12 +84,20 @@ builder.Services.AddScoped<MilsimPlanning.Api.Import.ImportCommitService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Import.ClaimService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Staff.StaffService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Roster.RosterListService>();
+builder.Services.AddScoped<MilsimPlanning.Api.Roster.PlayerHomeService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Share.ShareService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Recruiting.RecruitingService>();
 builder.Services.AddScoped<HierarchyService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Radio.RadioService>();
 builder.Services.AddScoped<ContentService>();
 builder.Services.AddScoped<MapResourceService>();
+builder.Services.AddScoped<MapService>();
+// The tile test fetches a leader-supplied URL from the server, so the client refuses private and
+// loopback addresses and does not follow redirects (MP1, #1027).
+builder.Services.AddHttpClient(HttpTileFetcher.ClientName, c => c.Timeout = TimeSpan.FromSeconds(8))
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, ConnectCallback = PublicOnlyConnect.ConnectAsync });
+builder.Services.AddScoped<ITileFetcher, HttpTileFetcher>();
+builder.Services.AddScoped<MapPackService>();
 builder.Services.AddScoped<AnnouncementService>();
 builder.Services.AddScoped<RosterChangeRequestService>();
 

@@ -452,3 +452,83 @@ test('X01: a draft typed offline is kept, and comes back after a reload', async 
   // Leave nothing behind for the next test in this file.
   await page.evaluate(() => localStorage.removeItem('blufor_draft:account.name'))
 })
+
+/* MP2, the map editor (#1028): a draw test against the real stack. It draws the AO with the
+ * vendored Tracking editor, places a point, and reads both back through Planning's API, so the
+ * editor, the adapter, the CSP and the tables are all in the path. Tiles may not load in CI (they
+ * come from tiles.hexception.com); drawing does not need them. */
+test.describe('MP2 draw', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  test('draws the AO and places a point, and both are saved', async ({ page }) => {
+    const cspErrors: string[] = []
+    page.on('console', (m) => { if (/Content Security Policy|Refused to/i.test(m.text())) cspErrors.push(m.text()) })
+
+    await signIn(page, BARON.email, BARON.password)
+    await expect(page.getByRole('heading', { name: 'My plans' })).toBeVisible()
+    const planId = await page.evaluate(async () => {
+      const token = window.localStorage.getItem('fc_token')
+      const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+      const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+      return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? null
+    })
+    expect(planId, 'BARON leads Raven in the fixture').not.toBeNull()
+    const read = (path: string) =>
+      page.evaluate(async (url) => {
+        const token = window.localStorage.getItem('fc_token')
+        return (await (await fetch(url, { headers: { Authorization: `Bearer ${token}` } })).json()) as Record<string, unknown>
+      }, `/plan/api/plans/${planId}/map/${path}`)
+    const poisBefore = ((await read('pois')).pois as unknown[]).length
+
+    await page.goto(`/plan/plans/${planId}/map/edit`)
+    const map = page.locator('.editor-map canvas')
+    await expect(map).toBeVisible({ timeout: 20_000 })
+
+    await page.getByRole('button', { name: /^(Draw|Redraw) boundary$/ }).click()
+    const box = (await map.boundingBox())!
+    for (const [x, y] of [[0.3, 0.3], [0.7, 0.3], [0.7, 0.7], [0.3, 0.7]])
+      await page.mouse.click(box.x + box.width * x, box.y + box.height * y)
+    await page.getByRole('button', { name: 'Finish' }).first().click()
+    await expect(page.getByText('Boundary saved.')).toBeVisible()
+
+    const ao = await read('ao-config')
+    expect((ao.boundary as { type: string } | null)?.type).toBe('Polygon')
+
+    // A point, for everyone on the side.
+    await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5)
+    await expect.poll(async () => ((await read('pois')).pois as unknown[]).length).toBe(poisBefore + 1)
+
+    expect(cspErrors, 'the editor must run under Planning\'s CSP').toEqual([])
+  })
+})
+
+/* P05 at 390 (#1037). BARON has a row on Raven's roster (Command, from the dev seed), so he has a
+ * home to open. Nothing is given up here: the test stops at the question, so the fixture keeps
+ * its place for every later run. */
+test.describe('P05 at 390', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+
+  test('the player home shows the unit, the countdown and both actions', async ({ page }) => {
+    await signIn(page, BARON.email, BARON.password)
+    await expect(page.getByRole('heading', { name: 'My plans' })).toBeVisible()
+    const planId = await page.evaluate(async () => {
+      const token = window.localStorage.getItem('fc_token')
+      const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+      const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+      return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? null
+    })
+    expect(planId, 'BARON leads Raven in the fixture').not.toBeNull()
+
+    await page.goto(`/plan/plans/${planId}/home`)
+    await expect(page.getByTestId('unit-card')).toBeVisible()
+    await expect(page.getByTestId('countdown')).toBeVisible()
+    await expect(page.getByRole('link', { name: /Ask to change squad|change request is waiting/ })).toBeVisible()
+
+    const giveUp = page.getByRole('button', { name: "I can't come: give up my place" })
+    await expect(giveUp).toBeVisible()
+    await giveUp.click()
+    await expect(page.getByTestId('give-up')).toContainText('Playing for OPFOR instead?')
+    await page.getByRole('button', { name: 'Keep my place' }).click()
+    await expect(page.getByTestId('give-up')).toHaveCount(0)
+  })
+})

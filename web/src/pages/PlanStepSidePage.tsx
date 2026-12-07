@@ -98,7 +98,10 @@ export function PlanStepSidePage() {
           return
         }
       }
-      navigate('/plans/new/people')
+      /* STEP 3 NEEDS THE PLAN. It previews an import against this side's roster, so it is
+       * reached by id. /plans/new/people carried nothing and could only have guessed which
+       * plan had just been made. */
+      navigate(`/plans/${made.id}/people`)
     },
     onError: (e: Error) => setFailed(e instanceof ApiError ? e.message : 'That did not save. Try again.'),
   })

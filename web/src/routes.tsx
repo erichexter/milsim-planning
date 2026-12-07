@@ -10,6 +10,7 @@ import { WelcomePage } from '@/pages/WelcomePage'
 import { ConfirmEmailPage } from '@/pages/ConfirmEmailPage'
 import { MyPlansPage } from '@/pages/MyPlansPage'
 import { AccountSettingsPage } from '@/pages/AccountSettingsPage'
+import { PlanBillingPage } from '@/pages/PlanBillingPage'
 import { ApiTokensPage } from '@/pages/ApiTokensPage'
 import { HelpPage } from '@/pages/HelpPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
@@ -22,10 +23,17 @@ import { CoLeaderInvitePage } from '@/pages/CoLeaderInvitePage'
 import { FactionSettingsPage } from '@/pages/FactionSettingsPage'
 import { RecruitingPage } from '@/pages/RecruitingPage'
 import { RosterPage } from '@/pages/RosterPage'
+import { RosterImportPage } from '@/pages/RosterImportPage'
+import { PlanStepPeoplePage } from '@/pages/PlanStepPeoplePage'
+import { OverviewPage } from '@/pages/OverviewPage'
+import { PlanWorkspace, RequireStaff } from '@/components/PlanWorkspace'
 import { ChangeRequestsPage } from '@/pages/ChangeRequestsPage'
 import { RequestChangePage } from '@/pages/RequestChangePage'
 import { RadioPage } from '@/pages/RadioPage'
 import { AnnouncementsPage } from '@/pages/AnnouncementsPage'
+import { PlayerHomePage } from '@/pages/PlayerHomePage'
+import { MapEditorPage } from '@/pages/MapEditorPage'
+import { MapPage } from '@/pages/MapPage'
 
 export const makeQueryClient = () =>
   new QueryClient({
@@ -69,25 +77,49 @@ export const routes: RouteObject[] = [
           { path: '/plans/new', element: <PlanStepEventPage /> },
           /* C02, step 2 (#994). This is where the plan is made: the API needs a side name. */
           { path: '/plans/new/side', element: <PlanStepSidePage /> },
-          /* S03 (#1010). The plan sidebar around it is #1009's. */
-          { path: '/plans/:planId/settings', element: <FactionSettingsPage /> },
-          /* Recruiting E04 (#1003). The plan sidebar around it is #1009's, so this is the panel
-           * on its own until that lands. */
-          { path: '/plans/:planId/recruiting', element: <RecruitingPage /> },
-          /* C03b (#1002). The plan sidebar around it is #1009's. */
-          { path: '/plans/:planId/recruiting/places', element: <PlacesToClaimPage /> },
-          { path: '/plans/:planId/roster', element: <RosterPage /> },
-          /* R05 (#1038). The plan sidebar around it is #1009's. */
-          { path: '/plans/:planId/change-requests', element: <ChangeRequestsPage /> },
-          /* The player's "Ask to change squad" (#1038, P08). The player home that links here is #1037's. */
-          { path: '/plans/:planId/request-change', element: <RequestChangePage /> },
-          /* CM2 (#1032). The plan sidebar around it is #1009's. */
-          { path: '/plans/:planId/radio', element: <RadioPage /> },
-          /* CM1 (#1034). The plan sidebar around it is #1009's. */
-          { path: '/plans/:planId/announcements', element: <AnnouncementsPage /> },
+          /* The faction workspace (#1009): the sidebar on a desktop, tabs on a phone, and the
+           * plan sub-page inside it. The overview (E01/E02) is the index. Edit routes guard
+           * themselves with RequireStaff, which shows E03 to a unit leader. */
+          {
+            path: '/plans/:planId',
+            element: <PlanWorkspace />,
+            children: [
+              { index: true, element: <OverviewPage /> },
+              /* Recruiting E04 (#1003) and C03b places (#1002): staff only (E03 for a unit leader). */
+              { path: 'recruiting', element: <RequireStaff><RecruitingPage /></RequireStaff> },
+              { path: 'recruiting/places', element: <RequireStaff><PlacesToClaimPage /></RequireStaff> },
+              /* Roster view (R01): anyone on the side may read it, so no guard. */
+              { path: 'roster', element: <RosterPage /> },
+              /* R03 and R04 (#1001). STAFF ONLY: it writes to the roster. */
+              { path: 'roster/import', element: <RequireStaff><RosterImportPage /></RequireStaff> },
+              /* S03 (#1010): staff only. */
+              { path: 'settings', element: <RequireStaff><FactionSettingsPage /></RequireStaff> },
+              /* CM2 (#1032): a player reads their own nets, so no guard; the page hides editing. */
+              { path: 'radio', element: <RadioPage /> },
+              /* CM1 (#1034): a player reads the announcements sent to them, so no guard. */
+              { path: 'announcements', element: <AnnouncementsPage /> },
+              /* R05 (#1038): unit leaders see their own unit's requests, so no staff guard; the API
+               * refuses a plain player and the page shows that. */
+              { path: 'change-requests', element: <ChangeRequestsPage /> },
+              /* P08 (#1038): the player's "Ask to change squad". */
+              { path: 'request-change', element: <RequestChangePage /> },
+              /* P05 and P06, the player home (#1037): the player's own page, so no guard. */
+              { path: 'home', element: <PlayerHomePage /> },
+              /* MP2, the map editor (#1028): Tracking's editor, vendored, saving to Planning. Staff only. */
+              { path: 'map/edit', element: <RequireStaff><MapEditorPage /></RequireStaff> },
+              /* MP1, the map at a glance (#1027). Staff only, like the editor. */
+              { path: 'map', element: <RequireStaff><MapPage /></RequireStaff> },
+            ],
+          },
+          /* C03 and C03c (#1001), step 3 of Plan my side. It is a WIZARD step, not a
+           * workspace page: it keeps the wizard chrome and not the plan sidebar, so it
+           * stays beside the other /plans/new steps. */
+          { path: '/plans/:planId/people', element: <PlanStepPeoplePage /> },
           { path: '/confirm-email', element: <ConfirmEmailPage /> },
           { path: '/settings', element: <Navigate to="/settings/account" replace /> },
           { path: '/settings/account', element: <AccountSettingsPage /> },
+          /* S02 (#1012). Free during beta, with a small usage summary. */
+          { path: '/settings/billing', element: <PlanBillingPage /> },
           /* AI assistant access (#1015). No board: it follows the DS2 controls. */
           { path: '/settings/tokens', element: <ApiTokensPage /> },
           { path: '/help', element: <HelpPage /> },

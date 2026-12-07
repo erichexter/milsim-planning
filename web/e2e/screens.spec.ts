@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { BARON } from './fixture'
+import { BARON, VIPER } from './fixture'
 
 /* THE SCREENSHOT HARNESS (#985).
  *
@@ -46,6 +46,7 @@ const BOARDS: Record<string, string> = {
   O04: 'o04-my-plans-loading',
   O05: 'o05-my-plans-could-not-load',
   S01: 's01-account-settings',
+  S02: 's02-plan-and-billing-free-during-beta',
   /* No exported board yet: BUILD-PLAN 3.3 names it S05, "AI assistants and API tokens". The
    * screen follows the DS2 controls until one is drawn (#1015). */
   S05: 's05-api-tokens-no-board-yet',
@@ -54,12 +55,23 @@ const BOARDS: Record<string, string> = {
   C05: 'c05-plan-my-side-1-of-3-the-event',
   C02: 'c02-plan-my-side-2-of-3-your-side',
   C03B: 'c03b-names-only-places-to-claim-facebook-list',
+  C03: 'c03-plan-my-side-3-of-3-your-people-ticket-export',
+  C03C: 'c03c-plan-my-side-3-of-3-paste-names-facebook-going-list',
+  R03: 'r03-import-csv-match-columns',
+  R04: 'r04-import-csv-check-rows',
   A05: 'a05-co-leader-invite-confirm-email-accept',
   S03: 's03-raven-co-leaders-and-permissions',
+  E01: 'e01-faction-overview-raven-desktop-1440',
+  E02: 'e02-faction-overview-raven-mobile-390',
+  E03: 'e03-no-access-roster-editing-unit-leader-desktop-1440',
   E04: 'e04-recruiting-raven-link-imports-cap',
   R01: 'r01-roster-raven-desktop-1440',
   R02: 'r02-roster-empty-desktop-1440',
   R06: 'r06-roster-mobile-390',
+  MP1: 'mp1-map-raven',
+  P05: 'p05-my-assignment-player-home',
+  P06: 'p06-my-assignment-player-home',
+  MP2: 'mp2-map-editor-raven-s-ao-and-points',
   C06: 'c06-copy-from-a-past-raven-plan-dialog',
   R05: 'r05-change-requests',
   P08: 'p08-request-a-squad-change',
@@ -83,11 +95,49 @@ async function shot(page: Page, id: string, w: number) {
   await page.screenshot({ path: `${DIR}/${id}-${w}.png`, fullPage: true })
 }
 
+/** The import fixtures, the same files e2e/import.spec.ts runs against. */
+const TICKETS = fileURLToPath(new URL('./fixtures/kestrel-ridge-tickets.csv', import.meta.url))
+const SIGNUPS = fileURLToPath(new URL('./fixtures/raven-signups-dec3.csv', import.meta.url))
+
+/** A Facebook "Going" list, pasted whole: the status lines and the buttons come with it. */
+const GOING_LIST = [
+  'Going',
+  '64 Going',
+  'Dana Ruiz',
+  'Going · 2 mutual friends',
+  'Message',
+  'Sam Patel',
+  'Going',
+  'Kai Lund',
+  'Going · Bravo-6 Airsoft',
+  'Add friend',
+  'Rae Lin',
+].join('\n')
+
 async function signIn(page: Page, email = BARON.email, password = BARON.password) {
   await page.goto('/plan/sign-in')
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Password', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Continue' }).click()
+}
+
+/** Signs in and returns Task Force Raven's id. A hard-coded id shoots an error panel the day it drifts. */
+async function ravenPlan(page: Page): Promise<string> {
+  await signIn(page)
+  await page.goto('/plan/plans')
+  await expect(page.getByRole('heading', { name: 'My plans' })).toBeVisible()
+  const planId = await page.evaluate(async () => {
+    const token = window.localStorage.getItem('fc_token')
+    const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+    const body = (await res.json()) as { lead: { id: string; sideName: string; eventName: string }[] }
+    /* KESTREL RIDGE, the side with the seeded roster on it. Two plans carry the Raven side name,
+     * and the other one is empty: importing into it shows every row as new and no updates at all,
+     * which is a different screen from the board. */
+    return body.lead.find((x) => x.eventName.includes('KESTREL RIDGE'))?.id
+      ?? body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
+  })
+  if (!planId) throw new Error('this account leads no side, so there is nothing to import into')
+  return planId
 }
 
 for (const { w, h } of WIDTHS) {
@@ -175,7 +225,7 @@ for (const { w, h } of WIDTHS) {
       const planId = await page.evaluate(async () => {
         const token = window.localStorage.getItem('fc_token')
         const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
-        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        const body = (await res.json()) as { lead: { id: string; sideName: string; eventName: string }[] }
         return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
       })
       if (!planId) throw new Error('this account leads no side, so there are no faction settings to shoot')
@@ -217,7 +267,7 @@ for (const { w, h } of WIDTHS) {
       const planId = await page.evaluate(async () => {
         const token = window.localStorage.getItem('fc_token')
         const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
-        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        const body = (await res.json()) as { lead: { id: string; sideName: string; eventName: string }[] }
         return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
       })
       if (!planId) throw new Error('this account leads no side, so there are no faction settings to shoot')
@@ -237,6 +287,55 @@ for (const { w, h } of WIDTHS) {
        * counts never arrived, which looks like an empty side rather than a broken fetch. */
       await expect(page.getByTestId('recruiting-counts')).toHaveText(/^\d+ on /)
       await shot(page, 'E04', w)
+    })
+
+    /* E01/E02 (#1009). BARON leads Raven, so this signs in as him and opens the workspace home.
+     * One screen answers both: E01 is the desktop board (sidebar), E02 the phone one (tabs). */
+    test('E01/E02 faction overview', async ({ page }) => {
+      test.skip(!wanted('E01') && !wanted('E02'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await page.goto('/plan/plans')
+      await expect(page.getByRole('heading', { name: 'My plans' })).toBeVisible()
+
+      const planId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
+      })
+      if (!planId) throw new Error('this account leads no side, so there is no overview to shoot')
+
+      await page.goto(`/plan/plans/${planId}`)
+      await expect(page.getByTestId('overview')).toBeVisible()
+
+      /* REAL numbers in the cards, not a loaded page whose counts never arrived. The seed side has
+       * players, so a blank "0" here means the overview fetch is broken, not an empty side. */
+      await expect(page.getByTestId('stat-signed-up')).toHaveText(/\d/)
+
+      if (wanted('E01')) await shot(page, 'E01', w)
+      if (wanted('E02')) await shot(page, 'E02', w)
+    })
+
+    /* E03 (#1009). VIPER is a squad leader on Raven, not staff. Opening an edit route (Recruiting)
+     * shows the no-access card, which is the board. It is a desktop board, so it shoots at 1440. */
+    test('E03 no access for a unit leader', async ({ page }) => {
+      test.skip(!wanted('E03'), 'not in SHOTS_BOARDS')
+      await signIn(page, VIPER.email, VIPER.password)
+      await page.goto('/plan/plans')
+
+      const planId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[]; playIn: { id: string; sideName: string }[] }
+        const all = [...(body.lead ?? []), ...(body.playIn ?? [])]
+        return all.find((x) => x.sideName.includes('Raven'))?.id ?? all[0]?.id ?? null
+      })
+      if (!planId) throw new Error('VIPER is on no side, so there is no E03 to shoot')
+
+      await page.goto(`/plan/plans/${planId}/recruiting`)
+      await expect(page.getByTestId('plan-no-access')).toBeVisible()
+      await expect(page.getByTestId('no-access-heading')).toContainText('Roster editing is for')
+      await shot(page, 'E03', w)
     })
 
     /* C01 and C05 (#993). One screen answers both: C01 is the desktop board, C05 the phone one.
@@ -363,6 +462,70 @@ for (const { w, h } of WIDTHS) {
       await shot(page, 'C03B', w)
     })
 
+    /* C03 and C03c (#1001), step 3 of Plan my side. It opens TASK FORCE RAVEN's own third step
+     * rather than walking the wizard, which would make a new plan on every run and fill My plans
+     * with debris that shows up on the O01 shot.
+     *
+     * Nothing here is stored: a preview has no write path, and neither shot presses the button
+     * that would commit one. That is what makes these two idempotent. */
+    test('C03 your people, ticket export', async ({ page }) => {
+      test.skip(!wanted('C03'), 'not in SHOTS_BOARDS')
+      const planId = await ravenPlan(page)
+      await page.goto(`/plan/plans/${planId}/people`)
+      await expect(page.getByTestId('plan-step-people')).toBeVisible()
+
+      await page.getByLabel('Ticket export file').setInputFiles(TICKETS)
+
+      /* REAL COUNTS, not a loaded page whose preview never arrived. An empty summary photographs
+       * as a feature that does nothing. */
+      await expect(page.getByTestId('people-counts')).toContainText(/\d+ Raven rows/)
+      await expect(page.getByTestId('buyer-example')).toContainText('3 players')
+      await shot(page, 'C03', w)
+    })
+
+    test('C03c your people, pasted names', async ({ page }) => {
+      test.skip(!wanted('C03C'), 'not in SHOTS_BOARDS')
+      const planId = await ravenPlan(page)
+      await page.goto(`/plan/plans/${planId}/people`)
+      await expect(page.getByTestId('plan-step-people')).toBeVisible()
+
+      await page.getByTestId('source-paste').click()
+      await page.getByLabel(/Going/).fill(GOING_LIST)
+
+      await expect(page.getByTestId('kept-names')).toContainText('Dana Ruiz')
+      await expect(page.getByTestId('people-counts')).toContainText(/\d+ lines/)
+      await shot(page, 'C03C', w)
+    })
+
+    /* R03 and R04 (#1001). The plan sidebar around them is #1009's, so these shoot the panel, as
+     * the E04 and S03 shots do. Neither step writes anything. */
+    test('R03 match columns', async ({ page }) => {
+      test.skip(!wanted('R03'), 'not in SHOTS_BOARDS')
+      const planId = await ravenPlan(page)
+      await page.goto(`/plan/plans/${planId}/roster/import`)
+      await expect(page.getByTestId('roster-import')).toBeVisible()
+
+      await page.getByLabel('Roster file').setInputFiles(SIGNUPS)
+      // REAL rows. A table with no columns in it is a different screen from the board.
+      await expect(page.getByTestId('column-rows').locator('tr')).toHaveCount(7)
+      await shot(page, 'R03', w)
+    })
+
+    test('R04 check rows', async ({ page }) => {
+      test.skip(!wanted('R04'), 'not in SHOTS_BOARDS')
+      const planId = await ravenPlan(page)
+      await page.goto(`/plan/plans/${planId}/roster/import`)
+      await expect(page.getByTestId('roster-import')).toBeVisible()
+
+      await page.getByLabel('Roster file').setInputFiles(SIGNUPS)
+      await expect(page.getByTestId('column-rows').locator('tr')).toHaveCount(7)
+      await page.getByRole('button', { name: /^Check 40 rows$/ }).click()
+
+      await expect(page.getByTestId('check-counts')).toBeVisible()
+      await expect(page.getByTestId('check-rows').locator('tr')).not.toHaveCount(0)
+      await shot(page, 'R04', w)
+    })
+
     test('DS1 tokens', async ({ page }) => {
       test.skip(!wanted('DS1'), 'not in SHOTS_BOARDS')
       await page.goto('/plan/gallery/tokens')
@@ -447,7 +610,13 @@ for (const { w, h } of WIDTHS) {
       await expect(page.getByText('Sides I lead')).toBeVisible()
       await page.goto('/plan/settings/account')
       await expect(page.getByRole('heading', { name: 'Account', exact: true })).toBeVisible()
-      if (wanted('S01')) await shot(page, 'S01', w)
+      /* The delete card lists what BARON owns, so wait for that to load before the shot. A skeleton
+       * in its place would be a different screen from the board it is filed against. BARON leads
+       * Raven, so the owned list is never empty and this line is the one it ends on. */
+      if (wanted('S01')) {
+        await expect(page.getByText('To keep a plan, add a co-leader first.')).toBeVisible()
+        await shot(page, 'S01', w)
+      }
 
       if (wanted('X01')) {
         await page.getByLabel('Name').fill(`${BARON.displayName} (${BARON.callsign})`)
@@ -467,6 +636,19 @@ for (const { w, h } of WIDTHS) {
         await shot(page, 'X01', w)
         await context.setOffline(false)
       }
+    })
+
+    test('S02 plan and billing', async ({ page }) => {
+      test.skip(!wanted('S02'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await expect(page.getByText('Sides I lead')).toBeVisible()
+      await page.goto('/plan/settings/billing')
+      await expect(page.getByRole('heading', { name: 'Plan and billing', exact: true })).toBeVisible()
+      await expect(page.getByText('Free during beta')).toBeVisible()
+      /* REAL tiles, not a skeleton. BARON leads Raven, so the sides-planned count is at least one and
+       * the shot shows the "This year" row the board draws. */
+      await expect(page.getByTestId('stat-sides-planned')).toContainText(/\d/)
+      await shot(page, 'S02', w)
     })
 
     test('S05 API tokens', async ({ page }) => {
@@ -563,6 +745,25 @@ for (const { w, h } of WIDTHS) {
       }
     })
 
+    /* P05 and P06, the player home (#1037). BARON's own row on Raven (Command, from the dev seed)
+     * is the assignment shown. P05 is the phone board and P06 the desktop one; both widths come out. */
+    test('P05 P06 player home', async ({ page }) => {
+      test.skip(!wanted('P05') && !wanted('P06'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await page.goto('/plan/plans')
+      const planId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
+      })
+      if (!planId) throw new Error('this account leads no side, so there is no player home to shoot')
+      await page.goto(`/plan/plans/${planId}/home`)
+      await expect(page.getByTestId('unit-card')).toBeVisible()
+      if (wanted('P05')) await shot(page, 'P05', w)
+      if (wanted('P06')) await shot(page, 'P06', w)
+    })
+
     /* C06 (#1039). The dialog over step 1, as the board draws it. BARON led Raven before (the dev
      * seed has two of his plans), so the list has something in it. Nothing is copied: the copy runs
      * only when step 2 makes a plan, and this shot never gets there. */
@@ -576,6 +777,63 @@ for (const { w, h } of WIDTHS) {
       await shot(page, 'C06', w)
     })
 
+    /* MP2, the map editor (#1028): Tracking's editor, vendored, on Raven's plan. */
+    test('MP2 map editor', async ({ page }) => {
+      test.skip(!wanted('MP2'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await page.goto('/plan/plans')
+      const planId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
+      })
+      if (!planId) throw new Error('this account leads no side, so there is no map to shoot')
+      await page.goto(`/plan/plans/${planId}/map/edit`)
+      await expect(page.locator('.editor-map canvas')).toBeVisible({ timeout: 20_000 })
+      await page.waitForTimeout(1500)
+      await shot(page, 'MP2', w)
+    })
+
+    /* MP1, the map page (#1027), on Raven's plan. The dev seed has no AO, so this draws the README's
+     * sample AO (about 2.4 km², about 30 tiles) and adds a CalTopo link when they are missing. Saving
+     * the range runs the tile test against the real Satellite tiles, as a leader's save would. */
+    test('MP1 map page', async ({ page }) => {
+      test.skip(!wanted('MP1'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await page.goto('/plan/plans')
+      const planId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+        const res = await fetch('/plan/api/plans', { headers: h })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        const id = body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
+        if (!id) return null
+        const base = `/plan/api/plans/${id}`
+        const summary = (await (await fetch(`${base}/map/summary`, { headers: h })).json()) as { hasAo: boolean }
+        if (!summary.hasAo) {
+          const ring = [[-97.8, 30.25], [-97.784, 30.25], [-97.784, 30.264], [-97.8, 30.264], [-97.8, 30.25]]
+          await fetch(`${base}/map/boundary`, { method: 'PUT', headers: h, body: JSON.stringify({ type: 'Polygon', coordinates: [ring] }) })
+          await fetch(`${base}/map/pack-range`, { method: 'PUT', headers: h, body: JSON.stringify({ minZoom: 13, maxZoom: 16 }) })
+        }
+        const files = (await (await fetch(`${base}/map-resources`, { headers: h })).json()) as unknown[]
+        if (files.length === 0)
+          await fetch(`${base}/map-resources/external`, {
+            method: 'POST',
+            headers: h,
+            body: JSON.stringify({ externalUrl: 'https://caltopo.com/m/KESTREL', friendlyName: 'CalTopo team map' }),
+          })
+        return id
+      })
+      if (!planId) throw new Error('this account leads no side, so there is no map to shoot')
+      await page.goto(`/plan/plans/${planId}/map`)
+      await expect(page.getByTestId('side-map')).toBeVisible()
+      await expect(page.getByTestId('row-Zoom range')).toContainText('tiles')
+      await expect(page.getByText('CalTopo team map')).toBeVisible()
+      await page.waitForTimeout(1500)
+      await shot(page, 'MP1', w)
+    })
+
     test('R01 R02 R06 roster', async ({ page }) => {
       test.skip(!wanted('R01') && !wanted('R02') && !wanted('R06'), 'not in SHOTS_BOARDS')
       await signIn(page)
@@ -586,7 +844,7 @@ for (const { w, h } of WIDTHS) {
       const planId = await page.evaluate(async () => {
         const token = window.localStorage.getItem('fc_token')
         const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
-        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        const body = (await res.json()) as { lead: { id: string; sideName: string; eventName: string }[] }
         return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
       })
       if (!planId) throw new Error('this account leads no side, so there is no roster to shoot')
@@ -616,7 +874,7 @@ for (const { w, h } of WIDTHS) {
              two identical empty plans behind in the development database. */
           const mine = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
           if (mine.ok) {
-            const body = (await mine.json()) as { lead: { id: string; sideName: string }[] }
+            const body = (await mine.json()) as { lead: { id: string; sideName: string; eventName: string }[] }
             const found = body.lead.find((x) => x.sideName === 'Task Force Osprey')
             if (found) return found.id
           }

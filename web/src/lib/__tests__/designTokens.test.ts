@@ -42,7 +42,9 @@ function tokens(): Set<string> {
 
 function sourceFiles(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
-    if (name === 'node_modules' || name === '__tests__') continue
+    /* vendor/ is Tracking's map editor (#1028): plain CSS and MapLibre paint properties, not Tailwind
+     * classes, so "fill-color" there is a map style, not a missing token. */
+    if (name === 'node_modules' || name === '__tests__' || name === 'vendor') continue
     const full = join(dir, name)
     if (statSync(full).isDirectory()) sourceFiles(full, out)
     else if (/\.(tsx?|css)$/.test(name) && name !== 'index.css') out.push(full)

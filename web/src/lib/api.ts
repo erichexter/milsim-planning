@@ -51,7 +51,10 @@ async function send(path: string, init: RequestInit, token: string): Promise<Res
       credentials: 'omit',
       headers: {
         Accept: 'application/json',
-        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+        /* FormData sets its OWN Content-Type, with the multipart boundary in it. Naming
+         * application/json here made the server read an upload as JSON and refuse it, and the
+         * boundary is generated per request, so it cannot be written out by hand. */
+        ...(init.body && !(init.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
         ...init.headers,
         Authorization: `Bearer ${token}`,
       },
@@ -96,6 +99,9 @@ export const patch = <T>(path: string, body: unknown) =>
   api<T>(path, { method: 'PATCH', body: JSON.stringify(body) })
 export const del = <T>(path: string) => api<T>(path, { method: 'DELETE' })
 
+/** A multipart upload. The browser sets Content-Type, so `api` must not. */
+export const upload = <T>(path: string, form: FormData) => api<T>(path, { method: 'POST', body: form })
+
 // ── Planning API shapes ──────────────────────────────────────────────────────
 
 export interface Account {
@@ -106,6 +112,30 @@ export interface Account {
   emailConfirmedAt: string | null
   createdAt: string
   via: string
+}
+
+/** One side the account leads, and what happens to it on delete (S01). */
+export interface OwnedPlanFate {
+  planId: string
+  /** The short side label, e.g. "Raven". */
+  side: string
+  eventName: string
+  isDraft: boolean
+  /** The co-leader the side goes to, e.g. "ATLAS (Jo Park)". Null means the side is deleted. */
+  goesTo: string | null
+}
+
+/** What the S01 delete-account card lists (#1012). */
+export interface AccountDeletionPreview {
+  ownedPlans: OwnedPlanFate[]
+}
+
+/** S02's "This year" tiles: real counts from the person's own sides (#1012). */
+export interface AccountBillingView {
+  sidesPlanned: number
+  largestSidePlayers: number
+  largestSideName: string | null
+  filesStoredBytes: number
 }
 
 /** A personal access token for an AI assistant (#1015). The list never carries the token itself. */
@@ -206,6 +236,31 @@ export interface Delivery {
   status: 'sent' | 'failed'
   error: string | null
   at: string
+}
+
+/** The player home, P05 and P06 (#1037): the caller's own row, squad, nets and news, never an address. */
+export interface PlayerHome {
+  sideName: string
+  shortName: string
+  eventName: string
+  startsOn: string | null
+  endsOn: string | null
+  startsAtTime: string | null
+  gateOpensAtTime: string | null
+  gateOpensAt: string | null
+  status: string | null
+  name: string
+  callsign: string | null
+  role: string | null
+  unitRole: 'Player' | 'SquadLeader' | 'PlatoonLeader'
+  platoonName: string | null
+  squadName: string | null
+  platoonLeader: string | null
+  factionLeader: string | null
+  squad: { name: string; callsign: string | null; role: string | null; isMe: boolean; askedToMove: boolean }[]
+  nets: { name: string; unitName: string; primary: string; alternate: string | null }[]
+  announcements: { subject: string; body: string; sentAt: string }[]
+  changeRequestPending: boolean
 }
 
 /** A plan the leader led before, as C06's "Copy from" list shows it (#1039). */
@@ -343,6 +398,75 @@ export interface RecruitingView {
      a day, and "we are recruiting" tells nobody which game. */
   eventName: string | null
   startsOn: string | null
+}
+
+// ── Faction overview (E01/E02, #1009) ──────────────────────────────────────────
+
+export interface OverviewFacts {
+  eventName: string
+  sideName: string
+  shortName: string
+  sideColor: string
+  status: 'Draft' | 'Recruiting' | 'InTracking' | 'Ended'
+  opforName: string
+  startsOn: string | null
+  endsOn: string | null
+  fieldName: string | null
+  eventSiteUrl: string | null
+  joinSlug: string | null
+  gateOpensAtTime: string | null
+  startsAtTime: string | null
+  endsAtTime: string | null
+  timeZone: string | null
+}
+
+export interface OverviewCounts {
+  signedUp: number
+  cap: number | null
+  inASquad: number
+  notAssigned: number
+  changeRequestsWaiting: number
+  /** Whole days to the start date, or null when no date is set (the card is left out). */
+  daysToEvent: number | null
+}
+
+export interface OverviewLeader {
+  accountId: string
+  name: string
+  callsign: string | null
+  roleLabel: string
+}
+
+export interface OverviewActivity {
+  text: string
+  icon: string
+  at: string
+  via: string
+}
+
+/** One readiness row. Only features that exist this milestone get a row (#1009). */
+export interface ReadinessRow {
+  key: string
+  title: string
+  state: 'ok' | 'warn' | 'todo'
+  detail: string
+  actionLabel: string | null
+  actionPath: string | null
+}
+
+export interface OverviewView {
+  planId: string
+  myRole: PlanRole
+  /** The reader's own callsign on this side, for the E03 "signed in as …" line. Null for staff. */
+  myCallsign: string | null
+  facts: OverviewFacts
+  counts: OverviewCounts
+  leaders: OverviewLeader[]
+  leaderTotal: number
+  activity: OverviewActivity[]
+  readiness: ReadinessRow[]
+  /** False until Send to Tracking (a later milestone) exists, so the panel shows no live send button. */
+  sendAvailable: boolean
 }
 
 /** The staff table on Faction settings, S03 (#1010). */

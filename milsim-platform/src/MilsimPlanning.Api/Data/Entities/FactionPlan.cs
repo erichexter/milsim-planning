@@ -133,6 +133,40 @@ public class FactionPlan
     public ICollection<NotificationBlast> NotificationBlasts { get; set; } = [];
     public ICollection<RadioNet> RadioNets { get; set; } = [];
 
+    // ── The AO (MP2, #1028): Tracking's Event AO columns, same names and meanings ──────────────
+    //
+    // Kept on the plan exactly as Tracking keeps them on the Event, so Send to Tracking copies them
+    // across unchanged. See MapFeatures.cs for why the shape is not Planning's own.
+
+    /// <summary>The play area as a GeoJSON Polygon, as the editor authored it. Null until drawn.</summary>
+    public string? AoBoundaryGeoJson { get; set; }
+    public GridMode GridMode { get; set; } = GridMode.None;
+    public int GridCellMeters { get; set; }
+    public int? GridOriginLatE7 { get; set; }
+    public int? GridOriginLonE7 { get; set; }
+    public GridLabelPlacement GridLabelPlacement { get; set; } = GridLabelPlacement.Cell;
+    public GridLabelSize GridLabelSize { get; set; } = GridLabelSize.Medium;
+    public int GridLineWidthPx { get; set; } = 2;
+    public int GridLineOpacityPct { get; set; } = 55;
+    public string GridLineColor { get; set; } = "white";
+    /// <summary>A leader-supplied "Event map" tile layer, as Tracking's EventBasemap JSON. Null = none.</summary>
+    public string? BasemapJson { get; set; }
+    public int? CenterLatE7 { get; set; }
+    public int? CenterLonE7 { get; set; }
+
+    // ── The offline pack and its tile test (MP1, #1027). Planning only: Tracking decides its own pack
+    //    from these when the side is sent.
+
+    /// <summary>Lowest zoom in the players' offline pack. 13 by default (README "Map pack").</summary>
+    public int MapMinZoom { get; set; } = 13;
+    /// <summary>Highest zoom: 16 for Satellite (Tracking's pack stops there), up to 18 for the leader's own event map.</summary>
+    public int MapMaxZoom { get; set; } = 16;
+    /// <summary>The last tile test: null until one ran.</summary>
+    public bool? TileTestPassed { get; set; }
+    public DateTimeOffset? TileTestAt { get; set; }
+    /// <summary>What the last test found wrong, in words a leader can act on. Null when it passed.</summary>
+    public string? TileTestError { get; set; }
+
     // ── Radio (CM2, #1032) ────────────────────────────────────────────────────────────────────
 
     /// <summary>Which legal channel list the side uses: <c>US</c> or <c>EU</c> (Q14).</summary>
