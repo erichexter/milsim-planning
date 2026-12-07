@@ -15,7 +15,15 @@ public sealed record RosterConflict(string Key, string Email, string Callsign, s
 /// <summary>What an update does to the roster, worked out before anything is written.</summary>
 public sealed record UpdateActions(
     IReadOnlyList<TrackingRosterRow> Rows, IReadOnlyList<(uint Wire, string Callsign)> Revokes,
-    IReadOnlyList<RosterConflict> Held, IReadOnlySet<string> Done, IReadOnlyList<string> Notes);
+    IReadOnlyList<RosterConflict> Held, IReadOnlySet<string> Done, IReadOnlyList<string> Notes,
+    IReadOnlyList<RoleChange>? RoleChanges = null)
+{
+    /// <summary>Role changes sent by Tracking's own route (T11). Empty when the route is missing: those go as rows.</summary>
+    public IReadOnlyList<RoleChange> Roles => RoleChanges ?? [];
+}
+
+/// <summary>A role-only change for the T11 route: no unit and no callsign, so a field move cannot be undone by it.</summary>
+public sealed record RoleChange(uint Wire, string Email, string Callsign, string Role);
 
 /// <summary>
 /// How an update changes the roster of a game that is already running (#1065, review 2 M8, README Q5), as plain
@@ -97,7 +105,7 @@ public static class SendUpdatePlan
 
     /// <summary>What an update of <paramref name="keys"/> writes, given Tracking's roster as it is now.</summary>
     public static UpdateActions Compute(SentState then, SentState now, IReadOnlyList<TrackingMember> roster, uint? ownerWire,
-        IReadOnlyCollection<string> keys, IReadOnlyDictionary<string, string> choices)
+        IReadOnlyCollection<string> keys, IReadOnlyDictionary<string, string> choices, bool roleRoute = false)
     {
         Dictionary<string, TrackingMember> members = ByEmail(roster);
         Dictionary<string, SentPlayer> before = then.Players.ToDictionary(p => p.Email);
@@ -107,6 +115,7 @@ public static class SendUpdatePlan
         var held = new List<RosterConflict>();
         var done = new HashSet<string>();
         var notes = new List<string>();
+        var roleChanges = new List<RoleChange>();
 
         List<RosterConflict> conflicts = FindConflicts(then, now, roster, ownerWire);
 
@@ -174,10 +183,15 @@ public static class SendUpdatePlan
             if (kinds.Contains("callsign")) { callsign = planned.Callsign; done.Add(Key("callsign")); }
             if (kinds.Contains("add")) done.Add(Key("add"));   // they are in the game already
 
-            if (!Same(unit, m.Unit) || !Same(callsign, m.Callsign) || !Same(role, m.Role))
+            bool onlyRole = Same(unit, m.Unit) && Same(callsign, m.Callsign);
+            if (onlyRole && !Same(role, m.Role) && roleRoute)
+                // Tracking has the route (T11): change the role and nothing else. No unit or callsign travels, so there is no
+                // window in which a marshal's move made after the roster was read could be written back over.
+                roleChanges.Add(new RoleChange(m.WireId, m.Email!, callsign, role));
+            else if (!onlyRole || !Same(role, m.Role))
                 rows.Add(new TrackingRosterRow(m.Email!, callsign, string.IsNullOrWhiteSpace(unit) ? null : unit, role));
         }
-        return new UpdateActions(rows, revokes.Select(r => (r.Item1, r.Item2)).ToList(), held, done, notes);
+        return new UpdateActions(rows, revokes.Select(r => (r.Item1, r.Item2)).ToList(), held, done, notes, roleChanges);
     }
 
     /// <summary>

@@ -53,6 +53,8 @@ public interface ITrackingApi
     Task<TrackingRosterResult> ImportRosterAsync(TrackingToken token, Guid eventId, IReadOnlyList<TrackingRosterRow> rows, CancellationToken ct);
     Task<IReadOnlyList<TrackingMember>> GetRosterAsync(TrackingToken token, Guid eventId, CancellationToken ct);
     Task<TrackingRevoked> RevokeMemberAsync(TrackingToken token, Guid eventId, uint memberWireId, string? reason, CancellationToken ct);
+    /// <summary>T11. Needs the <c>members.role</c> feature. Changes the role only: unit and callsign are not in the call.</summary>
+    Task SetMemberRoleAsync(TrackingToken token, Guid eventId, uint memberWireId, string role, CancellationToken ct);
 
     // Map
     Task<TrackingAoConfig> GetAoConfigAsync(TrackingToken token, Guid eventId, CancellationToken ct);
@@ -185,6 +187,13 @@ public sealed class TrackingApiClient(HttpClient http, TrackingMeta meta, Tracki
 
     public Task<IReadOnlyList<TrackingMember>> GetRosterAsync(TrackingToken token, Guid eventId, CancellationToken ct) =>
         SendAsync<IReadOnlyList<TrackingMember>>(HttpMethod.Get, $"events/{eventId}/roster", token, null, ct);
+
+    public async Task SetMemberRoleAsync(TrackingToken token, Guid eventId, uint memberWireId, string role, CancellationToken ct)
+    {
+        TrackingCapException.ThrowIf([TrackingCaps.OneOf("role", role, TrackingCaps.Roles)]);
+        await RequireFeatureAsync(TrackingFeatures.MembersRole, ct);
+        await SendAsync<JsonElement?>(HttpMethod.Put, $"events/{eventId}/members/{memberWireId}/role", token, new { role }, ct);
+    }
 
     public Task<TrackingRevoked> RevokeMemberAsync(TrackingToken token, Guid eventId, uint memberWireId, string? reason, CancellationToken ct)
     {
