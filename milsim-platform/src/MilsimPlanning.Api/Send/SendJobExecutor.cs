@@ -65,7 +65,12 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
     public async Task RunAsync(Guid jobId, CancellationToken ct)
     {
         SendJob job = await db.SendJobs.Include(j => j.Steps).FirstAsync(j => j.Id == jobId, ct);
-        if (job.State == SendJobState.Done) return;
+        /* ONLY A JOB THE QUEUE OWNS RUNS (#1282). The queue holds job ids, and an id can be in it twice: the start-up
+         * scan reads the table while a request enqueues the same new job, and a scheduler tick can race a "send now".
+         * The second run then meets a job in another state. A DONE job has nothing left. A STOPPED job waits for its
+         * sender to press Retry, which sets it Queued first. Running it here would be a retry nobody asked for, and
+         * it would repeat every call of the part that stopped. Scheduled and on-hold jobs are not due yet. */
+        if (job.State is not (SendJobState.Queued or SendJobState.Running)) return;
         FactionPlan plan = await db.FactionPlans.FirstAsync(p => p.Id == job.FactionPlanId, ct);
 
         job.State = SendJobState.Running;
