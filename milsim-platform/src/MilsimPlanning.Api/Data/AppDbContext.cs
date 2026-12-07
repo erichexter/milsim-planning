@@ -242,7 +242,13 @@ public class AppDbContext : DbContext
         });
 
         // ── The side's map (#1028) ───────────────────────────────────────────
-        builder.Entity<FactionPlan>(e => e.Property(p => p.GridLineColor).HasMaxLength(8).HasDefaultValue("white"));
+        builder.Entity<FactionPlan>(e =>
+        {
+            e.Property(p => p.GridLineColor).HasMaxLength(8).HasDefaultValue("white");
+            e.Property(p => p.MapMinZoom).HasDefaultValue(13);
+            e.Property(p => p.MapMaxZoom).HasDefaultValue(16);
+            e.Property(p => p.TileTestError).HasMaxLength(300);
+        });
         builder.Entity<MapRoute>(e =>
         {
             e.Property(r => r.Label).HasMaxLength(120);

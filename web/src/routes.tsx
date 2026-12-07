@@ -33,6 +33,7 @@ import { RadioPage } from '@/pages/RadioPage'
 import { AnnouncementsPage } from '@/pages/AnnouncementsPage'
 import { PlayerHomePage } from '@/pages/PlayerHomePage'
 import { MapEditorPage } from '@/pages/MapEditorPage'
+import { MapPage } from '@/pages/MapPage'
 import { PlayerMapPage } from '@/pages/PlayerMapPage'
 
 export const makeQueryClient = () =>
@@ -107,6 +108,8 @@ export const routes: RouteObject[] = [
               { path: 'home', element: <PlayerHomePage /> },
               /* MP2, the map editor (#1028): Tracking's editor, vendored, saving to Planning. Staff only. */
               { path: 'map/edit', element: <RequireStaff><MapEditorPage /></RequireStaff> },
+              /* MP1, the map at a glance (#1027). Staff only, like the editor. */
+              { path: 'map', element: <RequireStaff><MapPage /></RequireStaff> },
               /* MP3, the player map view (#1030): anyone on the side; the API filters points and zones
                * by audience, so no guard. */
               { path: 'map/player', element: <PlayerMapPage /> },

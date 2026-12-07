@@ -14,7 +14,7 @@ namespace MilsimPlanning.Api.Controllers;
 [ApiController]
 [Route("api/plans/{planId:guid}/map")]
 [Authorize]
-public sealed class MapController(MapService map, PlayerMapService playerMap) : ControllerBase
+public sealed class MapController(MapService map, MapPackService pack, PlayerMapService playerMap) : ControllerBase
 {
     /// <summary>
     /// The player map view (MP3, #1030): anyone on the side. Points and zones are filtered by
@@ -35,7 +35,23 @@ public sealed class MapController(MapService map, PlayerMapService playerMap) : 
 
     /// <summary>The leader's own tile layer; null clears it. Saved, not previewed in Planning.</summary>
     [HttpPut("basemap")]
-    public Task<AoConfigDto> Basemap(Guid planId, [FromBody] JsonElement body, CancellationToken ct) => map.PutBasemapAsync(planId, body, ct);
+    public async Task<AoConfigDto> Basemap(Guid planId, [FromBody] JsonElement body, CancellationToken ct)
+    {
+        AoConfigDto ao = await map.PutBasemapAsync(planId, body, ct);
+        await pack.AfterBaseLayerSavedAsync(planId, ct);
+        return ao;
+    }
+
+    // ── MP1 (#1027): the map at a glance, the offline pack range, and the tile test ──────────────
+
+    [HttpGet("summary")]
+    public Task<MapSummary> Summary(Guid planId, CancellationToken ct) => pack.SummaryAsync(planId, ct);
+
+    [HttpPut("pack-range")]
+    public Task<MapSummary> PackRange(Guid planId, [FromBody] PackRangeIn req, CancellationToken ct) => pack.SetRangeAsync(planId, req, ct);
+
+    [HttpPost("tile-test")]
+    public Task<MapSummary> TileTest(Guid planId, CancellationToken ct) => pack.TileTestAsync(planId, ct);
 
     [HttpGet("routes")]
     public async Task<object> Routes(Guid planId, CancellationToken ct) => new { routes = await map.RoutesAsync(planId, ct) };
