@@ -180,7 +180,11 @@ export function BriefingEditorPage() {
   const saveDraft = async () => {
     if (!sel || !form) return
     await put(`${base}/${sel.id}`, { title: form.title, bodyMarkdown: form.body, audience: form.audience, inTracking: form.inTracking })
-    await reload()
+    const fresh = await get<BriefingSection[]>(base)
+    setCache(fresh)
+    // The server strips raw HTML when it saves. Show what it kept, or the page reads as unsaved for ever.
+    const saved = fresh.find((x) => x.id === sel.id)
+    if (saved) setForm(toForm(saved))
   }
 
   const onSaveDraft = () => run(async () => { await saveDraft(); setMessage({ tone: 'info', text: 'Saved. Players still read the last published version.' }) }, 'The draft could not be saved.')

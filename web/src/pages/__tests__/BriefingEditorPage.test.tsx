@@ -55,7 +55,7 @@ function fakeApi(initial: BriefingSection[], opts: { lockRefused?: boolean } = {
     if (tail === '/lock' && method === 'DELETE') return new Response(null, { status: 204 })
     if (tail === '' && method === 'PUT') {
       const b = body as { title: string; bodyMarkdown: string; audience: BriefingSection['audience']; inTracking: boolean }
-      list[at] = { ...list[at], title: b.title, bodyMarkdown: b.bodyMarkdown, audience: b.audience, inTracking: b.inTracking, hasUnpublishedChanges: true }
+      list[at] = { ...list[at], title: b.title, bodyMarkdown: b.bodyMarkdown.replace(/<[^>]*>/g, ''), audience: b.audience, inTracking: b.inTracking, hasUnpublishedChanges: true }
       return new Response(null, { status: 204 })
     }
     if (tail === '/publish') { list[at] = { ...list[at], publishedAt: '2026-12-06T12:00:00Z', publishedBy: 'Chris', hasUnpublishedChanges: false }; return json(list[at]) }
@@ -137,6 +137,20 @@ describe('Briefing editor (B01)', () => {
     const order = sent.filter((s) => (s.method === 'PUT' && s.path === `${BASE}/s1`) || s.path === `${BASE}/s1/publish`).map((s) => s.method)
     expect(order).toEqual(['PUT', 'PUT', 'POST'])
     expect(await screen.findByText('Published')).toBeInTheDocument()
+  })
+
+  it('after a save the page shows what the server kept: stripped HTML is not "unsaved changes" for ever', async () => {
+    // The real server strips raw HTML on save, so the saved text differs from what was typed.
+    await open([sec('s1', 'Rules', { publishedAt: null, publishedBy: null })])
+    const body = await screen.findByLabelText('Section text')
+    await userEvent.clear(body)
+    await userEvent.type(body, 'Safe <b>bold</b> text')
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+    await waitFor(() => expect(screen.queryByText('Unsaved changes')).toBeNull())
+    expect(screen.getByLabelText('Section text')).toHaveValue('Safe bold text')
+    expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled()
   })
 
   it('co-leaders-only turns Tracking off and locks it, and everyone or leaders frees it again', async () => {
