@@ -100,7 +100,7 @@ public class SendUpdatePlanTests
         UpdateActions gone = SendUpdatePlan.Compute(then, State(), [M(2, "SAM", "1st"), M(3, "KAI", "1st", revoked: true)], 1,
             ["remove:sam@example.com", "remove:kai@example.com"], NoChoices);
         gone.Revokes.Should().Equal([(2u, "SAM")]);
-        gone.Done.Should().Contain(["remove:sam@example.com", "remove:kai@example.com"], "Tracking already agrees about KAI");
+        gone.Done.Should().Contain(["remove:sam@example.com", "gone:kai@example.com"], "Tracking already agrees about KAI, but the removal was not Planning's, so it settles as gone");
         gone.Rows.Should().BeEmpty();
     }
 
@@ -149,14 +149,21 @@ public class SendUpdatePlanTests
     [Fact]
     public void A_ticked_add_for_a_removed_player_unrevokes_and_sends_the_row_but_other_changes_do_not()
     {
-        SentState then = State(), now = State(P("SAM", "1st", Viper));
+        SentState then = State() with { Removed = ["sam@example.com"] }, now = State(P("SAM", "1st", Viper));
         IReadOnlyList<TrackingMember> roster = [M(1, "BARON", "1st", "FactionLeader"), M(2, "SAM", "1st", revoked: true)];
         UpdateActions a = SendUpdatePlan.Compute(then, now, roster, 1, ["add:sam@example.com"], NoChoices);
         a.Restores.Should().Equal([(2u, "SAM")]);
+
+        // The control: the same add when Planning did not send the removal (a marshal did) un-revokes nobody and sends no row.
+        UpdateActions field = SendUpdatePlan.Compute(State(), now, roster, 1, ["add:sam@example.com"], NoChoices);
+        field.Restores.Should().BeEmpty();
+        field.Rows.Should().BeEmpty();
+        field.Done.Should().BeEmpty("the row stays on the list");
+        field.Notes.Should().ContainSingle().Which.Should().Contain(SendUpdatePlan.FieldRemoval);
         a.Rows.Should().ContainSingle().Which.Callsign.Should().Be("SAM");
         a.Done.Should().Contain("add:sam@example.com");
 
-        // The control: a callsign change for the same removed player does neither.
+        // A callsign change for the same removed player does neither.
         SentState was = State(P("SAM", "1st", Viper)), renamed = State(P("SAM2", "1st", Viper));
         UpdateActions c = SendUpdatePlan.Compute(was, renamed, roster, 1, ["callsign:sam@example.com"], NoChoices);
         c.Restores.Should().BeEmpty();

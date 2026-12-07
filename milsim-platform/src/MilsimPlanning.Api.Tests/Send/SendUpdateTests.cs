@@ -179,6 +179,30 @@ public class SendUpdateTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
     }
 
     [Fact]
+    public async Task A_ticked_add_for_a_player_a_marshal_removed_in_Tracking_sends_nothing_and_says_why()
+    {
+        // The control is A_removal_revokes_and_a_later_add_brings_the_player_back_by_unrevoke: there Planning sent the removal.
+        // Here a marshal revokes sam in Tracking first. Planning then removes sam, which Tracking already agrees with, so the
+        // removal is NOT Planning's. Putting sam back must not undo the marshal.
+        string sam = "sam@example.com";
+        _game.RevokeMember(_eventId, sam);
+        await PlanningAsync(sam, p => p.Status = RosterStatus.Lapsed);
+        (await UpdateAsync([$"remove:{sam}"])).Should().Be("done");
+        await PlanningAsync(sam, p => p.Status = RosterStatus.OnTheSide);
+        (await KeysAsync()).Should().Contain($"add:{sam}");
+        int imports = _game.ImportCalls;
+
+        (await UpdateAsync([$"add:{sam}"])).Should().Be("done");
+
+        _game.MemberOf(_eventId, sam)!.Value.Revoked.Should().BeTrue("a field removal outranks a leader's tick");
+        _game.ImportCalls.Should().Be(imports);
+        _f.TrackingApi.Requests.Should().NotContain(r => r.PathAndQuery.EndsWith("/unrevoke"));
+        (await KeysAsync()).Should().Contain($"add:{sam}", "nothing was sent, so the row stays");
+        string job = await (await _owner.Client.GetAsync($"api/plans/{_planId}/send")).Content.ReadAsStringAsync();
+        job.Should().Contain("Removed in Tracking by a marshal. Restore them in Tracking.");
+    }
+
+    [Fact]
     public async Task A_callsign_change_for_a_player_a_marshal_removed_never_unrevokes()
     {
         // The control for the test above: only a ticked ADD un-revokes. A marshal removed sam in Tracking; a callsign change must not bring them back.

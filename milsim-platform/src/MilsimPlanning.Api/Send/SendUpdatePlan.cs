@@ -72,6 +72,9 @@ public static class SendUpdatePlan
         _ => "",   // a kind no part sends (a unit added or removed): never ticked, because the list marks it not sendable
     };
 
+    /// <summary>The words for a player removed in Tracking by someone other than Planning. Nothing is sent for them.</summary>
+    public const string FieldRemoval = "Removed in Tracking by a marshal. Restore them in Tracking.";
+
     public const string AreaMap = "area:map", AreaPoints = "area:points", AreaBriefing = "area:briefing";
 
     public static (string Kind, string Who) Split(string key)
@@ -144,7 +147,13 @@ public static class SendUpdatePlan
                 // ONLY SOMEONE PLANNING SENT: they are in the saved baseline. A member who exists only in Tracking
                 // (a walk-up, or a marshal added there) is not Planning's to remove, whatever key was asked for.
                 if (!before.ContainsKey(email)) { notes.Add($"{name} was not sent by Planning, so Planning does not remove them."); continue; }
-                if (m is null || m.Revoked) { Finish(); continue; }   // nothing to take out: Tracking already agrees
+                if (m is null || m.Revoked)
+                {
+                    // Tracking already agrees, but Planning did not make the removal: it settles as "gone", which is NOT Planning's
+                    // evidence (a marshal may have revoked them). Only a revoke this job sent is recorded as Planning's.
+                    foreach (string k in person) done.Add(Split(k).Kind == "remove" ? $"gone:{email}" : k);
+                    continue;
+                }
                 revokes.Add((m.WireId, name));
                 Finish();
                 continue;
@@ -167,6 +176,13 @@ public static class SendUpdatePlan
             {
                 // A leader ticked "added" for someone who is out of the game: un-revoke them, then send their row.
                 // Any other change for a removed member is still refused, because the import would bring them back unasked.
+                // ONLY A REMOVAL PLANNING SENT. A field removal (cheating, safety) outranks a leader's roster tick, so a member
+                // revoked in Tracking by anyone else is never un-revoked from here.
+                if (kinds.Contains("add") && !then.PlanningRemoved.Contains(email, StringComparer.OrdinalIgnoreCase))
+                {
+                    notes.Add($"{name}: {FieldRemoval}");
+                    continue;
+                }
                 if (kinds.Contains("add") && after.TryGetValue(email, out SentPlayer? back))
                 {
                     unrevokes.Add((m.WireId, name));
@@ -223,6 +239,7 @@ public static class SendUpdatePlan
     {
         Dictionary<string, SentPlayer> players = then.Players.ToDictionary(p => p.Email);
         Dictionary<string, SentPlayer> after = now.Players.ToDictionary(p => p.Email);
+        List<string> removed = [.. then.PlanningRemoved];
         foreach (string key in doneKeys)
         {
             (string kind, string email) = Split(key);
@@ -251,10 +268,16 @@ public static class SendUpdatePlan
                     then = then with { Units = [.. then.Units.Select(u => u.Id == unitId ? u with { Name = renamed.Name } : u)] };
                 continue;
             }
+            if (kind == "gone") { players.Remove(email); continue; }
             if (!RosterKinds.Contains(kind)) continue;
-            if (kind == "remove") { players.Remove(email); continue; }
+            if (kind == "remove")
+            {
+                players.Remove(email);
+                if (!removed.Contains(email)) removed.Add(email);   // Planning's own removal: the evidence an add may un-revoke on
+                continue;
+            }
             if (!after.TryGetValue(email, out SentPlayer? planned)) continue;
-            if (kind == "add") { players[email] = planned; continue; }
+            if (kind == "add") { players[email] = planned; removed.Remove(email); continue; }
             if (!players.TryGetValue(email, out SentPlayer? was)) continue;
             players[email] = kind switch
             {
@@ -263,6 +286,6 @@ public static class SendUpdatePlan
                 _ => was with { Callsign = planned.Callsign },
             };
         }
-        return then with { Players = [.. players.Values.OrderBy(p => p.Email, StringComparer.Ordinal)] };
+        return then with { Players = [.. players.Values.OrderBy(p => p.Email, StringComparer.Ordinal)], Removed = removed };
     }
 }

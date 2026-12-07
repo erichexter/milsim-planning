@@ -30,8 +30,15 @@ public sealed record SentState(
     string SenderEmail, DateOnly? StartsOn, TimeOnly? StartsAt, string? Zone,
     List<SentUnit> Units, List<SentPlayer> Players, List<string> Leaders,
     string? Ao, string Grid, string? Basemap,
-    List<SentPoint> Points, List<SentZone> Zones, List<SentSection> Sections)
+    List<SentPoint> Points, List<SentZone> Zones, List<SentSection> Sections,
+    List<string>? Removed = null)
 {
+    /// <summary>
+    /// Emails Planning itself revoked in an update (#1291). It is the only evidence that a removal was Planning's: a later "add"
+    /// may un-revoke these and nobody else. A snapshot from before this was kept has none, so it un-revokes nobody.
+    /// </summary>
+    public IReadOnlyList<string> PlanningRemoved => Removed ?? [];
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public string ToJson() => JsonSerializer.Serialize(this, Json);
