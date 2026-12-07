@@ -440,8 +440,13 @@ function SendProgress({ planId, job }: { planId: string; job: SendJobView }) {
     }
   }
 
+  /* The emails part runs last and mails people one by one, so it can stop after some mails went out. "Not
+   * told yet" is then false (#1274). Say how many were emailed, from the count the server read. */
+  const emailsFailed = job.steps.some((s) => s.key === 'emails' && s.state === 'failed')
+  const someEmailed = emailsFailed && job.emailed > 0
+  const told = someEmailed ? `${job.emailed === 1 ? '1 player was' : `${job.emailed} players were`} emailed.` : 'Players have not been told yet.'
   const heading =
-    job.state === 'stopped' ? `${failed === 1 ? '1 part' : `${failed} parts`} did not arrive. Players have not been told yet.`
+    job.state === 'stopped' ? `${failed === 1 ? '1 part' : `${failed} parts`} did not arrive. ${told}`
     : job.state === 'done' ? `${side} is in BLUFOR Tracking.`
     : `Sending ${side} to BLUFOR Tracking…`
   const sub =
@@ -483,7 +488,11 @@ function SendProgress({ planId, job }: { planId: string; job: SendJobView }) {
                 </Button>
               )}
               <span className="text-[13.5px] text-muted">
-                {job.canRetry ? 'Players have not seen anything yet, so they do not need to download again.' : 'Only the person who started the send can retry it, because it runs as them.'}
+                {job.canRetry
+                  ? someEmailed
+                    ? 'A retry mails only the players who have no email yet. Nobody is mailed twice.'
+                    : 'Players have not seen anything yet, so they do not need to download again.'
+                  : 'Only the person who started the send can retry it, because it runs as them.'}
               </span>
             </div>
           )}

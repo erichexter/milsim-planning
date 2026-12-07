@@ -66,7 +66,7 @@ public sealed record OwnedGame(Guid Id, string Name, DateTimeOffset StartsAt, st
 /// </summary>
 public sealed class SendCheckService(
     AppDbContext db, IPlanAccess access, MapCheckService mapCheck, RadioService radio, ITrackingApi tracking,
-    IHttpContextAccessor http, ICurrentUser me, TimeProvider clock)
+    IHttpContextAccessor http, ICurrentUser me, TimeProvider clock, PlayerEmailService playerEmails)
 {
     /// <summary>Tracking's cap on a code's uses, and the walk-up allowance on top of the roster (README step 7).</summary>
     public const int WalkUpMaxUses = TrackingCaps.JoinCodeMaxUses;
@@ -170,6 +170,7 @@ public sealed class SendCheckService(
             CallsignsRow(sent),
             FromMap("names", "Open units", "roster"),
             WalkUpRow(players.Count),
+            StoreLinksRow(),
         ];
 
         var recommended = new List<SendCheckRow>();
@@ -311,6 +312,20 @@ public sealed class SendCheckService(
         int uses = WalkUpUses(roster);
         string detail = $"Invite code: {uses} uses (roster + 10%, max {WalkUpMaxUses})";
         return new("walkUp", "ok", title, wanted > WalkUpMaxUses ? $"{detail}. The side is bigger than that; the rest sign in with their emails." : detail, null, null, []);
+    }
+
+    /// <summary>
+    /// The two store links the player email carries (#1274). The last part of a send mails the players and
+    /// stops with no links, AFTER the game is in Tracking. So the check refuses first: a send that cannot
+    /// finish must not start. A leader cannot set the links (they are server settings), so there is no
+    /// action button; the detail says who can.
+    /// </summary>
+    private SendCheckRow StoreLinksRow()
+    {
+        const string title = "App Store and Google Play links set";
+        return playerEmails.StoreLinks() is not null
+            ? new("storeLinks", "ok", title, "The player email carries both store links.", null, null, [])
+            : new("storeLinks", "fail", title, "The player email needs the App Store and Google Play links, and the server has none. Tell support to set them.", null, null, []);
     }
 
     // ── The preview ──────────────────────────────────────────────────────────────────────────────

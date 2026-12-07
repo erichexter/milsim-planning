@@ -28,11 +28,14 @@ public sealed record SendScheduleView(
 public sealed record SendStepView(string Key, string Title, string State, string? Detail, string? Error);
 public sealed record SendLogView(DateTimeOffset At, string Text);
 
-/// <summary>A send as G04 shows it: its parts in order, its log, and whose it is.</summary>
+/// <summary>
+/// A send as G04 shows it: its parts in order, its log, and whose it is. <c>Emailed</c> is how many players
+/// have their email (#1274): the last part can stop after some mails went out, and the screen must say so.
+/// </summary>
 public sealed record SendJobView(
     Guid Id, string State, bool Mine, bool CanRetry, string SenderName, string? Error,
     IReadOnlyList<SendStepView> Steps, IReadOnlyList<SendLogView> Log, DateTimeOffset CreatedAt, DateTimeOffset? FinishedAt,
-    SendScheduleView? Schedule = null);
+    SendScheduleView? Schedule = null, int Emailed = 0);
 
 /// <summary>The runner's in-box: ids of jobs to do.</summary>
 public sealed class SendJobQueue
@@ -386,7 +389,8 @@ public sealed class SendJobService(
             job.State == SendJobState.Stopped && job.SenderAccountId == me.AccountId,
             await SenderNameAsync(job.FactionPlanId, job.SenderAccountId, ct), job.Error,
             job.Steps.OrderBy(s => s.Order).Select(s => new SendStepView(s.Key, SendJobExecutor.Title(s.Key), s.State.ToString().ToLowerInvariant(), s.Detail, s.Error)).ToList(),
-            job.Log.OrderBy(l => l.Id).Select(l => new SendLogView(l.At, l.Text)).ToList(), job.CreatedAt, job.FinishedAt, schedule);
+            job.Log.OrderBy(l => l.Id).Select(l => new SendLogView(l.At, l.Text)).ToList(), job.CreatedAt, job.FinishedAt, schedule,
+            await db.SendEmails.AsNoTracking().CountAsync(x => x.FactionPlanId == job.FactionPlanId && x.SentAt != null, ct));
     }
 
     public async Task<string> SenderNameAsync(Guid planId, Guid accountId, CancellationToken ct)

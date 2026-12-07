@@ -177,7 +177,7 @@ describe('G01: the send check and preview (#1050)', () => {
 })
 
 const JOB: SendJobView = {
-  id: 'j1', state: 'stopped', mine: true, canRetry: true, senderName: 'BARON', error: 'Timed out.',
+  id: 'j1', state: 'stopped', mine: true, canRetry: true, senderName: 'BARON', error: 'Timed out.', emailed: 0,
   steps: [
     { key: 'game', title: 'Game and co-leaders', state: 'done', detail: 'OP: KESTREL RIDGE · Raven; you and ATLAS added', error: null },
     { key: 'units', title: 'Units and roster', state: 'done', detail: '5 platoons, 14 squads · 164 players', error: null },
@@ -217,6 +217,32 @@ describe('G04: a send that did not finish (#1052)', () => {
     expect(screen.getByTestId('part-firstOrder')).toHaveTextContent('Waiting: sent after the parts above')
     expect(screen.getByTestId('part-units')).toHaveTextContent('5 platoons, 14 squads · 164 players')
     expect(screen.queryByText('Sending stopped')).not.toBeInTheDocument()
+  })
+
+  it('says how many players were emailed when the emails part is the one that stopped (#1274)', async () => {
+    showJob({
+      ...JOB,
+      emailed: 3,
+      steps: JOB.steps.map((s) => (s.key === 'firstOrder' ? s : { ...s, state: 'done' as const, error: null })).concat([
+        { key: 'emails', title: 'Emails and walk-up code', state: 'failed', detail: null, error: '1 email did not go out (3 did). Retry the part.' },
+      ]),
+    })
+    const heading = await screen.findByTestId('send-heading')
+    expect(heading).toHaveTextContent('1 part did not arrive. 3 players were emailed.')
+    expect(heading).not.toHaveTextContent('not been told')
+    expect(screen.getByText('A retry mails only the players who have no email yet. Nobody is mailed twice.')).toBeInTheDocument()
+    expect(screen.queryByText(/do not need to download again/)).not.toBeInTheDocument()
+  })
+
+  it('still says nobody was told when the emails part stopped before any mail went out (#1274)', async () => {
+    showJob({
+      ...JOB,
+      emailed: 0,
+      steps: JOB.steps.map((s) => ({ ...s, state: 'done' as const, error: null })).concat([
+        { key: 'emails', title: 'Emails and walk-up code', state: 'failed', detail: null, error: 'Tracking did not answer.' },
+      ]),
+    })
+    expect(await screen.findByTestId('send-heading')).toHaveTextContent('1 part did not arrive. Players have not been told yet.')
   })
 
   it('shows the sending log with the times', async () => {

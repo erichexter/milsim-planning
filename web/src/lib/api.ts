@@ -729,6 +729,8 @@ export interface SendJobView {
   log: { at: string; text: string }[]
   createdAt: string
   finishedAt: string | null
+  /** Players who have their email. The last part can stop after some mails went out (#1274). */
+  emailed: number
 }
 
 /** G03 (#1056): the side in Tracking. Only counts Tracking really has; `gameDay` is null before game day. */
