@@ -99,6 +99,7 @@ public sealed class TrackingApiClient(HttpClient http, TrackingMeta meta, Tracki
             TrackingCaps.Optional("location", r.Location, TrackingCaps.LocationMax, "the location"),
             TrackingCaps.Start("startsAt", r.StartsAt),
             string.IsNullOrWhiteSpace(r.Callsign) ? null : TrackingCaps.Callsign("callsign", r.Callsign),
+            r.Link is { } l ? TrackingCaps.PlanningLink(l) : null,
         ]);
 
         int attempts = Math.Max(1, options.CreateEventAttempts);
@@ -121,6 +122,7 @@ public sealed class TrackingApiClient(HttpClient http, TrackingMeta meta, Tracki
             TrackingCaps.Optional("location", r.Location, TrackingCaps.LocationMax, "the location"),
             r.StartsAt is { } s ? TrackingCaps.Start("startsAt", s) : null,
             r.SessionCount is < 1 ? new CapViolation("sessionCount", 1, "A game has at least one session.") : null,
+            r.Link is { } l ? TrackingCaps.PlanningLink(l) : null,
         ]);
         return SendAsync<TrackingEventSummary>(HttpMethod.Put, $"events/{eventId}", token, r, ct);
     }

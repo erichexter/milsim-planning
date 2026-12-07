@@ -31,6 +31,10 @@ public static class TrackingCaps
     public const int EmailMax = 320;          // EventMember.Email column
     public const int LabelMax = 120;          // Poi.Name, Zone.Label, Route.Label, Structure.Label
     public const int OrderTextMax = 1000;     // Order.Text column
+    public const int PlanningSideMax = 64;    // T3 Event.PlanningSide
+    public const int PlanningEventNameMax = 200;   // T3 Event.PlanningEventName
+    /// <summary>T3: Tracking accepts a link only under this prefix, so a game cannot carry a phishing link.</summary>
+    public const string PlanningUrlPrefix = "https://blufor.hexception.com/plan/";
     public const int ClientIdMax = 64;        // Order.ClientId column (the idempotency key)
     public const int TokenNameMax = 100;      // ApiTokens.NameMax
     public const int JoinCodeMaxUses = 300;   // JoinCodePolicy: more is clamped, silently
@@ -69,6 +73,12 @@ public static class TrackingCaps
         if (v.Length == 0) return new(field, null, $"Give {what}.");
         return v.Length > max ? new(field, max, $"{Capital(what)} can be at most {max} characters.") : null;
     }
+
+    /// <summary>T3: the first problem with a plan link, or null. The URL rule is Tracking's own (it answers 400 otherwise).</summary>
+    public static CapViolation? PlanningLink(TrackingPlanningLink l) =>
+        !l.Url.StartsWith(PlanningUrlPrefix, StringComparison.Ordinal) ? new("planningUrl", null, $"The plan link must start with {PlanningUrlPrefix}")
+        : Optional("planningSide", l.Side, PlanningSideMax, "the side name in the plan link")
+        ?? Optional("planningEventName", l.EventName, PlanningEventNameMax, "the event name in the plan link");
 
     public static CapViolation? Optional(string field, string? value, int max, string what)
     {
