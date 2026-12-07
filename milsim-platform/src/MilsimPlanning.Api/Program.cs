@@ -86,6 +86,7 @@ builder.Services.AddScoped<HierarchyService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Radio.RadioService>();
 builder.Services.AddScoped<ContentService>();
 builder.Services.AddScoped<MapResourceService>();
+builder.Services.AddScoped<MapService>();
 builder.Services.AddScoped<AnnouncementService>();
 builder.Services.AddScoped<RosterChangeRequestService>();
 
