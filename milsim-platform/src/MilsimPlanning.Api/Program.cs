@@ -98,6 +98,7 @@ builder.Services.AddHttpClient(HttpTileFetcher.ClientName, c => c.Timeout = Time
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, ConnectCallback = PublicOnlyConnect.ConnectAsync });
 builder.Services.AddScoped<ITileFetcher, HttpTileFetcher>();
 builder.Services.AddScoped<MapPackService>();
+builder.Services.AddScoped<PlayerMapService>();
 builder.Services.AddScoped<AnnouncementService>();
 builder.Services.AddScoped<RosterChangeRequestService>();
 

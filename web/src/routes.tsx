@@ -35,6 +35,7 @@ import { AnnouncementsPage } from '@/pages/AnnouncementsPage'
 import { PlayerHomePage } from '@/pages/PlayerHomePage'
 import { MapEditorPage } from '@/pages/MapEditorPage'
 import { MapPage } from '@/pages/MapPage'
+import { PlayerMapPage } from '@/pages/PlayerMapPage'
 
 export const makeQueryClient = () =>
   new QueryClient({
@@ -111,6 +112,9 @@ export const routes: RouteObject[] = [
               { path: 'map/edit', element: <RequireStaff><MapEditorPage /></RequireStaff> },
               /* MP1, the map at a glance (#1027). Staff only, like the editor. */
               { path: 'map', element: <RequireStaff><MapPage /></RequireStaff> },
+              /* MP3, the player map view (#1030): anyone on the side; the API filters points and zones
+               * by audience, so no guard. */
+              { path: 'map/player', element: <PlayerMapPage /> },
             ],
           },
           /* C03 and C03c (#1001), step 3 of Plan my side. It is a WIZARD step, not a
