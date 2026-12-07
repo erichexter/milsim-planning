@@ -153,7 +153,7 @@ function PlanSidebar({ planId, view }: { planId: string; view: OverviewView }) {
 
       {/* The handoff gets its own place under the sections, as the board draws it (#1050). */}
       <NavLink
-        to={link('send')}
+        to={link(view.facts.status === 'InTracking' ? 'tracking' : 'send')}
         className={({ isActive }) =>
           cn(
             'mt-1 flex items-center gap-2.5 rounded-[8px] border px-2.5 py-2 text-[14px] font-semibold no-underline',
@@ -161,7 +161,7 @@ function PlanSidebar({ planId, view }: { planId: string; view: OverviewView }) {
           )
         }
       >
-        <Send size={17} aria-hidden /> Send to Tracking
+        <Send size={17} aria-hidden /> {view.facts.status === 'InTracking' ? 'Tracking' : 'Send to Tracking'}
       </NavLink>
 
       <div className="mt-auto border-t border-line pt-2">

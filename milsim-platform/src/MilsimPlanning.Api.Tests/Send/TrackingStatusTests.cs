@@ -1,0 +1,191 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using MilsimPlanning.Api.Data.Entities;
+using MilsimPlanning.Api.Tests.Core;
+using MilsimPlanning.Api.Tests.Fixtures;
+
+namespace MilsimPlanning.Api.Tests.Send;
+
+/// <summary>
+/// G03, the side in Tracking (#1056).
+///
+/// <para>THE QUESTIONS. Before game day, does any number leave the server that Tracking cannot really know
+/// (a "signed in" or "checked in" count)? Does the page say In Tracking, then Live in Tracking? Does it show
+/// the walk-up code's use and expiry and never the code? Do the counts match what Tracking and Planning
+/// hold? Does a failed read of Tracking still show Planning's own numbers? Who may ask?</para>
+/// </summary>
+public class TrackingStatusTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture>, IAsyncLifetime
+{
+    private PlanningApiFactory _f = null!;
+    private FakeTrackingGame _game = null!;
+    private Person _owner = null!;
+    private Guid _planId;
+    private ReadySide _side = null!;
+
+    public async Task InitializeAsync()
+    {
+        _f = new PlanningApiFactory(pg.ConnectionString, new Dictionary<string, string?> { ["Send:Enabled"] = "true" });
+        _game = new FakeTrackingGame();
+        _f.TrackingApi.Game = _game;
+        (_owner, _planId) = await _f.NewPlanAsync();
+        _game.OwnerEmail = _owner.Email.ToLowerInvariant();
+        _side = await SendFixture.ReadyAsync(_f, _owner, _planId);
+    }
+
+    public async Task DisposeAsync() => await _f.DisposeAsync();
+
+    private string Route => $"api/plans/{_planId}/send/tracking";
+
+    private async Task SendAsync()
+    {
+        (await _owner.Client.PostAsJsonAsync($"api/plans/{_planId}/send", new { })).StatusCode.Should().Be(HttpStatusCode.Accepted);
+        DateTime until = DateTime.UtcNow.AddSeconds(60);
+        while (true)
+        {
+            HttpResponseMessage res = await _owner.Client.GetAsync($"api/plans/{_planId}/send");
+            if (res.StatusCode == HttpStatusCode.OK)
+            {
+                string state = (await res.JsonAsync()).GetProperty("state").GetString()!;
+                if (state == "done") return;
+                if (state == "stopped" || DateTime.UtcNow > until) throw new InvalidOperationException("send " + state);
+            }
+            await Task.Delay(100);
+        }
+    }
+
+    private async Task<(JsonElement Json, string Raw)> ReadAsync(Person? who = null)
+    {
+        HttpResponseMessage res = await (who ?? _owner).Client.GetAsync(Route);
+        res.StatusCode.Should().Be(HttpStatusCode.OK);
+        string raw = await res.Content.ReadAsStringAsync();
+        return (JsonDocument.Parse(raw).RootElement, raw);
+    }
+
+    private IEnumerable<string> LiveEmails() => _game.Roster(_game.GameIds().Single()).Select(r => r.Email);
+
+    [Fact]
+    public async Task A_side_that_was_never_sent_says_so_and_has_no_numbers()
+    {
+        (JsonElement j, _) = await ReadAsync();
+        j.GetProperty("sent").GetBoolean().Should().BeFalse();
+        j.GetProperty("inTracking").ValueKind.Should().Be(JsonValueKind.Null);
+        j.GetProperty("players").GetArrayLength().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task After_the_send_the_counts_are_what_Tracking_and_Planning_hold_and_the_state_word_is_In_Tracking()
+    {
+        await SendAsync();
+        (JsonElement j, _) = await ReadAsync();
+        j.GetProperty("sent").GetBoolean().Should().BeTrue();
+        j.GetProperty("stateWord").GetString().Should().Be("In Tracking");
+        j.GetProperty("read").GetString().Should().Be("ok");
+
+        int live = LiveEmails().Count();
+        live.Should().BeGreaterThan(4, "the count is only meaningful if the game has more than the four players");
+        j.GetProperty("inTracking").GetInt32().Should().Be(live);
+        // Dana + sam + kai + larry: the sender owns the game and is not mailed.
+        j.GetProperty("emailed").GetInt32().Should().Be(4);
+        // Sam, kai and larry have no confirmed account, so Tracking got them with no leader role. Dana confirmed.
+        j.GetProperty("notConfirmed").GetInt32().Should().Be(3);
+        j.GetProperty("players").GetArrayLength().Should().Be(4);
+        j.GetProperty("players").EnumerateArray().Should().OnlyContain(p => p.GetProperty("email").GetString() == "sent");
+    }
+
+    [Fact]
+    public async Task Before_game_day_no_signed_in_or_checked_in_number_leaves_the_server_even_when_Tracking_reports_one()
+    {
+        await SendAsync();
+        Guid id = _game.GameIds().Single();
+        _game.MarkPlayers(id, signedUp: true, checkedIn: true, [.. LiveEmails()]);
+
+        (JsonElement j, string raw) = await ReadAsync();
+        j.GetProperty("gameDay").ValueKind.Should().Be(JsonValueKind.Null, "it is 5 December and the game is on 12 December");
+        raw.Should().NotContainEquivalentOf("signedIn").And.NotContainEquivalentOf("signedUp").And.NotContainEquivalentOf("checkedIn");
+
+        // The control: on game day the same data shows, so the silence above is the rule and not a broken read.
+        _f.Clock.SetUtcNow(new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero));
+        (JsonElement day, _) = await ReadAsync();
+        day.GetProperty("gameDay").GetProperty("checkedIn").GetInt32().Should().Be(LiveEmails().Count());
+        day.GetProperty("gameDay").GetProperty("total").GetInt32().Should().Be(LiveEmails().Count());
+    }
+
+    [Fact]
+    public async Task The_state_word_follows_the_game_in_Tracking()
+    {
+        await SendAsync();
+        Guid id = _game.GameIds().Single();
+        foreach ((string tracking, string word) in new[] { ("Scheduled", "In Tracking"), ("Active", "Live in Tracking"), ("Paused", "Live in Tracking"), ("Ended", "Ended in Tracking") })
+        {
+            _game.SetState(id, tracking);
+            (await ReadAsync()).Json.GetProperty("stateWord").GetString().Should().Be(word, tracking);
+        }
+    }
+
+    [Fact]
+    public async Task The_walk_up_code_shows_its_use_and_expiry_and_never_the_code()
+    {
+        await SendAsync();
+        Guid id = _game.GameIds().Single();
+        _game.UseWalkUpCode(id, 3);
+        string code = _game.JoinCodes(id).Single().Id.ToString("N")[..6];
+
+        (JsonElement j, string raw) = await ReadAsync();
+        JsonElement w = j.GetProperty("walkUp");
+        w.GetProperty("uses").GetInt32().Should().Be(3);
+        w.GetProperty("maxUses").GetInt32().Should().Be(7);
+        w.GetProperty("expiresAt").GetDateTimeOffset().Should().Be(new DateTimeOffset(2026, 12, 13, 15, 0, 0, TimeSpan.Zero));
+        raw.Should().NotContain("WALK-").And.NotContain(code, "Tracking never lists the code and Planning keeps none");
+    }
+
+    [Fact]
+    public async Task When_Tracking_cannot_be_read_the_page_still_shows_what_Planning_holds()
+    {
+        await SendAsync();
+        await _f.DbAsync(async db => { foreach (SenderToken t in await db.SenderTokens.ToListAsync()) t.RevokedAt = DateTimeOffset.UtcNow; await db.SaveChangesAsync(); return 0; });
+
+        (JsonElement j, _) = await ReadAsync();
+        j.GetProperty("read").GetString().Should().Be("unavailable");
+        j.GetProperty("readProblem").GetString().Should().NotBeNullOrEmpty();
+        j.GetProperty("inTracking").ValueKind.Should().Be(JsonValueKind.Null, "no number is guessed");
+        j.GetProperty("gameDay").ValueKind.Should().Be(JsonValueKind.Null);
+        j.GetProperty("emailed").GetInt32().Should().Be(4, "Planning's own count does not need Tracking");
+    }
+
+    [Fact]
+    public async Task A_game_that_Tracking_does_not_answer_for_shows_unavailable_not_an_error()
+    {
+        await SendAsync();
+        _game.Inject("GET events/{id}", 0, Fault.Error500);
+        (JsonElement j, _) = await ReadAsync();
+        j.GetProperty("read").GetString().Should().Be("unavailable");
+        j.GetProperty("emailed").GetInt32().Should().Be(4);
+    }
+
+    [Fact]
+    public async Task Changes_made_after_the_send_are_counted_by_kind_and_none_before_it()
+    {
+        await SendAsync();
+        (await ReadAsync()).Json.GetProperty("pending").GetArrayLength().Should().Be(0, "nothing changed since the send");
+
+        _f.Clock.Advance(TimeSpan.FromMinutes(5));
+        (await _owner.Client.PutAsJsonAsync($"api/plans/{_planId}/map/grid", new { mode = "Military", cellMeters = 200 })).EnsureSuccessStatusCode();
+        (JsonElement j, _) = await ReadAsync();
+        JsonElement[] pending = [.. j.GetProperty("pending").EnumerateArray()];
+        pending.Should().ContainSingle(p => p.GetProperty("kind").GetString() == "map" && p.GetProperty("count").GetInt32() == 1);
+    }
+
+    [Fact]
+    public async Task Only_a_leader_may_read_it_and_a_player_and_a_stranger_get_nothing()
+    {
+        await SendAsync();
+        (await _owner.Client.GetAsync(Route)).StatusCode.Should().Be(HttpStatusCode.OK, "control: the owner can");
+        (await _side.Atlas.Client.GetAsync(Route)).StatusCode.Should().Be(HttpStatusCode.OK, "control: a co-leader can");
+        (await _side.Dana.Client.GetAsync(Route)).StatusCode.Should().BeOneOf(HttpStatusCode.Forbidden, HttpStatusCode.NotFound);
+        Person stranger = await _f.PersonAsync();
+        (await stranger.Client.GetAsync(Route)).StatusCode.Should().BeOneOf(HttpStatusCode.Forbidden, HttpStatusCode.NotFound);
+    }
+}
