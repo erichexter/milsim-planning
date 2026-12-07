@@ -55,6 +55,59 @@ describe('My plans: O04 loading, O05 error, the list', () => {
     expect(screen.queryByTestId('first-run')).not.toBeInTheDocument()
   })
 
+  /* #1197: a person WITH plans must see the heading and never O02, whichever request answers first.
+   * Each test holds one request open, lets the other answer, checks the screen, then releases the
+   * first. The account says hasAnyPlan false in the third test, as a stale or wrong hint would. */
+  const deferred = <T,>() => {
+    let resolve!: (v: T) => void
+    const promise = new Promise<T>((r) => (resolve = r))
+    return { promise, resolve }
+  }
+  const LIST = { lead: [], helpPlan: [], playIn: [{ ...RAVEN, myRole: 'player' }] }
+
+  it('plans answer first: the heading shows and O02 never does (#1197)', async () => {
+    const account = deferred<Response>()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({ 'GET /plan/api/account': () => account.promise, 'GET /plan/api/plans': () => json(LIST) }),
+    )
+    renderAt('/plans')
+    expect(await screen.findByRole('heading', { name: 'My plans' })).toBeInTheDocument()
+    expect(await screen.findByText('Task Force Raven')).toBeInTheDocument()
+    expect(screen.queryByTestId('first-run')).not.toBeInTheDocument()
+    account.resolve(json(ACCOUNT))
+    expect(await screen.findByRole('heading', { name: 'My plans' })).toBeInTheDocument()
+    expect(screen.queryByTestId('first-run')).not.toBeInTheDocument()
+  })
+
+  it('account answers first: the heading shows once the plans arrive, and O02 never does (#1197)', async () => {
+    const plans = deferred<Response>()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({ 'GET /plan/api/account': () => json(ACCOUNT), 'GET /plan/api/plans': () => plans.promise }),
+    )
+    renderAt('/plans')
+    expect(await screen.findByRole('heading', { name: 'My plans' })).toBeInTheDocument()
+    expect(screen.queryByTestId('first-run')).not.toBeInTheDocument()
+    plans.resolve(json(LIST))
+    expect(await screen.findByText('Task Force Raven')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'My plans' })).toBeInTheDocument()
+    expect(screen.queryByTestId('first-run')).not.toBeInTheDocument()
+  })
+
+  it('account says no plans, then the plans arrive with one: the plans win and the heading shows (#1197)', async () => {
+    const plans = deferred<Response>()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({
+        'GET /plan/api/account': () => json({ ...ACCOUNT, hasAnyPlan: false }),
+        'GET /plan/api/plans': () => plans.promise,
+      }),
+    )
+    renderAt('/plans')
+    expect(await screen.findByTestId('first-run')).toBeInTheDocument()
+    plans.resolve(json(LIST))
+    expect(await screen.findByRole('heading', { name: 'My plans' })).toBeInTheDocument()
+    expect(screen.queryByTestId('first-run')).not.toBeInTheDocument()
+  })
+
   it('O05: says nothing changed, shows the error id, and Try again reloads', async () => {
     let calls = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(
