@@ -536,6 +536,17 @@ public sealed class RecruitingService(
             .FirstOrDefaultAsync(p => p.Id == placeId && p.FactionPlanId == planId, ct)
             ?? throw new ApiProblemException(404, "noSuchPlace", "That place is not on this side.");
 
+        /* A CLOSED PLACE comes back too (#1226, M2). A place closed by hand or by the old bug is
+         * revoked and was never claimed. Nothing else undoes that, and its person has not stopped
+         * existing. */
+        if (place.ClaimedAt is null && place.ClaimRevokedAt is not null && place.Email is null)
+        {
+            place.ClaimRevokedAt = null;
+            activity.Record(planId, "roster.placeReopened", place.Name);
+            await db.SaveChangesAsync(ct);
+            return;
+        }
+
         if (!place.ClaimedByName || place.Status != RosterStatus.WaitingForApproval)
             throw new ApiProblemException(409, "notWaiting", "That place is not waiting for you.");
 
