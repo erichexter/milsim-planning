@@ -46,6 +46,7 @@ const BOARDS: Record<string, string> = {
   O04: 'o04-my-plans-loading',
   O05: 'o05-my-plans-could-not-load',
   S01: 's01-account-settings',
+  S02: 's02-plan-and-billing-free-during-beta',
   /* No exported board yet: BUILD-PLAN 3.3 names it S05, "AI assistants and API tokens". The
    * screen follows the DS2 controls until one is drawn (#1015). */
   S05: 's05-api-tokens-no-board-yet',
@@ -499,7 +500,13 @@ for (const { w, h } of WIDTHS) {
       await expect(page.getByText('Sides I lead')).toBeVisible()
       await page.goto('/plan/settings/account')
       await expect(page.getByRole('heading', { name: 'Account', exact: true })).toBeVisible()
-      if (wanted('S01')) await shot(page, 'S01', w)
+      /* The delete card lists what BARON owns, so wait for that to load before the shot. A skeleton
+       * in its place would be a different screen from the board it is filed against. BARON leads
+       * Raven, so the owned list is never empty and this line is the one it ends on. */
+      if (wanted('S01')) {
+        await expect(page.getByText('To keep a plan, add a co-leader first.')).toBeVisible()
+        await shot(page, 'S01', w)
+      }
 
       if (wanted('X01')) {
         await page.getByLabel('Name').fill(`${BARON.displayName} (${BARON.callsign})`)
@@ -519,6 +526,19 @@ for (const { w, h } of WIDTHS) {
         await shot(page, 'X01', w)
         await context.setOffline(false)
       }
+    })
+
+    test('S02 plan and billing', async ({ page }) => {
+      test.skip(!wanted('S02'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await expect(page.getByText('Sides I lead')).toBeVisible()
+      await page.goto('/plan/settings/billing')
+      await expect(page.getByRole('heading', { name: 'Plan and billing', exact: true })).toBeVisible()
+      await expect(page.getByText('Free during beta')).toBeVisible()
+      /* REAL tiles, not a skeleton. BARON leads Raven, so the sides-planned count is at least one and
+       * the shot shows the "This year" row the board draws. */
+      await expect(page.getByTestId('stat-sides-planned')).toContainText(/\d/)
+      await shot(page, 'S02', w)
     })
 
     test('S05 API tokens', async ({ page }) => {

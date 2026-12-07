@@ -67,6 +67,8 @@ else
 }
 builder.Services.AddScoped<ConfirmedEmailGate>();
 builder.Services.AddScoped<EmailConfirmationService>();
+builder.Services.AddScoped<MilsimPlanning.Api.Accounts.AccountDeletionService>();
+builder.Services.AddScoped<MilsimPlanning.Api.Accounts.AccountBillingService>();
 
 // ── Plans ────────────────────────────────────────────────────────────────────
 builder.Services.AddScoped<IActivityLog, ActivityLog>();

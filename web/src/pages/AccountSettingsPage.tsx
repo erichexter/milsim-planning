@@ -10,6 +10,7 @@ import { useOnline } from '@/hooks/useOnline'
 import { ApiError, NetworkError, put, type Account } from '@/lib/api'
 import { initials, monthYear } from '@/lib/utils'
 import { SettingsNav } from '@/components/SettingsNav'
+import { DeleteAccountCard } from '@/components/DeleteAccountCard'
 import { LoadError } from './MyPlansPage'
 
 /**
@@ -137,6 +138,8 @@ export function AccountSettingsPage() {
                 Change password
               </Link>
             </Card>
+
+            <DeleteAccountCard />
           </>
         )}
         <LeaveDialog blocker={blocker} what="Name" />
