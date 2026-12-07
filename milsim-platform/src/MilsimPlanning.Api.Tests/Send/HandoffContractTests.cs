@@ -364,10 +364,12 @@ public class HandoffContractTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
     {
         // Tracking has no GET route for the briefing yet, so the read is the version Tracking stored (the fake keeps
         // the body of every PUT). The first send skips the briefing; a "Send update" carries it (#1066).
+        // Tracking's features are set BEFORE the first send: since #1215 that send reads /meta (for the Planning
+        // link) and TrackingMeta caches the answer for 5 minutes, so a feature added after it is never seen.
+        _f.TrackingApi.On("GET meta", 200, """{"apiVersion":"1.0.4","features":["me","joinCodes.kind","events.briefing"]}""");
         await SendAndWaitAsync();
         _game.Briefings.Should().BeEmpty("the first send does not carry a briefing");
 
-        _f.TrackingApi.On("GET meta", 200, """{"apiVersion":"1.0.4","features":["me","joinCodes.kind","events.briefing"]}""");
         await _f.DbAsync(async db =>
         {
             db.InfoSections.AddRange(
@@ -457,9 +459,10 @@ public class HandoffContractTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
     [Fact]
     public async Task Row16_a_rename_reads_back_as_the_same_unit_with_the_new_name()
     {
+        // Features before the first send, for the same /meta cache reason as Row08.
+        _f.TrackingApi.On("GET meta", 200, TrackingFixtures.MetaWithRename);
         await SendAndWaitAsync();
         Guid id = TheGame();
-        _f.TrackingApi.On("GET meta", 200, TrackingFixtures.MetaWithRename);
         var before = Get($"/events/{id}/units").EnumerateArray().Single(u => u.GetProperty("name").GetString() == "1-1 Viper");
         int wire = before.GetProperty("wireId").GetInt32();
         await _f.DbAsync(async db => { (await db.Squads.SingleAsync(s => s.Id == _side.ViperSquad)).Name = "1-1 Viper II"; await db.SaveChangesAsync(); return 0; });
