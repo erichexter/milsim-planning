@@ -31,7 +31,7 @@ namespace MilsimPlanning.Api.Mcp;
 /// Every change lands in the plan's activity log as "via AI assistant (token name)".
 /// </summary>
 [McpServerToolType]
-public sealed class PlanningMcpTools(IHttpContextAccessor accessor)
+public sealed partial class PlanningMcpTools(IHttpContextAccessor accessor)
 {
     private HttpContext Http => accessor.HttpContext
         ?? throw new InvalidOperationException("MCP tools run inside an HTTP request.");
