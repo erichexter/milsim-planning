@@ -135,7 +135,8 @@ public class ImportInviteTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlF
         result.GetProperty("emailed").GetInt32().Should().Be(3);
 
         OutgoingEmail mail = await _f.Email.WaitForAsync(m => m.To == "dana.ruiz@example.com");
-        mail.Text.Should().Contain("/plan/join/", "the email is the side's link or it is pointless");
+        mail.Text.Should().Contain("https://blufor.example.invalid/plan/join/", "the email is the side's link or it is pointless");
+        mail.Text.Should().NotContain("/plan/plan/", "the base already ends in /plan (#1270)");
     }
 
     [Fact]

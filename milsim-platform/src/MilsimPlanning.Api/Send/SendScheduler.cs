@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using MilsimPlanning.Api.Data;
 using MilsimPlanning.Api.Data.Entities;
+using MilsimPlanning.Api.Infrastructure;
 using MilsimPlanning.Api.Notifications;
 
 namespace MilsimPlanning.Api.Send;
@@ -132,8 +133,9 @@ public sealed class SendScheduler(
             await db.SaveChangesAsync(ct);
             if (to.Count > 0)
             {
-                string baseUrl = (config["Planning:PublicBaseUrl"] ?? "").TrimEnd('/');
-                await mail.EnqueueAsync(new SendReminderJob(plan.ShortName ?? plan.SideName, $"{baseUrl}/airsoft/help/download-map", to), ct);
+                // Tracking's help page sits at the site root, beside "/plan", not under it (#1270).
+                string siteRoot = PublicUrls.SiteRoot(config);
+                await mail.EnqueueAsync(new SendReminderJob(plan.ShortName ?? plan.SideName, $"{siteRoot}/airsoft/help/download-map", to), ct);
             }
         }
     }
