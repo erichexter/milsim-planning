@@ -28,7 +28,7 @@ export function MapEditorPage() {
     <div className="flex h-[calc(100vh-56px)] flex-col" data-testid="map-editor">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3 md:px-6">
         <div className="flex min-w-0 items-center gap-2">
-          <Link to={`/plans/${planId}`} aria-label="Back to the plan" className="text-muted hover:text-fg">
+          <Link to={`/plans/${planId}/map`} aria-label="Back to the map" className="text-muted hover:text-fg">
             <ChevronLeft size={20} aria-hidden />
           </Link>
           <h1 className="m-0 truncate text-[17px] font-semibold">
@@ -37,7 +37,7 @@ export function MapEditorPage() {
         </div>
         <div className="flex items-center gap-4">
           <span className="hidden text-[13.5px] text-muted md:inline">Saves as you go</span>
-          <Link to={`/plans/${planId}`} className={buttonClass('primary')}>
+          <Link to={`/plans/${planId}/map`} className={buttonClass('primary')}>
             Done
           </Link>
         </div>

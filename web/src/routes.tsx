@@ -29,6 +29,7 @@ import { RequestChangePage } from '@/pages/RequestChangePage'
 import { RadioPage } from '@/pages/RadioPage'
 import { AnnouncementsPage } from '@/pages/AnnouncementsPage'
 import { MapEditorPage } from '@/pages/MapEditorPage'
+import { MapPage } from '@/pages/MapPage'
 
 export const makeQueryClient = () =>
   new QueryClient({
@@ -98,6 +99,8 @@ export const routes: RouteObject[] = [
               { path: 'request-change', element: <RequestChangePage /> },
               /* MP2, the map editor (#1028): Tracking's editor, vendored, saving to Planning. Staff only. */
               { path: 'map/edit', element: <RequireStaff><MapEditorPage /></RequireStaff> },
+              /* MP1, the map at a glance (#1027). Staff only, like the editor. */
+              { path: 'map', element: <RequireStaff><MapPage /></RequireStaff> },
             ],
           },
           { path: '/confirm-email', element: <ConfirmEmailPage /> },

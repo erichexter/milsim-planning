@@ -63,6 +63,7 @@ const BOARDS: Record<string, string> = {
   R01: 'r01-roster-raven-desktop-1440',
   R02: 'r02-roster-empty-desktop-1440',
   R06: 'r06-roster-mobile-390',
+  MP1: 'mp1-map-raven',
   MP2: 'mp2-map-editor-raven-s-ao-and-points',
   C06: 'c06-copy-from-a-past-raven-plan-dialog',
   R05: 'r05-change-requests',
@@ -645,6 +646,45 @@ for (const { w, h } of WIDTHS) {
       await expect(page.locator('.editor-map canvas')).toBeVisible({ timeout: 20_000 })
       await page.waitForTimeout(1500)
       await shot(page, 'MP2', w)
+    })
+
+    /* MP1, the map page (#1027), on Raven's plan. The dev seed has no AO, so this draws the README's
+     * sample AO (about 2.4 km², about 30 tiles) and adds a CalTopo link when they are missing. Saving
+     * the range runs the tile test against the real Satellite tiles, as a leader's save would. */
+    test('MP1 map page', async ({ page }) => {
+      test.skip(!wanted('MP1'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await page.goto('/plan/plans')
+      const planId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+        const res = await fetch('/plan/api/plans', { headers: h })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        const id = body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
+        if (!id) return null
+        const base = `/plan/api/plans/${id}`
+        const summary = (await (await fetch(`${base}/map/summary`, { headers: h })).json()) as { hasAo: boolean }
+        if (!summary.hasAo) {
+          const ring = [[-97.8, 30.25], [-97.784, 30.25], [-97.784, 30.264], [-97.8, 30.264], [-97.8, 30.25]]
+          await fetch(`${base}/map/boundary`, { method: 'PUT', headers: h, body: JSON.stringify({ type: 'Polygon', coordinates: [ring] }) })
+          await fetch(`${base}/map/pack-range`, { method: 'PUT', headers: h, body: JSON.stringify({ minZoom: 13, maxZoom: 16 }) })
+        }
+        const files = (await (await fetch(`${base}/map-resources`, { headers: h })).json()) as unknown[]
+        if (files.length === 0)
+          await fetch(`${base}/map-resources/external`, {
+            method: 'POST',
+            headers: h,
+            body: JSON.stringify({ externalUrl: 'https://caltopo.com/m/KESTREL', friendlyName: 'CalTopo team map' }),
+          })
+        return id
+      })
+      if (!planId) throw new Error('this account leads no side, so there is no map to shoot')
+      await page.goto(`/plan/plans/${planId}/map`)
+      await expect(page.getByTestId('side-map')).toBeVisible()
+      await expect(page.getByTestId('row-Zoom range')).toContainText('tiles')
+      await expect(page.getByText('CalTopo team map')).toBeVisible()
+      await page.waitForTimeout(1500)
+      await shot(page, 'MP1', w)
     })
 
     test('R01 R02 R06 roster', async ({ page }) => {
