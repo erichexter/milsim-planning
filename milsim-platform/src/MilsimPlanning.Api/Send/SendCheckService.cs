@@ -34,6 +34,13 @@ public sealed record SendCheck(
     IReadOnlyList<SendCheckRow> Required, IReadOnlyList<SendCheckRow> Recommended,
     IReadOnlyList<SendPreviewItem> Preview, IReadOnlyList<SendNotSent> NotSent);
 
+/// <summary>
+/// The roster merge into an owned game: people added, people changed, people already right, people Tracking
+/// keeps at a higher role, people only Tracking has (left alone), and callsign problems that block the send.
+/// </summary>
+public sealed record MergePreview(Guid GameId, string GameName, int Added, int Updated, int Unchanged, int KeptHigherRole,
+    int OnlyInTracking, int OwnerSkipped, IReadOnlyList<string> Problems);
+
 /// <summary>A Tracking game the sender owns, for "Send into a game you own" (Q23).</summary>
 public sealed record OwnedGame(Guid Id, string Name, DateTimeOffset StartsAt, string State, int MemberCount);
 
@@ -85,6 +92,28 @@ public sealed class SendCheckService(
             .OrderByDescending(g => g.StartsAt)
             .Select(g => new OwnedGame(g.Id, g.Name, g.StartsAt, g.State, g.MemberCount))
             .ToList();
+    }
+
+    // ── The merge preview ───────────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// What sending into the owned game <paramref name="gameId"/> will do to its roster, counted by the same
+    /// merge the send job runs (<see cref="TrackingSendPlan.MergeRoster"/>), so the numbers shown are the
+    /// numbers Tracking answers. Reads only; session only, and only a game the sender owns.
+    /// </summary>
+    public async Task<MergePreview> MergePreviewAsync(Guid planId, Guid gameId, CancellationToken ct = default)
+    {
+        if (me.IsApiToken) throw new InteractiveSessionRequiredException();
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        string? header = http.HttpContext?.Request.Headers.Authorization;
+        if (header is null || !header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) throw new InteractiveSessionRequiredException();
+        var token = new TrackingToken(header["Bearer ".Length..]);
+        TrackingMine game = (await tracking.GetMineAsync(token, includeRemoved: false, ct))
+            .FirstOrDefault(g => g.Id == gameId && g.OwnerIsMe && !string.Equals(g.State, "Ended", StringComparison.OrdinalIgnoreCase))
+            ?? throw new ApiProblemException(400, "notYourGame", "That Tracking game is not one you own, or it has ended.");
+        (List<TrackingRosterRow> rows, List<string> problems) = await SendRosterRows.BuildAsync(db, planId, me.Email, ct);
+        TrackingSendPlan.RosterMerge m = TrackingSendPlan.MergeRoster(rows, await tracking.GetRosterAsync(token, gameId, ct), game.MyWireId);
+        return new MergePreview(game.Id, game.Name, m.Added, m.Updated, m.Unchanged, m.KeptHigherRole, m.OnlyInTracking, m.OwnerSkipped, problems);
     }
 
     // ── The check ────────────────────────────────────────────────────────────────────────────────

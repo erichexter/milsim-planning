@@ -273,12 +273,17 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Send
         }
 
         // The roster. Tracking builds nothing new from the labels: every unit they name is already there.
-        (List<TrackingRosterRow> rows, int leaders) = await PlayerRowsAsync(r);
-        if (rows.Count > 0)
+        (List<TrackingRosterRow> wanted, int leaders) = await PlayerRowsAsync(r);
+        // Merged with who is in the game already (Q23), by the same function G01's preview counts with: only
+        // new and changed rows go, nobody is lowered, and the owner's row never goes.
+        TrackingSendPlan.RosterMerge merge = TrackingSendPlan.MergeRoster(wanted,
+            await tracking.GetRosterAsync(r.Token, r.EventId, r.Ct), r.Job.SenderWireId is { } sw ? (uint)sw : null);
+        List<TrackingRosterRow> rows = [.. merge.All];
+        if (merge.ToSend.Count > 0)
         {
-            TrackingRosterResult result = await tracking.ImportRosterAsync(r.Token, r.EventId, rows, r.Ct);
+            TrackingRosterResult result = await tracking.ImportRosterAsync(r.Token, r.EventId, merge.ToSend, r.Ct);
             if (result.Errors.Count > 0)
-                throw new StepFailure($"Tracking would not take {result.Errors.Count} of {rows.Count} players: {result.Errors[0].Issue}. The others are in; retry after fixing it.");
+                throw new StepFailure($"Tracking would not take {result.Errors.Count} of {merge.ToSend.Count} players: {result.Errors[0].Issue}. The others are in; retry after fixing it.");
         }
 
         // Read it back: every unit, and every player.
@@ -297,32 +302,11 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Send
         return new Result($"{Count(platoons.Count, "platoon")}, {Count(squadCount, "squad")} · {Count(rows.Count, "player")}");
     }
 
-    /// <summary>
-    /// The rows for the people on the side. A person with no email is a place nobody claimed and is not
-    /// sent. The sender and the co-leaders are left out: the sender is the owner already, and a
-    /// co-leader's row went in with the game at its own role, which a player row would lower.
-    /// </summary>
+    /// <summary>The rows for the people on the side (<see cref="SendRosterRows"/>); a callsign Tracking would refuse stops the part.</summary>
     private async Task<(List<TrackingRosterRow> Rows, int Leaders)> PlayerRowsAsync(Run r)
     {
-        var players = await db.EventPlayers.AsNoTracking().Include(p => p.Platoon).Include(p => p.Squad).ThenInclude(s => s!.Platoon)
-            .Where(p => p.FactionPlanId == r.Plan.Id && p.Status == RosterStatus.OnTheSide && p.Email != null)
-            .OrderBy(p => p.Email).ToListAsync(r.Ct);
-        List<Guid> ids = players.Where(p => p.AccountId != null).Select(p => p.AccountId!.Value).ToList();
-        Dictionary<Guid, Account> accounts = await db.Accounts.AsNoTracking().Where(a => ids.Contains(a.Id)).ToDictionaryAsync(a => a.Id, r.Ct);
-        HashSet<string> leaders = (await db.FactionStaff.AsNoTracking().Where(s => s.FactionPlanId == r.Plan.Id)
-                .Join(db.Accounts, s => s.AccountId, a => a.Id, (s, a) => a.Email).ToListAsync(r.Ct))
-            .Select(e => e.ToLowerInvariant()).ToHashSet();
-        leaders.Add(r.Sender.Email.ToLowerInvariant());
-
-        var rows = new List<TrackingRosterRow>();
-        foreach (EventPlayer p in players)
-        {
-            if (leaders.Contains(p.Email!.ToLowerInvariant())) continue;
-            bool confirmed = p.AccountId is { } id && accounts.TryGetValue(id, out Account? a) && a.IsEmailConfirmed;
-            if (TrackingCaps.Callsign("callsign", p.Callsign) is { } bad)
-                throw new StepFailure($"{p.Name}: {bad.Message} Fix the callsign, then retry.");
-            rows.Add(new TrackingRosterRow(p.Email!, p.Callsign!.Trim(), TrackingSendPlan.UnitLabel(p.Platoon, p.Squad), TrackingSendPlan.Role(p.UnitRole, confirmed)));
-        }
+        (List<TrackingRosterRow> rows, List<string> problems) = await SendRosterRows.BuildAsync(db, r.Plan.Id, r.Sender.Email, r.Ct);
+        if (problems.Count > 0) throw new StepFailure($"{problems[0]} Fix the callsign, then retry.");
         return (rows, rows.Count(x => x.Role != "Soldier"));
     }
 

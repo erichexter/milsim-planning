@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Check, Circle, Clock, Flag, Info, ListOrdered, Map as MapIcon, Minus, QrCode, RotateCw, Shield, Users, XCircle, type LucideIcon } from 'lucide-react'
 import { Button, Card, Note } from '@/components/ui'
-import { ApiError, get, post, type OwnedGame, type SendCheck, type SendCheckRow, type SendJobView, type SendStepView } from '@/lib/api'
+import { ApiError, get, post, type MergePreview, type OwnedGame, type SendCheck, type SendCheckRow, type SendJobView, type SendStepView } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 const PREVIEW_ICON: Record<string, LucideIcon> = {
@@ -95,9 +95,12 @@ function SendCheckPage({ planId }: { planId: string }) {
               A new Tracking game
             </Radio>
             {games.data?.games.map((g) => (
-              <Radio key={g.id} name="into" checked={into === g.id} onChange={() => setInto(g.id)}>
-                A Tracking game you own: {g.name} ({shortDate(g.startsAt)})
-              </Radio>
+              <div key={g.id}>
+                <Radio name="into" checked={into === g.id} onChange={() => setInto(g.id)}>
+                  A Tracking game you own: {g.name} ({shortDate(g.startsAt)})
+                </Radio>
+                <MergePanel planId={planId} game={g} />
+              </div>
             ))}
             {games.isError && (
               <p className="mt-1 text-[13px] text-muted" data-testid="games-error">
@@ -204,6 +207,51 @@ function Row({ row, planId }: { row: SendCheckRow; planId: string }) {
         </Link>
       )}
     </li>
+  )
+}
+
+/**
+ * "Preview the roster merge" (Q23, #1053): what a send into this game does to the people already in it.
+ * The numbers are the server's, from the same merge the send runs, so they are the numbers the send
+ * then gives. It asks Tracking, so it waits for the click.
+ */
+function MergePanel({ planId, game }: { planId: string; game: OwnedGame }) {
+  const [open, setOpen] = useState(false)
+  const merge = useQuery({
+    queryKey: ['send-merge', planId, game.id],
+    queryFn: () => get<MergePreview>(`/plans/${planId}/send/games/${game.id}/merge`),
+    enabled: open,
+    retry: false,
+  })
+  const m = merge.data
+  const people = (n: number) => `${n} ${n === 1 ? 'player' : 'players'}`
+  return (
+    <div className="ml-6">
+      <button type="button" className="cursor-pointer border-0 bg-transparent p-0 text-[14px] text-link" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        {open ? 'Hide the roster merge' : 'Preview the roster merge'}
+      </button>
+      {open && (
+        <div className="mt-2 rounded-lg border border-line p-3 text-[14px]" data-testid={`merge-${game.id}`} aria-live="polite">
+          {merge.isLoading && <p className="m-0 text-muted">Reading the game in Tracking.</p>}
+          {merge.isError && <p className="m-0 text-muted">The roster of that game could not be read. Try again in a moment.</p>}
+          {m && (
+            <>
+              <ul className="m-0 list-none p-0">
+                <li data-testid="merge-added">{people(m.added)} added</li>
+                <li data-testid="merge-updated">{people(m.updated)} changed (callsign, unit or role)</li>
+                <li data-testid="merge-unchanged">{people(m.unchanged)} already right</li>
+                {m.keptHigherRole > 0 && <li data-testid="merge-kept">Keeping a higher role from Tracking: {m.keptHigherRole}</li>}
+                {m.onlyInTracking > 0 && <li data-testid="merge-only">Only in Tracking, left as they are: {m.onlyInTracking}</li>}
+              </ul>
+              <p className="m-0 mt-2 text-muted">Your own row is not changed. Nobody gets a lower role.</p>
+              {m.problems.length > 0 && (
+                <p className="m-0 mt-2 text-err" data-testid="merge-problems">Fix before sending: {m.problems.join(' ')}</p>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </div>
   )
 }
 

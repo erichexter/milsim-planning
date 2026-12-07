@@ -444,6 +444,19 @@ export interface SendCheck {
 /** A Tracking game the sender owns, for "Send into a game you own". */
 export interface OwnedGame { id: string; name: string; startsAt: string; state: string; memberCount: number }
 
+/** What a send into an owned game does to its roster, counted by the server with the same merge the send runs (#1053). */
+export interface MergePreview {
+  gameId: string
+  gameName: string
+  added: number
+  updated: number
+  unchanged: number
+  keptHigherRole: number
+  onlyInTracking: number
+  ownerSkipped: number
+  problems: string[]
+}
+
 /** One place to claim, on C03b (#1002). */
 export interface PlaceRow {
   id: string

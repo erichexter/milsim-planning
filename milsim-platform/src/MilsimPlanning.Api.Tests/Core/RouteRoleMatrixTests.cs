@@ -63,6 +63,9 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         public override string ToString() => Key;
     }
 
+    /// <summary>The Tracking game the owner owns in the fake, for the {gameId} routes (#1053).</summary>
+    private static readonly Guid OwnedGameId = Guid.Parse("7a3e0c41-5b2d-4f8e-9c61-0d2b8e4f1a53");
+
     /// <summary>A plan with one of everything, so no route is refused merely because its row is absent.</summary>
     private sealed record Seed(
         Guid PlanId, Person Owner, Guid SectionId, Guid AttachmentId, Guid MapId,
@@ -103,7 +106,15 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
     private async Task<Seed> SeedAsync()
     {
         // The owner's own Tracking games (#1050): send/games asks Tracking for them, so Tracking must answer.
-        _f.TrackingApi.On("GET events/mine", 200, "[]");
+        // One game the owner owns, with an empty roster, for the {gameId} merge preview (#1053). With no
+        // such game the owner gets 400 "notYourGame" too, and a 400 for everyone proves no refusal.
+        _f.TrackingApi.On("GET events/mine", 200, $$"""
+            [{"id":"{{OwnedGameId}}","wireId":7,"name":"OP: KESTREL RIDGE","location":null,"startsAt":"2026-12-12T15:00:00Z","state":"Draft",
+              "session":{"index":0,"count":1,"clockRunning":false},"myWireId":1,"role":"FactionLeader","revoked":false,
+              "revokedAt":null,"myCallsign":"BARON","memberCount":1,"onMapCount":0,"phoneSetUp":false,"center":null,
+              "hasBoundary":false,"leaderCallsign":"BARON","ownerIsMe":true}]
+            """);
+        _f.TrackingApi.On($"GET events/{OwnedGameId}/roster", 200, "[]");
         (Person owner, Guid planId) = await _f.NewPlanAsync(confirmOwner: true);
 
         Guid sectionId = (await (await owner.Client.PostAsJsonAsync($"api/plans/{planId}/info-sections",
@@ -444,6 +455,7 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         url = Replace(url, "rowId", s.PlayerRowId);
         url = Replace(url, "blastId", s.BlastId);
         url = Replace(url, "netId", s.NetId);
+        url = Replace(url, "gameId", OwnedGameId);
         url = Replace(url, "zoneId", s.MapZoneId);
         url = Replace(url, "structureId", s.MapStructureId);
         url = Replace(url, "streetId", s.MapStreetId);
