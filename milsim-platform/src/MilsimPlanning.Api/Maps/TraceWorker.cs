@@ -23,7 +23,7 @@ namespace MilsimPlanning.Api.Maps;
 ///
 /// <para>At start-up it picks up every layer left converting or tiling, so a restart loses nothing.</para>
 /// </summary>
-public sealed class TraceWorker(IServiceProvider services, TraceQueue queue, ITraceRasterizer rasterizer, IConfiguration config,
+public sealed class TraceWorker(IServiceProvider services, TraceQueue queue, ITraceRasterizer rasterizer, TraceRenderGate gate, IConfiguration config,
     TimeProvider clock, ILogger<TraceWorker> log) : BackgroundService
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -75,8 +75,22 @@ public sealed class TraceWorker(IServiceProvider services, TraceQueue queue, ITr
         string ext = t.ContentType switch { "application/pdf" => "pdf", "image/png" => "png", _ => "jpg" };
         byte[] source = await ReadAsync(files, LocalFileService.Key(t.FactionPlanId, t.Id, t.SourceFolder, $"{TraceLayerService.SourceName}.{ext}"), ct);
 
-        Task<TracePage> render = Task.Factory.StartNew(() => rasterizer.Render(source), CancellationToken.None,
-            TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        /* A render that blew its time limit is abandoned, not stopped: PDFium is native and keeps
+         * its thread and its CPU until it returns. So the slot is taken here and given back ONLY by
+         * that thread, when the native call really ends. With the gate full (hung renders included),
+         * no new render starts; the leader is told to try later. wolf-prime runs live services. */
+        if (!gate.TryEnter())
+        {
+            log.LogWarning("Trace render refused for plan {PlanId}: {InFlight} render(s) still running, the cap is {Max}",
+                t.FactionPlanId, gate.InFlight, gate.Max);
+            await FailAsync(t.FactionPlanId, t.Version, TraceRenderGate.BusyMessage, ct);
+            return;
+        }
+        Task<TracePage> render = Task.Factory.StartNew(() =>
+        {
+            try { return rasterizer.Render(source); }
+            finally { gate.Exit(); }
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         // Wall-clock on purpose: a time limit is about real seconds, not the app's (testable) clock.
         Task winner = await Task.WhenAny(render, Task.Delay(RenderLimit, ct));
         if (winner != render)
@@ -175,4 +189,29 @@ public sealed class TraceWorker(IServiceProvider services, TraceQueue queue, ITr
         await s.CopyToAsync(ms, ct);
         return ms.ToArray();
     }
+}
+
+/// <summary>
+/// How many renders may be running at once, counting the ones the worker gave up waiting for
+/// (#1173 review). One per Planning process (a DI singleton: one host per process in production,
+/// and a fresh one per test host, where a static would leak a hung test render into other tests).
+/// </summary>
+public sealed class TraceRenderGate(IConfiguration config)
+{
+    public const string BusyMessage = "BLUFOR is still working on another map. Try the upload again in a few minutes.";
+
+    private int _inFlight;
+
+    public int Max { get; } = Math.Max(1, config.GetValue("Trace:MaxRenders", 1));
+
+    public int InFlight => Volatile.Read(ref _inFlight);
+
+    public bool TryEnter()
+    {
+        if (Interlocked.Increment(ref _inFlight) <= Max) return true;
+        Interlocked.Decrement(ref _inFlight);
+        return false;
+    }
+
+    public void Exit() => Interlocked.Decrement(ref _inFlight);
 }

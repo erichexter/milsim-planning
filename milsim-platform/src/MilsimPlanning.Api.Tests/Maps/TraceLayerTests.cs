@@ -341,3 +341,67 @@ public class TraceTimeLimitTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
         t.GetProperty("error").GetString().Should().Be("The file took too long to open (over 1 s). Export the map again, or upload it as a PNG or JPEG.");
     }
 }
+
+/// <summary>
+/// The cap on running renders (#1173 review). A render past its time limit is abandoned, but a
+/// native PDFium call cannot be stopped, so its thread keeps the CPU. This rasterizer never returns
+/// until the test lets it go: the first upload hangs one render, and a second upload must NOT start
+/// another one. It is refused as busy instead.
+/// </summary>
+public class TraceRenderCapTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture>, IAsyncLifetime
+{
+    private PlanningApiFactory _f = null!;
+    private readonly HungRasterizer _hung = new();
+
+    private sealed class HungRasterizer : ITraceRasterizer
+    {
+        public readonly ManualResetEventSlim Release = new(false);
+        private int _started;
+        public int Started => Volatile.Read(ref _started);
+
+        public TracePage Render(byte[] source)
+        {
+            Interlocked.Increment(ref _started);
+            Release.Wait();   // stands in for a native call that does not return
+            return new TracePage([0xFF, 0xD8, 0xFF], 1, 1);
+        }
+    }
+
+    public Task InitializeAsync()
+    {
+        _f = new PlanningApiFactory(pg.ConnectionString, new Dictionary<string, string?> { ["Trace:RenderSeconds"] = "1" },
+            services => { services.RemoveAll<ITraceRasterizer>(); services.AddSingleton<ITraceRasterizer>(_hung); });
+        return Task.CompletedTask;
+    }
+
+    public async Task DisposeAsync()
+    {
+        _hung.Release.Set();   // let the parked thread end, so it does not outlive the test
+        await _f.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task A_hung_render_holds_its_slot_so_a_second_upload_does_not_start_another()
+    {
+        (Person owner, Guid planA) = await _f.NewPlanAsync();
+        (Person other, Guid planB) = await _f.NewPlanAsync();
+
+        (await TraceLayerTests.UploadAsync(owner.Client, planA, TraceLayerTests.RedBluePdf(), "hangs.pdf")).StatusCode.Should().Be(HttpStatusCode.Accepted);
+        JsonElement a = await TraceLayerTests.WaitForAsync(owner.Client, planA, "failed", "needsPins");
+        a.GetProperty("error").GetString().Should().StartWith("The file took too long to open");
+        _hung.Started.Should().Be(1, "the control: the first render did start, and it is still running");
+
+        (await TraceLayerTests.UploadAsync(other.Client, planB, TraceLayerTests.RedBluePdf(), "next.pdf")).StatusCode.Should().Be(HttpStatusCode.Accepted);
+        JsonElement b = await TraceLayerTests.WaitForAsync(other.Client, planB, "failed", "needsPins");
+        b.GetProperty("error").GetString().Should().Be(MilsimPlanning.Api.Maps.TraceRenderGate.BusyMessage);
+        _hung.Started.Should().Be(1, "a second hung render must not be started while the first still runs");
+
+        // Once the stuck render really ends, its slot comes back and the next upload renders.
+        _hung.Release.Set();
+        DateTime until = DateTime.UtcNow.AddSeconds(10);
+        while (_f.Services.GetRequiredService<MilsimPlanning.Api.Maps.TraceRenderGate>().InFlight > 0 && DateTime.UtcNow < until) await Task.Delay(50);
+        (await TraceLayerTests.UploadAsync(other.Client, planB, TraceLayerTests.RedBluePdf(), "again.pdf")).StatusCode.Should().Be(HttpStatusCode.Accepted);
+        (await TraceLayerTests.WaitForAsync(other.Client, planB, "failed", "needsPins")).GetProperty("status").GetString().Should().Be("needsPins");
+        _hung.Started.Should().Be(2);
+    }
+}
