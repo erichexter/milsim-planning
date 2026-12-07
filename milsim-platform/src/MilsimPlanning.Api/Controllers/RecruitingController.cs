@@ -82,6 +82,11 @@ public sealed class JoinController(RecruitingService recruiting, ClaimService cl
     public Task<ClaimOutcome> ClaimByName(string slug, Guid placeId, [FromBody] ClaimByNameRequest? body, CancellationToken ct) =>
         claims.ClaimByNameAsync(slug, placeId, body?.Callsign, ct);
 
+    /// <summary>Where the person asking stands with this side (#1006). About them only.</summary>
+    [HttpGet("{slug}/me")]
+    [Authorize]
+    public Task<MyJoinState> MyState(string slug, CancellationToken ct) => recruiting.MyStateAsync(slug, ct);
+
     /// <summary>Join. Signed in and confirmed, through the #990 gate inside the service.</summary>
     [HttpPost("{slug}")]
     [Authorize]
