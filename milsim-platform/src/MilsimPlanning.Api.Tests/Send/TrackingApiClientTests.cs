@@ -86,6 +86,14 @@ public class TrackingApiClientTests
             async api => { var r = await api.PutBriefingAsync(Token, Game, [new("Situation", "Hold the ridge.", "all")], [], default); r.Version.Should().Be(1); }, Meta: MetaWithBriefing),
         new(nameof(ITrackingApi.UploadBriefingFileAsync), $"POST events/{EventId}/briefing/files", 201, BriefingFile, null,
             async api => { var r = await api.UploadBriefingFileAsync(Token, Game, "map.pdf", "application/pdf", [1, 2, 3, 4], default); r.Name.Should().Be("map.pdf"); r.Sha256.Should().Be("abc123"); }, Meta: MetaWithBriefing),
+        new(nameof(ITrackingApi.CreateApiTokenAsync), "POST auth/tokens", 201, ApiTokenMade, Fields("name", "scope"),
+            async api => { var r = await api.CreateApiTokenAsync(Token, "BLUFOR Planning: Task Force Raven · OP: KESTREL RIDGE", "write", default);
+                r.Id.Should().Be(Guid.Parse(ApiTokenId)); r.Scope.Should().Be("write"); r.Hint.Should().Be("cdef");
+                r.Token.Bearer.Should().Be(ApiTokenSecret); r.ToString().Should().NotContain("bft_").And.NotContain(ApiTokenSecret); }),
+        new(nameof(ITrackingApi.ListApiTokensAsync), "GET auth/tokens", 200, ApiTokenList, null,
+            async api => { var r = await api.ListApiTokensAsync(Token, default); r.Should().ContainSingle().Which.RevokedAt.Should().BeNull(); }),
+        new(nameof(ITrackingApi.RevokeApiTokenAsync), $"DELETE auth/tokens/{ApiTokenId}", 204, null, null,
+            api => api.RevokeApiTokenAsync(Token, Guid.Parse(ApiTokenId), default)),
         new(nameof(ITrackingApi.ReadMetaAsync), "GET meta", 200, Meta, null,
             async api => { var r = await api.ReadMetaAsync(default); r!.ApiVersion.Should().Be("1.0.3"); r.Features.Should().Contain("me"); }),
     ];
@@ -195,7 +203,7 @@ public class TrackingApiClientTests
             ex.Violations.Should().ContainSingle().Which.Field.Should().Be(field);
             ex.Violations[0].Limit.Should().Be(fits);
 
-            // Control: exactly the limit is sent. The fake has no answer for the route (599), so the call
+            // Control: exactly the limit is sent. The fake has no answer for the route, so the call
             // fails, but only AFTER the request went out.
             var server = new FakeTrackingApiServer();
             (TrackingApiClient client, _) = server.Client(attempts: 1);
@@ -319,6 +327,35 @@ public class TrackingApiClientTests
         (TrackingApiClient c2, _) = down.Client();
         await FluentActions.Awaiting(() => c2.PutBriefingAsync(Token, Game, [new("Situation", "Hold.")], [], default)).Should().ThrowAsync<TrackingUnavailableException>();
         down.Requests.Should().OnlyContain(r => r.PathAndQuery == "/meta");
+    }
+
+    [Fact]
+    public async Task Trackings_fifty_token_refusal_becomes_the_reason_tokenLimit()
+    {
+        var server = new FakeTrackingApiServer().On("POST auth/tokens", 400, """{"error":"you already have 50 active tokens; revoke one first"}""");
+        (TrackingApiClient client, _) = server.Client();
+        var ex = (await FluentActions.Awaiting(() => client.CreateApiTokenAsync(Token, "Name", "write", default)).Should().ThrowAsync<TrackingApiException>()).Which;
+        (ex.Status, ex.Reason).Should().Be((400, "tokenLimit"));
+
+        // A different 400 keeps no such reason.
+        var other = new FakeTrackingApiServer().On("POST auth/tokens", 400, """{"error":"scope must be \"read\" or \"write\""}""");
+        (TrackingApiClient c2, _) = other.Client();
+        var ex2 = (await FluentActions.Awaiting(() => c2.CreateApiTokenAsync(Token, "Name", "write", default)).Should().ThrowAsync<TrackingApiException>()).Which;
+        ex2.Reason.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_token_name_over_100_characters_or_a_bad_scope_sends_nothing()
+    {
+        (await CapAsync(new FakeTrackingApiServer(), api => api.CreateApiTokenAsync(Token, new string('n', 101), "write", default))).Violations.Single().Field.Should().Be("name");
+        (await CapAsync(new FakeTrackingApiServer(), api => api.CreateApiTokenAsync(Token, "Name", "admin", default))).Violations.Single().Field.Should().Be("scope");
+    }
+
+    [Fact]
+    public void A_token_cannot_be_serialized_either()
+    {
+        new Action(() => JsonSerializer.Serialize(Token)).Should().Throw<NotSupportedException>();
+        new Action(() => JsonSerializer.Serialize(new { token = Token })).Should().Throw<NotSupportedException>();
     }
 
     [Fact]

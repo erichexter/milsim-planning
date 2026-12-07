@@ -39,6 +39,9 @@ public class AppDbContext : DbContext
     public DbSet<MapPoi> MapPois => Set<MapPoi>();
     public DbSet<MapTraceLayer> MapTraceLayers => Set<MapTraceLayer>();
 
+    /// <summary>The sender's Tracking API token, sealed (#1049). Never plaintext.</summary>
+    public DbSet<SenderToken> SenderTokens => Set<SenderToken>();
+
     /// <summary>One row per MCP tool call (#984). Separate from the plan activity log: see McpToolCall.</summary>
     public DbSet<McpToolCall> McpToolCalls => Set<McpToolCall>();
     /// <summary>Previews waiting for a confirm call (#1016). Hashes only.</summary>
@@ -175,6 +178,20 @@ public class AppDbContext : DbContext
             // Every MCP request looks a token up by its hash, so this is the index that matters.
             e.HasIndex(t => t.TokenHash).IsUnique();
             e.HasIndex(t => t.AccountId);
+            e.HasOne(t => t.Account).WithMany().HasForeignKey(t => t.AccountId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // The sender's Tracking token (#1049). One live token for each sender on each plan, enforced here.
+        builder.Entity<SenderToken>(e =>
+        {
+            e.Property(t => t.Name).HasMaxLength(100);
+            e.Property(t => t.Hint).HasMaxLength(16);
+            e.Property(t => t.Cipher).HasMaxLength(2000);
+            e.Property(t => t.RevokeReason).HasMaxLength(32);
+            e.HasIndex(t => new { t.FactionPlanId, t.AccountId }).IsUnique().HasFilter("\"RevokedAt\" IS NULL");
+            // The revoke at sign-in looks a sender's rows up by account.
+            e.HasIndex(t => t.AccountId);
+            e.HasOne(t => t.FactionPlan).WithMany().HasForeignKey(t => t.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(t => t.Account).WithMany().HasForeignKey(t => t.AccountId).OnDelete(DeleteBehavior.Cascade);
         });
 

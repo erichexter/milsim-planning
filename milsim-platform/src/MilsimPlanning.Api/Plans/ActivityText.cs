@@ -71,6 +71,9 @@ public static class ActivityText
 
             "announcement.sent" => $"{who} sent an announcement: {d}",
 
+            "send.tokenMade" => $"{who} let BLUFOR Planning send to Tracking for them ({d})",
+            "send.tokenRevoked" => $"{who}'s Tracking access for sending was removed ({d})",
+
             _ => d.Length > 0 ? $"{who} {Humanise(action)}: {d}" : $"{who} {Humanise(action)}",
         };
     }
@@ -89,6 +92,7 @@ public static class ActivityText
             "briefing" => "book-open",
             "map" => "map",
             "announcement" => "mail",
+            "send" => "send",
             _ => "activity",
         };
     }

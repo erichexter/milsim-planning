@@ -67,8 +67,11 @@ services:
       # health check's write probe has somewhere real to write. The image creates /data/files owned by
       # the container's user, which the volume then inherits (M0 review M4).
       Files__Root: /data/files
+      # The key ring that seals the sender's Tracking token (#1049), on its own volume so a restart keeps it.
+      DataProtection__KeysPath: /data/keys
     volumes:
       - planning-files:/data/files
+      - planning-keys:/data/keys
     depends_on:
       planning-pg:
         condition: service_healthy
@@ -89,4 +92,5 @@ services:
 
 volumes:
   planning-files:
+  planning-keys:
   pgdata:
