@@ -154,6 +154,19 @@ public class FactionPlan
     public int? CenterLatE7 { get; set; }
     public int? CenterLonE7 { get; set; }
 
+    // ── The offline pack and its tile test (MP1, #1027). Planning only: Tracking decides its own pack
+    //    from these when the side is sent.
+
+    /// <summary>Lowest zoom in the players' offline pack. 13 by default (README "Map pack").</summary>
+    public int MapMinZoom { get; set; } = 13;
+    /// <summary>Highest zoom: 16 for Satellite (Tracking's pack stops there), up to 18 for the leader's own event map.</summary>
+    public int MapMaxZoom { get; set; } = 16;
+    /// <summary>The last tile test: null until one ran.</summary>
+    public bool? TileTestPassed { get; set; }
+    public DateTimeOffset? TileTestAt { get; set; }
+    /// <summary>What the last test found wrong, in words a leader can act on. Null when it passed.</summary>
+    public string? TileTestError { get; set; }
+
     // ── Radio (CM2, #1032) ────────────────────────────────────────────────────────────────────
 
     /// <summary>Which legal channel list the side uses: <c>US</c> or <c>EU</c> (Q14).</summary>
