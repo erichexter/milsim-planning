@@ -18,6 +18,16 @@ public class RosterChangeRequest
     public DateTime CreatedAt { get; set; }
     public DateTime? ResolvedAt { get; set; }
 
+    /// <summary>
+    /// What the player asked for (P08, #1038): <c>squad</c>, <c>platoon</c> or <c>other</c>. Older
+    /// requests, from before the choice, are <c>other</c>: a note and nothing more.
+    /// </summary>
+    public string Kind { get; set; } = "other";
+
+    /// <summary>The squad or platoon the player would like, when they named one. A wish, not a move.</summary>
+    public Guid? TargetPlatoonId { get; set; }
+    public Guid? TargetSquadId { get; set; }
+
     // Navigation properties
     public FactionPlan FactionPlan { get; set; } = null!;
     public EventPlayer EventPlayer { get; set; } = null!;
