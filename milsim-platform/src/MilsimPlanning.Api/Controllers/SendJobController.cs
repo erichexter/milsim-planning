@@ -23,6 +23,29 @@ public sealed class SendJobController(SendJobService sends) : ControllerBase
     public async Task<IActionResult> Retry(Guid planId, CancellationToken ct) =>
         StatusCode(StatusCodes.Status202Accepted, await sends.RetryAsync(planId, ct));
 
+    /// <summary>G02b "Change time" for a scheduled send.</summary>
+    [HttpPut("schedule")]
+    public async Task<IActionResult> ChangeTime(Guid planId, ChangeSendTimeRequest body, CancellationToken ct) =>
+        Ok(await sends.ChangeTimeAsync(planId, body, ct));
+
+    /// <summary>G02b "Cancel sending". Only a scheduled send can be cancelled.</summary>
+    [HttpDelete("schedule")]
+    public async Task<IActionResult> Cancel(Guid planId, CancellationToken ct)
+    {
+        await sends.CancelScheduledAsync(planId, ct);
+        return NoContent();
+    }
+
+    /// <summary>G02b "Send now": starts a scheduled send at once. Only the sender.</summary>
+    [HttpPost("schedule/send-now")]
+    public async Task<IActionResult> SendNow(Guid planId, CancellationToken ct) =>
+        StatusCode(StatusCodes.Status202Accepted, await sends.SendScheduledNowAsync(planId, ct));
+
+    /// <summary>The new sender confirms a scheduled send that changed hands, with their own Tracking access.</summary>
+    [HttpPost("schedule/confirm-sender")]
+    public async Task<IActionResult> ConfirmSender(Guid planId, CancellationToken ct) =>
+        Ok(await sends.ConfirmSenderAsync(planId, ct));
+
     /// <summary>The live send, or the last one. 204 when the side has never been sent.</summary>
     [HttpGet]
     public async Task<IActionResult> Status(Guid planId, CancellationToken ct) =>

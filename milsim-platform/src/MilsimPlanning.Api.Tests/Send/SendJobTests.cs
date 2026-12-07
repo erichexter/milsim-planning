@@ -518,11 +518,13 @@ public class SendJobTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtur
     }
 
     [Fact]
-    public async Task Sending_later_is_not_open_yet()
+    public async Task Sending_later_schedules_it_and_sends_nothing_now()
     {
+        // #1054 opened this. The scheduled send's own tests are in SendScheduleTests; this pins that "later" is no longer refused and sends nothing at once.
         HttpResponseMessage res = await _owner.Client.PostAsJsonAsync(Route(), new { when = "evening" });
-        res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await res.ReasonAsync()).Should().Be("whenNotSupported");
+        res.StatusCode.Should().Be(HttpStatusCode.Accepted, await res.Content.ReadAsStringAsync());
+        (await res.JsonAsync()).GetProperty("state").GetString().Should().Be("scheduled");
+        _f.TrackingApi.Requests.Should().NotContain(r => r.Method == "POST" && r.PathAndQuery == "/events");
     }
 
     [Fact]

@@ -432,7 +432,7 @@ export interface SendPreviewItem { key: string; title: string; detail: string }
 export interface SendNotSent { key: string; label: string; detail: string | null }
 
 export interface SendCheck {
-  heading: { sideName: string; shortName: string; eventName: string; opforName: string }
+  heading: { sideName: string; shortName: string; eventName: string; opforName: string; eveningLabel?: string | null; eveningPassed?: boolean }
   readiness: SendReadiness
   canSend: boolean
   required: SendCheckRow[]
@@ -697,10 +697,26 @@ export interface SendStepView {
   error: string | null
 }
 
+/** A scheduled send, as G02b shows it. The time is worked out on the server, so a moved event date shows at once. */
+export interface SendScheduleView {
+  dueAt: string | null
+  dueLabel: string | null
+  followsDate: boolean
+  zone: string | null
+  holdReason: string | null
+  /** The failed check row (`tileTest`), or `sender` when the sender's Tracking access is missing. */
+  holdRow: string | null
+  holdAt: string | null
+  remindPlayers: boolean
+  scheduledBy: string
+}
+
 /** A send of a side to Tracking, as G04 shows it (#1051, #1052). */
 export interface SendJobView {
   id: string
-  state: 'queued' | 'running' | 'stopped' | 'done'
+  state: 'scheduled' | 'queued' | 'running' | 'stopped' | 'done'
+  /** Set while the send waits for its time (G02b). */
+  schedule?: SendScheduleView | null
   /** The caller started it. Only the sender may retry: the send runs as them. */
   mine: boolean
   canRetry: boolean

@@ -90,11 +90,11 @@ describe('G01: the send check and preview (#1050)', () => {
     expect(screen.getByTestId('continue-note')).toHaveTextContent('Fix the 1 required row marked above first.')
   })
 
-  it('says the send is not open yet, rather than offering a button that does nothing, when all is ready', async () => {
+  it('enables Continue when all is ready, and keeps it off while a required row fails', async () => {
     show({ ...CHECK, canSend: true, required: [CHECK.required[0]], readiness: { requiredTotal: 1, requiredReady: 1, toLookAt: 0, text: 'Ready' } })
     await screen.findByTestId('check')
-    expect(screen.getByTestId('continue')).toBeDisabled()
-    expect(screen.getByTestId('continue-note')).toHaveTextContent('Everything required is ready. Sending is not open yet.')
+    expect(screen.getByTestId('continue')).toBeEnabled()
+    expect(screen.getByTestId('continue-note')).toHaveTextContent('Everything required is ready.')
   })
 
   it('lists what is not sent in the order and words of G09, with what Planning can count', async () => {
@@ -266,5 +266,140 @@ describe('G04: a send that did not finish (#1052)', () => {
     const row = await screen.findByTestId('part-briefing')
     expect(within(row).getByLabelText('Nothing to send')).toBeInTheDocument()
     expect(row).toHaveTextContent('No sections are marked for Tracking yet.')
+  })
+})
+
+// ── G02 and G02b (#1054) ─────────────────────────────────────────────────────────────────────
+
+const READY: SendCheck = {
+  ...CHECK, canSend: true, required: [CHECK.required[0]], readiness: { requiredTotal: 1, requiredReady: 1, toLookAt: 0, text: 'Ready' },
+  heading: { ...CHECK.heading, eveningLabel: 'Fri Dec 11, 18:00', eveningPassed: false },
+}
+
+const SCHEDULED: SendJobView = {
+  ...JOB, state: 'scheduled', canRetry: false, error: null, log: [],
+  steps: JOB.steps.map((s) => ({ ...s, state: 'pending' as const, detail: null, error: null })),
+  schedule: { dueAt: '2026-12-12T00:00:00Z', dueLabel: 'Fri Dec 11, 18:00', followsDate: true, zone: 'America/Chicago', holdReason: null, holdRow: null, holdAt: null, remindPlayers: false, scheduledBy: 'BARON' },
+}
+
+const calls = (spy: ReturnType<typeof vi.spyOn>, verb: string, tail: string) =>
+  spy.mock.calls.filter(([u, init]) => String(u).endsWith(tail) && (init as RequestInit | undefined)?.method === verb)
+
+describe('G02: confirm the send (#1054)', () => {
+  it('asks for the evening before in the board words and schedules it, with the reminder box off', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({
+        'GET /plan/api/account': () => json(ACCOUNT),
+        'GET /plan/api/plans/p1/send': () => new Response(null, { status: 204 }),
+        'GET /plan/api/plans/p1/send/check': () => json(READY),
+        'GET /plan/api/plans/p1/send/games': () => json({ games: [] }),
+        'POST /plan/api/plans/p1/send': () => json(SCHEDULED, 202),
+      }),
+    )
+    renderAt('/plans/p1/send')
+    await userEvent.click(await screen.findByTestId('continue'))
+    const dialog = await screen.findByTestId('confirm-dialog')
+    expect(within(dialog).getByRole('heading', { name: 'Send Raven on Fri Dec 11, 18:00?' })).toBeInTheDocument()
+    expect(within(dialog).getByText(/the time moves with the date/)).toBeInTheDocument()
+    expect(within(dialog).getByText('Players must download the map in Tracking.')).toBeInTheDocument()
+    expect(within(dialog).getByTestId('remind')).not.toBeChecked()
+
+    await userEvent.click(within(dialog).getByTestId('remind'))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Schedule for 18:00' }))
+    expect(await screen.findByTestId('send-scheduled')).toBeInTheDocument()
+    const sent = calls(spy, 'POST', '/plans/p1/send')
+    expect(sent).toHaveLength(1)
+    expect(JSON.parse(String((sent[0][1] as RequestInit).body))).toEqual({ into: 'new', when: 'evening', remindPlayers: true })
+  })
+
+  it('sends now without the reminder box, and does not offer a schedule it cannot make', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({
+        'GET /plan/api/account': () => json(ACCOUNT),
+        'GET /plan/api/plans/p1/send': () => new Response(null, { status: 204 }),
+        'GET /plan/api/plans/p1/send/check': () => json({ ...READY, heading: { ...READY.heading, eveningPassed: true } }),
+        'GET /plan/api/plans/p1/send/games': () => json({ games: [] }),
+        'POST /plan/api/plans/p1/send': () => json({ ...JOB, state: 'queued', canRetry: false }, 202),
+      }),
+    )
+    renderAt('/plans/p1/send')
+    await userEvent.click(await screen.findByTestId('continue'))
+    const dialog = await screen.findByTestId('confirm-dialog')
+    expect(within(dialog).getByText(/The evening before has passed/)).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Schedule for 18:00' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }))
+    await userEvent.click(screen.getByRole('radio', { name: 'Now' }))
+    await userEvent.click(screen.getByTestId('continue'))
+    expect(screen.queryByTestId('remind')).not.toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Send now' }))
+    await screen.findByTestId('send-progress')
+    expect(JSON.parse(String((calls(spy, 'POST', '/plans/p1/send')[0][1] as RequestInit).body))).toEqual({ into: 'new', when: 'now', remindPlayers: false })
+  })
+
+  it('says in words why the server refused, and sent nothing', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({
+        'GET /plan/api/account': () => json(ACCOUNT),
+        'GET /plan/api/plans/p1/send': () => new Response(null, { status: 204 }),
+        'GET /plan/api/plans/p1/send/check': () => json(READY),
+        'GET /plan/api/plans/p1/send/games': () => json({ games: [] }),
+        'POST /plan/api/plans/p1/send': () => json({ error: 'Sending to BLUFOR Tracking is not open yet.', reason: 'sendNotOpen' }, 503),
+      }),
+    )
+    renderAt('/plans/p1/send')
+    await userEvent.click(await screen.findByTestId('continue'))
+    await userEvent.click(await screen.findByRole('button', { name: 'Schedule for 18:00' }))
+    expect(await screen.findByRole('alert', {}, { timeout: 4000 })).toHaveTextContent('Sending to BLUFOR Tracking is not open yet.')
+  })
+})
+
+describe('G02b: a scheduled send, and on hold (#1054)', () => {
+  const HELD: SendJobView = {
+    ...SCHEDULED,
+    schedule: { ...SCHEDULED.schedule!, holdRow: 'tileTest', holdReason: 'The check failed: Base layer tile test. The drone-survey tile server did not answer at zoom 18.', holdAt: '2026-12-10T14:02:00Z' },
+  }
+
+  it('shows when it goes, who scheduled it, and that edits go in on their own', async () => {
+    showJob(SCHEDULED)
+    expect(await screen.findByTestId('scheduled-line')).toHaveTextContent('Fri Dec 11, 18:00 (Central time) · scheduled by BARON. The time moves with the event date.')
+    expect(screen.getByText(/Until then your edits go in automatically/)).toBeInTheDocument()
+    expect(screen.queryByTestId('hold-banner')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Send now' })).toBeEnabled()
+  })
+
+  it('shows the hold with its reason, links to the fix, and turns Send now off', async () => {
+    showJob(HELD)
+    expect(await screen.findByTestId('hold-banner')).toHaveTextContent('On hold: The check failed: Base layer tile test.')
+    expect(screen.getByRole('link', { name: 'Fix it' })).toHaveAttribute('href', '/plans/p1/map')
+    expect(screen.getByRole('button', { name: 'Send now' })).toBeDisabled()
+    expect(screen.getByTestId('hold-detail')).toHaveTextContent('A required check failed')
+  })
+
+  it('offers "Send as me" only for a send that changed hands and is the caller’s', async () => {
+    showJob({ ...HELD, schedule: { ...HELD.schedule!, holdRow: 'sender', holdReason: 'The leader changed.' } })
+    expect(await screen.findByTestId('confirm-sender')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Fix it' })).not.toBeInTheDocument()
+  })
+
+  it('does not offer Send now to a co-leader who is not the sender', async () => {
+    showJob({ ...SCHEDULED, mine: false })
+    const button = await screen.findByTestId('send-now')
+    expect(button).toBeDisabled()
+    expect(button).toHaveAttribute('title', 'Only BARON can send this now, because it runs as them.')
+  })
+
+  it('changes the time and cancels, through the routes', async () => {
+    const spy = showJob(SCHEDULED, {
+      'PUT /plan/api/plans/p1/send/schedule': () => json({ ...SCHEDULED, schedule: { ...SCHEDULED.schedule!, dueLabel: 'Fri Dec 11, 15:00', followsDate: false } }),
+      'DELETE /plan/api/plans/p1/send/schedule': () => new Response(null, { status: 204 }),
+    })
+    await userEvent.click(await screen.findByTestId('change-time'))
+    await userEvent.type(screen.getByTestId('time-input'), '2026-12-11T15:00')
+    await userEvent.click(screen.getByTestId('time-save'))
+    expect(await screen.findByTestId('scheduled-line')).toHaveTextContent('Fri Dec 11, 15:00')
+    expect(JSON.parse(String((calls(spy, 'PUT', '/send/schedule')[0][1] as RequestInit).body))).toEqual({ when: '2026-12-11T15:00' })
+
+    await userEvent.click(screen.getByTestId('cancel-send'))
+    await vi.waitFor(() => expect(calls(spy, 'DELETE', '/send/schedule')).toHaveLength(1))
   })
 })

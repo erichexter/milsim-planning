@@ -27,7 +27,12 @@ public sealed record SendNotSent(string Key, string Label, string? Detail);
 /// </summary>
 public sealed record SendReadiness(int RequiredTotal, int RequiredReady, int ToLookAt, string Text);
 
-public sealed record SendHeading(string SideName, string ShortName, string EventName, string OpforName);
+/// <summary>
+/// <c>EveningLabel</c> is the evening before the start as G02 says it ("Fri Dec 11, 18:00"), or null when the
+/// plan has no start or zone yet; <c>EveningPassed</c> is true when that time is already behind us, so the
+/// screen does not offer a schedule the server would refuse.
+/// </summary>
+public sealed record SendHeading(string SideName, string ShortName, string EventName, string OpforName, string? EveningLabel = null, bool EveningPassed = false);
 
 public sealed record SendCheck(
     SendHeading Heading, SendReadiness Readiness, bool CanSend,
@@ -61,7 +66,7 @@ public sealed record OwnedGame(Guid Id, string Name, DateTimeOffset StartsAt, st
 /// </summary>
 public sealed class SendCheckService(
     AppDbContext db, IPlanAccess access, MapCheckService mapCheck, RadioService radio, ITrackingApi tracking,
-    IHttpContextAccessor http, ICurrentUser me)
+    IHttpContextAccessor http, ICurrentUser me, TimeProvider clock)
 {
     /// <summary>Tracking's cap on a code's uses, and the walk-up allowance on top of the roster (README step 7).</summary>
     public const int WalkUpMaxUses = TrackingCaps.JoinCodeMaxUses;
@@ -72,6 +77,12 @@ public sealed class SendCheckService(
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
         return await BuildAsync(planId, ct);
     }
+
+    /// <summary>
+    /// The same check, for the scheduler (#1054), which has no signed-in person. It checks nobody's access:
+    /// the job it works for says whose plan it is. Server only; no route calls it.
+    /// </summary>
+    public Task<SendCheck> CheckForSchedulerAsync(Guid planId, CancellationToken ct = default) => BuildAsync(planId, ct);
 
     /// <summary>The readiness alone, for a row on My plans. The caller has already shown they lead this plan.</summary>
     public async Task<SendReadiness> ReadinessForLeaderAsync(Guid planId, CancellationToken ct = default) =>
@@ -134,7 +145,7 @@ public sealed class SendCheckService(
             .Where(a => players.Select(p => p.AccountId).Contains(a.Id)).ToDictionaryAsync(a => a.Id, ct);
         bool Confirmed(Player p) => p.AccountId is { } id && accounts.TryGetValue(id, out Account? a) && a.IsEmailConfirmed;
 
-        MapCheck map = await mapCheck.CheckAsync(planId, ct);
+        MapCheck map = await mapCheck.CheckTrustedAsync(planId, ct);   // every caller of BuildAsync has checked access, or is the scheduler
         SendCheckRow FromMap(string key, string? action, string? path)
         {
             MapCheckRow r = map.Rows.Single(x => x.Key == key);
@@ -183,7 +194,9 @@ public sealed class SendCheckService(
         var readiness = new SendReadiness(required.Count, ready, toLookAt, ReadinessText(ready, required.Count, toLookAt));
 
         return new SendCheck(
-            new SendHeading(plan.SideName, side, plan.EventName, plan.OpforName), readiness, ready == required.Count,
+            new SendHeading(plan.SideName, side, plan.EventName, plan.OpforName,
+                SendSchedule.EveningBefore(plan) is { } eve && plan.TimeZone is { Length: > 0 } tz ? SendSchedule.Label(eve, tz) : null,
+                SendSchedule.EveningBefore(plan) is { } e2 && e2 <= clock.GetUtcNow()), readiness, ready == required.Count,
             required, recommended, await PreviewAsync(plan, side, sent, ct), await NotSentAsync(plan, places, ct));
     }
 

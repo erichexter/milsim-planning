@@ -273,6 +273,7 @@ public sealed class StaffService(
         next.Role = StaffRole.Owner;
         // The old owner's Tracking send token goes at their next sign-in; the new owner makes their own (#1049).
         await SenderTokenService.QueueRevokeAsync(db, planId, current.AccountId, SenderTokenService.ReasonOwnerChanged, clock.GetUtcNow(), ct);
+        await SendJobService.RebindScheduledAsync(db, planId, current.AccountId, next.AccountId, clock.GetUtcNow(), ct);
 
         activity.Record(planId, "staff.ownershipTransferred", toAccountId.ToString());
         await db.SaveChangesAsync(ct);
@@ -427,6 +428,7 @@ public sealed class StaffService(
             request.CompletedAt = now;
             // The scheduled send moves to a token of the new owner's own: the old one goes at their next sign-in (#1049).
             await SenderTokenService.QueueRevokeAsync(db, planId, current.AccountId, SenderTokenService.ReasonOwnerChanged, now, ct);
+            await SendJobService.RebindScheduledAsync(db, planId, current.AccountId, next.AccountId, now, ct);
 
             activity.Record(planId, "staff.takeoverCompleted",
                 $"{request.RequestedByAccountId} took over after 72 hours of silence");

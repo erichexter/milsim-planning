@@ -9,6 +9,12 @@ public enum SendJobState
     /// <summary>A part failed. The sender retries it; nothing runs until then.</summary>
     Stopped = 2,
     Done = 3,
+
+    /// <summary>
+    /// Waiting for its time (#1054). It is a LIVE job: the one-per-plan lock counts it, so nobody can start
+    /// a second send while one is scheduled. Nothing runs it until the scheduler moves it to Queued.
+    /// </summary>
+    Scheduled = 4,
 }
 
 public enum SendStepState { Pending = 0, Running = 1, Done = 2, Skipped = 3, Failed = 4 }
@@ -50,6 +56,33 @@ public class SendJob
     public string KnownGamesJson { get; set; } = "[]";
 
     public SendJobState State { get; set; }
+
+    // ── Scheduling (#1054, boards G02 and G02b) ────────────────────────────────────────────────
+
+    /// <summary>
+    /// True for "the evening before (moves with the date)": the send time is worked out from the plan's
+    /// start every time it is read, so moving the event date moves the send with no code that has to
+    /// remember to. False for a time the sender picked, which stays where they put it.
+    /// </summary>
+    public bool FollowsDate { get; set; }
+
+    /// <summary>The time the sender picked, when <see cref="FollowsDate"/> is false.</summary>
+    public DateTimeOffset? ScheduledFor { get; set; }
+
+    /// <summary>The send time as last seen by the scheduler. A change is written to the log, so a moved date shows.</summary>
+    public DateTimeOffset? DueAt { get; set; }
+
+    /// <summary>Why a scheduled send is on hold (G02b), in words for the sender. Null while it is clear.</summary>
+    public string? HoldReason { get; set; }
+
+    /// <summary>The check row that failed (<c>tileTest</c>), or <c>sender</c> when the sender's Tracking access is missing.</summary>
+    public string? HoldRow { get; set; }
+    public DateTimeOffset? HoldAt { get; set; }
+
+    /// <summary>The "reminder at 20:00 the night before" box on G02. Off unless the sender ticked it.</summary>
+    public bool RemindPlayers { get; set; }
+    public DateTimeOffset? ReminderSentAt { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? FinishedAt { get; set; }
 
