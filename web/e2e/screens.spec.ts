@@ -1,6 +1,5 @@
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
-import { fileURLToPath } from 'node:url'
 import { BARON } from './fixture'
 
 /* THE SCREENSHOT HARNESS (#985).
