@@ -47,6 +47,8 @@ public class TrackingApiClientTests
             api => api.EndEventAsync(Token, Game, default)),
         new(nameof(ITrackingApi.AddUnitAsync), $"POST events/{EventId}/units", 201, Unit, Fields("name", "kind", "parentUnitWireId"),
             async api => { var r = await api.AddUnitAsync(Token, Game, "1st Platoon", "Platoon", null, default); r.WireId.Should().Be(1); r.Kind.Should().Be("Platoon"); r.ParentUnitWireId.Should().BeNull(); }),
+        new(nameof(ITrackingApi.RenameUnitAsync), $"PUT events/{EventId}/units/2", 200, Unit, Fields("name"),
+            async api => { var r = await api.RenameUnitAsync(Token, Game, 2, "1-1 Viper II", default); r.WireId.Should().Be(1); }, Meta: MetaWithRename),
         new(nameof(ITrackingApi.ListUnitsAsync), $"GET events/{EventId}/units", 200, UnitList, null,
             async api => { var r = await api.ListUnitsAsync(Token, Game, default); r.Should().HaveCount(2); r[1].ParentUnitWireId.Should().Be(1); }),
         new(nameof(ITrackingApi.ImportRosterAsync), $"POST events/{EventId}/roster", 200, RosterResult, Fields("rows"),

@@ -115,4 +115,7 @@ public static class TrackingFeatures
 
     /// <summary>T1 (BUILD-PLAN section 4). Tracking master does not have it, so every briefing call asks /meta first.</summary>
     public const string Briefing = "events.briefing";
+
+    /// <summary>T5 (BUILD-PLAN section 4): <c>PUT /events/{id}/units/{wire}</c>. Until /meta lists it, G06 greys out a unit rename.</summary>
+    public const string UnitsRename = "units.rename";
 }

@@ -27,7 +27,7 @@ public sealed record StartUpdateRequest(List<string>? Keys, Dictionary<string, s
 /// </summary>
 public sealed class SendUpdateService(
     AppDbContext db, IPlanAccess access, ICurrentUser me, ITrackingApi tracking, SenderTokenService tokens, SendJobService sends,
-    SendJobQueue queue, IActivityLog activity, TimeProvider clock, IConfiguration config)
+    SendChangesService changeList, SendJobQueue queue, IActivityLog activity, TimeProvider clock, IConfiguration config)
 {
     private async Task<(SendJob Last, SentState Then, FactionPlan Plan)> BaselineAsync(Guid planId, CancellationToken ct)
     {
@@ -67,9 +67,11 @@ public sealed class SendUpdateService(
         }
     }
 
-    public async Task<SendJobView> StartAsync(Guid planId, StartUpdateRequest req, CancellationToken ct)
+    public async Task<SendJobView> StartAsync(Guid planId, StartUpdateRequest req, CancellationToken ct, bool viaAssistant = false)
     {
-        if (me.IsApiToken) throw new InteractiveSessionRequiredException();   // an assistant gets this in #1067, through the confirm step
+        // An assistant (#1067) has no session. It may start an update only through the MCP tool's confirm step,
+        // and only with the sender's own Tracking token already made in the web app.
+        if (me.IsApiToken && !viaAssistant) throw new InteractiveSessionRequiredException();
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
         if (!config.GetValue("Send:Enabled", false))
             throw new ApiProblemException(503, "sendNotOpen", "Sending to BLUFOR Tracking is not open yet.");
@@ -83,17 +85,18 @@ public sealed class SendUpdateService(
 
         // Only changes the list shows now can be sent: a key the list does not have is stale or made up.
         SentState now = await SentState.BuildAsync(db, plan, then.SenderEmail, ct);
-        Dictionary<string, SendChange> current = SendDiff.Compute(then, now, plan.ShortName ?? plan.SideName).ToDictionary(c => c.Key);
+        // The same gated list the leader saw: a rename or a briefing change Tracking cannot take is not sendable, so it cannot be asked for.
+        Dictionary<string, SendChange> current = (await changeList.ListAsync(then, now, plan.ShortName ?? plan.SideName, ct)).ToDictionary(c => c.Key);
         if (keys.Any(k => !current.TryGetValue(k, out SendChange? c) || !c.Sendable))
             throw new ApiProblemException(409, "listChanged", "The list of changes has moved on. Close it and open it again.");
-        if (keys.Any(k => !SendUpdatePlan.IsRosterKey(k)))
-            throw new ApiProblemException(409, "notYet", "Only changes to players can be sent now. Untick the map, briefing, point and start changes.");
 
         Dictionary<string, string> choices = req.Choices ?? [];
         if (choices.Any(c => c.Value is not ("tracking" or "planning") || !keys.Contains(c.Key) || !c.Key.StartsWith("move:", StringComparison.Ordinal)))
             throw new ApiProblemException(400, "badChoice", "Choose Keep Tracking or Use Planning for a move you ticked.");
 
-        await tokens.EnsureAsync(planId, ct);   // the sender's own access, made in this session if there is none (#1049)
+        // The sender's own access: made in this session if there is none (#1049). An assistant cannot make it, so it must exist.
+        if (viaAssistant) await sends.SenderTokenForAssistantAsync(planId, ct);
+        else await tokens.EnsureAsync(planId, ct);
         var job = new SendJob
         {
             FactionPlanId = planId,
@@ -106,9 +109,13 @@ public sealed class SendUpdateService(
             UpdateJson = JsonSerializer.Serialize(new UpdateRequest(keys, choices)),
             CreatedAt = clock.GetUtcNow(),
         };
-        job.Steps.Add(new SendStep { Key = "roster", Order = 1, State = SendStepState.Pending });
+        // One part for each kind of change that was ticked, in the order a game needs them (people, names, map, points, briefing, start).
+        HashSet<string> parts = [.. keys.Select(k => SendUpdatePlan.PartOf(current[k]))];
+        int order = 0;
+        foreach (string part in SendUpdatePlan.PartOrder.Where(parts.Contains))
+            job.Steps.Add(new SendStep { Key = part, Order = ++order, State = SendStepState.Pending });
         db.SendJobs.Add(job);
-        activity.Record(planId, "send.updateStarted", $"{keys.Count} change(s)");
+        activity.Record(planId, "send.updateStarted", $"{keys.Count} change(s)" + (viaAssistant ? " (via AI assistant)" : ""));
         try
         {
             await db.SaveChangesAsync(ct);

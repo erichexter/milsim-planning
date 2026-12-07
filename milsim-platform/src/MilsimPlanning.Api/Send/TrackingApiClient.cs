@@ -47,6 +47,8 @@ public interface ITrackingApi
 
     // Units and roster
     Task<TrackingUnit> AddUnitAsync(TrackingToken token, Guid eventId, string name, string kind, uint? parentUnitWireId, CancellationToken ct);
+    /// <summary>T5. Needs the <c>units.rename</c> feature, which Tracking master does not have yet.</summary>
+    Task<TrackingUnit> RenameUnitAsync(TrackingToken token, Guid eventId, uint unitWireId, string name, CancellationToken ct);
     Task<IReadOnlyList<TrackingUnit>> ListUnitsAsync(TrackingToken token, Guid eventId, CancellationToken ct);
     Task<TrackingRosterResult> ImportRosterAsync(TrackingToken token, Guid eventId, IReadOnlyList<TrackingRosterRow> rows, CancellationToken ct);
     Task<IReadOnlyList<TrackingMember>> GetRosterAsync(TrackingToken token, Guid eventId, CancellationToken ct);
@@ -121,6 +123,13 @@ public sealed class TrackingApiClient(HttpClient http, TrackingMeta meta, Tracki
             r.SessionCount is < 1 ? new CapViolation("sessionCount", 1, "A game has at least one session.") : null,
         ]);
         return SendAsync<TrackingEventSummary>(HttpMethod.Put, $"events/{eventId}", token, r, ct);
+    }
+
+    public async Task<TrackingUnit> RenameUnitAsync(TrackingToken token, Guid eventId, uint unitWireId, string name, CancellationToken ct)
+    {
+        TrackingCapException.ThrowIf([TrackingCaps.Required("name", name, TrackingCaps.UnitNameMax, "the unit a name")]);
+        await RequireFeatureAsync(TrackingFeatures.UnitsRename, ct);
+        return await SendAsync<TrackingUnit>(HttpMethod.Put, $"events/{eventId}/units/{unitWireId}", token, new { name = name.Trim() }, ct);
     }
 
     public Task<TrackingEventDetail> GetEventAsync(TrackingToken token, Guid eventId, CancellationToken ct) =>

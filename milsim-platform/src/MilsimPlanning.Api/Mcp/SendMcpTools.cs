@@ -64,7 +64,9 @@ public sealed partial class PlanningMcpTools
                  "\"new\" (the default) or the id of a Tracking game the sender owns. `when` is \"now\" (the default), \"evening\" " +
                  "(6 pm the evening before the game, moves if the date moves) or a date and time such as 2026-12-11T15:00 on the plan's clock; " +
                  "it must be in the future and before the game starts. `remindPlayers` (scheduled sends only) also emails players a reminder " +
-                 "the evening before. The sender's Tracking access must already be made in the web app (Send to Tracking > allow once); this tool " +
+                 "the evening before. `mode` \"update\" sends the changes made since the last send, from the same list as the Send changes screen: " +
+                 "the preview lists each change with its key and any player moved in Tracking since, then call again with `changes` (keys) and " +
+                 "`choices` (\"tracking\" or \"planning\" for each held move) and the confirmToken. `into`, `when` and `remindPlayers` do not apply to an update. The sender's Tracking access must already be made in the web app (Send to Tracking > allow once); this tool " +
                  "cannot make it. Faction leader and co-leaders only; needs a token with write access.")]
     public Task<CallToolResult> SendToTracking(
         [Description("The plan's id, from list_my_plans.")] Guid planId,
@@ -72,10 +74,17 @@ public sealed partial class PlanningMcpTools
         [Description("\"now\" (default), \"evening\" (the evening before the game), or a date and time like 2026-12-11T15:00.")] string? when = null,
         [Description("For a scheduled send: also email the players a reminder the evening before. Default false.")] bool remindPlayers = false,
         [Description("The confirmToken from the first call. Leave it out to get the preview.")] string? confirmToken = null,
+        [Description("\"first\" (default) sends the side. \"update\" sends changes made since the last send (the G06 list).")] string? mode = null,
+        [Description("Update mode only: the keys of the changes to send, from the preview. Leave out to send every change the list shows as sendable.")] string[]? changes = null,
+        [Description("Update mode only: for a player moved in Tracking since the last send, \"tracking\" (keep the field move) or \"planning\", by change key.")] Dictionary<string, string>? choices = null,
         CancellationToken ct = default) =>
         Run(async () =>
         {
             RequireWrite();
+            if (string.Equals(mode, "update", StringComparison.OrdinalIgnoreCase))
+                return await SendUpdateAsync(planId, changes, choices, confirmToken, ct);
+            if (changes is { Length: > 0 } || choices is { Count: > 0 })
+                throw new ApiProblemException(400, "badArguments", "changes and choices belong to mode \"update\".");
             string target = string.IsNullOrWhiteSpace(into) ? "new" : into.Trim().ToLowerInvariant();
             string time = string.IsNullOrWhiteSpace(when) ? "now" : when.Trim();
             if (time.Equals("now", StringComparison.OrdinalIgnoreCase) || time.Equals("evening", StringComparison.OrdinalIgnoreCase)) time = time.ToLowerInvariant();
