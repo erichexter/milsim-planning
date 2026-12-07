@@ -18,7 +18,8 @@ namespace MilsimPlanning.Api.Tests.Fixtures;
 /// The real Planning API (real auth handler, real per-plan policy, real Postgres) with only the two
 /// outside systems faked: BLUFOR Tracking's <c>GET /me</c>, the email provider, and the map tile server.
 /// </summary>
-public sealed class PlanningApiFactory(string connectionString, IDictionary<string, string?>? extraConfig = null)
+public sealed class PlanningApiFactory(string connectionString, IDictionary<string, string?>? extraConfig = null,
+    Action<IServiceCollection>? extraServices = null)
     : WebApplicationFactory<Program>
 {
     public FakeTracking Tracking { get; } = new();
@@ -71,6 +72,8 @@ public sealed class PlanningApiFactory(string connectionString, IDictionary<stri
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(Clock);
             services.AddHttpClient(HttpTileFetcher.ClientName).ConfigurePrimaryHttpMessageHandler(() => Tiles);
+            // A test's own stand-ins, last, so they win (the trace layer's slow renderer, #1029).
+            extraServices?.Invoke(services);
         });
     }
 

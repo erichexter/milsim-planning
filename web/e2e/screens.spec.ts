@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
 import { BARON, VIPER } from './fixture'
 
@@ -789,8 +790,36 @@ for (const { w, h } of WIDTHS) {
         return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
       })
       if (!planId) throw new Error('this account leads no side, so there is no map to shoot')
+      /* The trace layer (#1029): a field map drawn in the browser (a canvas, so the harness ships
+       * no file), uploaded and pinned by its corners around the README's sample AO, once. */
+      const traced = await page.evaluate(async (id) => {
+        const token = window.localStorage.getItem('fc_token')
+        const h = { Authorization: `Bearer ${token}` }
+        const base = `/plan/api/plans/${id}/map/trace`
+        let t = await fetch(base, { headers: h })
+        if (t.status === 204) {
+          const c = document.createElement('canvas')
+          c.width = 1200; c.height = 900
+          const g = c.getContext('2d')!
+          g.fillStyle = '#e9e2cf'; g.fillRect(0, 0, 1200, 900)
+          g.strokeStyle = '#7a5c2e'; g.lineWidth = 14; g.beginPath(); g.moveTo(80, 820); g.bezierCurveTo(400, 500, 700, 600, 1150, 90); g.stroke()
+          g.fillStyle = '#2f6b3a'; for (let i = 0; i < 40; i++) { g.beginPath(); g.arc((i * 271) % 1200, (i * 157) % 900, 26, 0, 7); g.fill() }
+          g.fillStyle = '#b22'; g.font = 'bold 60px sans-serif'; g.fillText('OBJ 1', 520, 380)
+          const blob: Blob = await new Promise((r) => c.toBlob((b) => r(b!), 'image/png'))
+          const form = new FormData(); form.append('file', blob, 'kestrel-field-map.png')
+          await fetch(base, { method: 'POST', headers: h, body: form })
+          for (let i = 0; i < 60; i++) { t = await fetch(base, { headers: h }); if ((await t.clone().json()).status !== 'converting') break; await new Promise((r) => setTimeout(r, 500)) }
+          const pins = [[0, 0, 30.2655, -97.8035], [1200, 0, 30.2655, -97.7805], [0, 900, 30.2485, -97.8035]]
+            .map(([x, y, lat, lon]) => ({ x, y, latE7: Math.round(lat * 1e7), lonE7: Math.round(lon * 1e7) }))
+          await fetch(`${base}/pins`, { method: 'PUT', headers: { ...h, 'Content-Type': 'application/json' }, body: JSON.stringify({ pins }) })
+          for (let i = 0; i < 120; i++) { t = await fetch(base, { headers: h }); if ((await t.clone().json()).status !== 'tiling') break; await new Promise((r) => setTimeout(r, 500)) }
+        }
+        return t.status === 204 ? null : ((await t.json()) as { status: string }).status
+      }, planId)
+      if (traced !== 'ready') throw new Error(`the trace layer is ${traced}, not ready`)
       await page.goto(`/plan/plans/${planId}/map/edit`)
       await expect(page.locator('.editor-map canvas')).toBeVisible({ timeout: 20_000 })
+      await expect(page.getByTestId('trace-status')).toContainText('3 of 3 pins placed')
       await page.waitForTimeout(1500)
       await shot(page, 'MP2', w)
     })

@@ -37,6 +37,7 @@ public class AppDbContext : DbContext
     public DbSet<MapStructure> MapStructures => Set<MapStructure>();
     public DbSet<MapStreetLabel> MapStreetLabels => Set<MapStreetLabel>();
     public DbSet<MapPoi> MapPois => Set<MapPoi>();
+    public DbSet<MapTraceLayer> MapTraceLayers => Set<MapTraceLayer>();
 
     /// <summary>One row per MCP tool call (#984). Separate from the plan activity log: see McpToolCall.</summary>
     public DbSet<McpToolCall> McpToolCalls => Set<McpToolCall>();
@@ -255,6 +256,15 @@ public class AppDbContext : DbContext
             e.HasIndex(r => new { r.FactionPlanId, r.WireId }).IsUnique();
             e.HasMany(r => r.Points).WithOne().HasForeignKey(p => p.RouteId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<FactionPlan>().WithMany().HasForeignKey(r => r.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
+        });
+        // The PDF trace layer (#1029): one per side, Planning only. Its files go with the plan.
+        builder.Entity<MapTraceLayer>(e =>
+        {
+            e.Property(t => t.FileName).HasMaxLength(120);
+            e.Property(t => t.ContentType).HasMaxLength(64);
+            e.Property(t => t.Error).HasMaxLength(500);
+            e.HasIndex(t => t.FactionPlanId).IsUnique();
+            e.HasOne<FactionPlan>().WithMany().HasForeignKey(t => t.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
         });
         builder.Entity<MapZone>(e =>
         {

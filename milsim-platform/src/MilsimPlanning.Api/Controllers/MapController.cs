@@ -14,7 +14,7 @@ namespace MilsimPlanning.Api.Controllers;
 [ApiController]
 [Route("api/plans/{planId:guid}/map")]
 [Authorize]
-public sealed class MapController(MapService map, MapPackService pack) : ControllerBase
+public sealed class MapController(MapService map, MapPackService pack, TraceLayerService trace) : ControllerBase
 {
     [HttpGet("ao-config")]
     public Task<AoConfigDto> AoConfig(Guid planId, CancellationToken ct) => map.AoConfigAsync(planId, ct);
@@ -45,6 +45,59 @@ public sealed class MapController(MapService map, MapPackService pack) : Control
 
     [HttpPost("tile-test")]
     public Task<MapSummary> TileTest(Guid planId, CancellationToken ct) => pack.TileTestAsync(planId, ct);
+
+    // ── The PDF trace layer (#1029): Planning only, staff only, never sent ─────────────────────
+
+    /// <summary>The layer, or 204 when the side has none.</summary>
+    [HttpGet("trace")]
+    public async Task<IActionResult> Trace(Guid planId, CancellationToken ct) =>
+        await trace.GetAsync(planId, ct) is { } t ? Ok(t) : NoContent();
+
+    /// <summary>
+    /// Upload the field map (multipart, field <c>file</c>): a PDF (page 1), PNG or JPEG, at most 10 MB.
+    /// Answers 202: the worker renders it. The access check runs in the service before the body is read.
+    /// </summary>
+    [HttpPost("trace")]
+    [RequestSizeLimit(Files.LocalFileService.MaxFileBytes + 64 * 1024)]
+    public async Task<IActionResult> UploadTrace(Guid planId, IFormFile? file, CancellationToken ct)
+    {
+        await using Stream body = file?.OpenReadStream() ?? Stream.Null;
+        return StatusCode(StatusCodes.Status202Accepted, await trace.UploadAsync(planId, body, file?.FileName, ct));
+    }
+
+    [HttpGet("trace/image")]
+    public async Task<IActionResult> TraceImage(Guid planId, CancellationToken ct)
+    {
+        Briefing.StoredFile f = await trace.ImageAsync(planId, ct);
+        Response.Headers.CacheControl = "private, no-cache";
+        return File(f.Content, f.ContentType);
+    }
+
+    [HttpPut("trace/pins")]
+    public Task<TraceLayerDto> TracePins(Guid planId, TracePinsIn body, CancellationToken ct) => trace.SetPinsAsync(planId, body, ct);
+
+    [HttpPut("trace/opacity")]
+    public Task<TraceLayerDto> TraceOpacity(Guid planId, TraceOpacityIn body, CancellationToken ct) => trace.SetOpacityAsync(planId, body, ct);
+
+    [HttpDelete("trace")]
+    public async Task<IActionResult> DeleteTrace(Guid planId, CancellationToken ct)
+    {
+        await trace.DeleteAsync(planId, ct);
+        return NoContent();
+    }
+
+    /// <summary>
+    /// A tile, served by Planning itself (the page's CSP allows 'self'). 204 where the layer draws
+    /// nothing. The editor adds the version to the URL, so a cached tile can be kept for a day.
+    /// </summary>
+    [HttpGet("trace/tiles/{z:int}/{x:long}/{y:long}.png")]
+    public async Task<IActionResult> TraceTile(Guid planId, int z, long x, long y, CancellationToken ct)
+    {
+        Stream? s = await trace.TileAsync(planId, z, x, y, ct);
+        if (s is null) return NoContent();
+        Response.Headers.CacheControl = "private, max-age=86400";
+        return File(s, "image/png");
+    }
 
     [HttpGet("routes")]
     public async Task<object> Routes(Guid planId, CancellationToken ct) => new { routes = await map.RoutesAsync(planId, ct) };
