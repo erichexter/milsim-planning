@@ -242,6 +242,7 @@ public sealed class FakeTrackingGame
             ("GET", "") => Json(200, Detail(g)),
             ("PUT", "") => EditEvent(g, body),
             ("PUT", "/briefing") => PutBriefing(g, body),
+            ("POST", "/briefing/files") => PostBriefingFile(body),
             ("POST", "/units") => AddUnit(g, body),
             ("GET", "/units") => Json(200, g.Units.Select(UnitJson)),
             ("POST", "/roster") => Import(g, body),
@@ -353,6 +354,18 @@ public sealed class FakeTrackingGame
 
     /// <summary>The bodies of every Event briefing version put, so a test can read what was sent.</summary>
     public List<string> Briefings { get; } = [];
+
+    /// <summary>The file names of every briefing file posted (read from the multipart header), in order.</summary>
+    public List<string> BriefingFiles { get; } = [];
+
+    private HttpResponseMessage PostBriefingFile(string body)
+    {
+        Match m = Regex.Match(body, "filename=\"?(?<n>[^\";\\r\\n]+)");
+        string name = m.Success ? m.Groups["n"].Value : "?";
+        BriefingFiles.Add(name);
+        Guid id = new(BriefingFiles.Count, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1);
+        return Json(201, new { id, name, contentType = "application/pdf", sizeBytes = 4, sha256 = "abc123" });
+    }
 
     private HttpResponseMessage PutBriefing(Game g, string body)
     {

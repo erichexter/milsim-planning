@@ -1,8 +1,10 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using MilsimPlanning.Api.Files;
 using MilsimPlanning.Api.Auth;
 using MilsimPlanning.Api.Data;
 using MilsimPlanning.Api.Data.Entities;
+using MilsimPlanning.Api.Infrastructure;
 using MilsimPlanning.Api.Maps;
 
 namespace MilsimPlanning.Api.Send;
@@ -32,7 +34,7 @@ public sealed class StepFailure(string message) : Exception(message);
 /// has an unknown result and simply runs again. It never touches the sender's own roster row, so the
 /// owner is never re-imported with a lower role.</para>
 /// </summary>
-public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, TrackingMeta meta, SenderTokenService tokens, PlayerEmailService playerEmails, TimeProvider clock, ILogger<SendJobExecutor> log, IConfiguration config)
+public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, TrackingMeta meta, SenderTokenService tokens, PlayerEmailService playerEmails, LocalFileService files, TimeProvider clock, ILogger<SendJobExecutor> log, IConfiguration config)
 {
     public static readonly (string Key, string Title)[] Parts =
     [
@@ -171,8 +173,7 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
         "map" => AreaAsync(r, SendUpdatePlan.AreaMap, MapAsync),
         "points" => AreaAsync(r, SendUpdatePlan.AreaPoints, PointsAsync),
         "roster" => RosterUpdateAsync(r),
-        "briefing" when r.Job.Kind == SendJobKinds.Update => BriefingUpdateAsync(r),
-        "briefing" => Task.FromResult(new Result("No sections are marked for Tracking yet.", Skipped: true)),
+        "briefing" => BriefingAsync(r),
         "rename" => RenameUnitsAsync(r),
         "start" => StartUpdateAsync(r),
         "firstOrder" => FirstOrderAsync(r),
@@ -292,16 +293,50 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
 
     // ── Update: the Event briefing (#1066, T1) ──────────────────────────────────────────────────
 
-    private async Task<Result> BriefingUpdateAsync(Run r)
+    /// <summary>
+    /// The Event briefing, in the first send and in an update (#1249). It was an update-only part, so the first send
+    /// skipped it with a false reason and the phones had no briefing until the leader found "Send update". The
+    /// first send now sends what B01 marked "In the Event briefing", and says the real reason when it sends nothing.
+    /// </summary>
+    private async Task<Result> BriefingAsync(Run r)
     {
-        // The same sections the baseline counts (published, marked for Tracking, never "co-leaders only").
-        List<InfoSection> sections = await db.InfoSections.AsNoTracking()
-            .Where(s => s.FactionPlanId == r.Plan.Id && s.InTracking && s.PublishedAt != null && s.PublishedAudience != BriefingAudience.CoLeaders)
+        bool update = r.Job.Kind == SendJobKinds.Update;
+        List<InfoSection> marked = await db.InfoSections.AsNoTracking().Include(s => s.Attachments)
+            .Where(s => s.FactionPlanId == r.Plan.Id && s.InTracking && s.PublishedAudience != BriefingAudience.CoLeaders)
             .OrderBy(s => s.Order).ToListAsync(r.Ct);
+        // The same sections the baseline counts (published, marked for Tracking, never "co-leaders only").
+        List<InfoSection> sections = [.. marked.Where(s => s.PublishedAt != null)];
+
+        if (!update)
+        {
+            if (sections.Count == 0)
+                return new Result(marked.Count == 0
+                    ? "No section is marked \"In the Event briefing\". Mark one in the briefing editor, then send an update."
+                    : $"{Count(marked.Count, "section")} marked \"In the Event briefing\" but not published. Publish {(marked.Count == 1 ? "it" : "them")}, then send an update.", Skipped: true);
+            // An older Tracking has no briefing route. That must not stop the first send: say so and let an update carry it later.
+            if ((await tracking.ReadMetaAsync(r.Ct)) is { } m && !m.Features.Contains(TrackingFeatures.Briefing, StringComparer.OrdinalIgnoreCase))
+                return new Result("BLUFOR Tracking does not have the Event briefing yet. Send an update when it does.", Skipped: true);
+        }
+
+        // Tracking takes ONE list of files for the whole version, with no audience on a file. A file on a leaders-only
+        // section would therefore reach every player, so only files on sections for everyone are sent.
+        List<InfoSectionAttachment> wanted = [.. sections.Where(s => s.PublishedAudience == BriefingAudience.Everyone).SelectMany(s => s.Attachments)];
+        int held = sections.Where(s => s.PublishedAudience != BriefingAudience.Everyone).Sum(s => s.Attachments.Count);
+        List<Guid> fileIds = [];
+        foreach (InfoSectionAttachment a in wanted)
+        {
+            await using Stream stream = files.OpenRead(a.R2Key) ?? throw new StepFailure($"The file {a.FriendlyName} is missing in Planning. Upload it again in the briefing editor.");
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms, r.Ct);
+            TrackingBriefingFile up = await tracking.UploadBriefingFileAsync(r.Token, r.EventId, a.FriendlyName, a.ContentType, ms.ToArray(), r.Ct);
+            fileIds.Add(up.Id);
+        }
+
         List<BriefingSection> send = [.. sections.Select(s => new BriefingSection(s.PublishedTitle ?? s.Title, s.PublishedBodyMarkdown ?? "", s.PublishedAudience == BriefingAudience.Leaders ? "leaders" : "all"))];
-        TrackingBriefingVersion v = await tracking.PutBriefingAsync(r.Token, r.EventId, send, [], r.Ct);
-        AddDone(r, [SendUpdatePlan.AreaBriefing]);
-        return new Result($"Event briefing version {v.Version}: {Count(send.Count, "section")}");
+        TrackingBriefingVersion v = await tracking.PutBriefingAsync(r.Token, r.EventId, send, fileIds, r.Ct);
+        if (update) AddDone(r, [SendUpdatePlan.AreaBriefing]);
+        return new Result($"Event briefing version {v.Version}: {Count(send.Count, "section")}, {Count(fileIds.Count, "file")}"
+            + (held == 0 ? "" : $" · {Count(held, "file")} on leaders-only sections stay in Planning"));
     }
 
     private async Task<Result> RosterUpdateAsync(Run r)
@@ -447,7 +482,7 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
     {
         TrackingMetaAnswer? answer = await tracking.ReadMetaAsync(r.Ct);
         if (answer is null || !answer.Features.Contains(TrackingFeatures.PlanningLink, StringComparer.OrdinalIgnoreCase)) return null;
-        string url = $"{(config["Planning:PublicBaseUrl"] ?? "").TrimEnd('/')}/plan/plans/{r.Plan.Id:D}";
+        string url = PublicUrls.PlanPage(PublicUrls.PlanBase(config), r.Plan.Id);
         if (!url.StartsWith(TrackingCaps.PlanningUrlPrefix, StringComparison.Ordinal)) return null;
         string side = (r.Plan.ShortName ?? r.Plan.SideName).Trim();
         string eventName = r.Plan.EventName.Trim();

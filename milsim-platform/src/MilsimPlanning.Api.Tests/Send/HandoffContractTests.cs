@@ -5,6 +5,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using MilsimPlanning.Api.Data.Entities;
+using MilsimPlanning.Api.Files;
 using MilsimPlanning.Api.Send;
 using MilsimPlanning.Api.Tests.Core;
 using MilsimPlanning.Api.Tests.Fixtures;
@@ -345,6 +346,11 @@ public class HandoffContractTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
     [Fact]
     public async Task Row21_sending_into_an_owned_game_reads_back_as_the_same_game_and_a_foreign_game_is_refused()
     {
+        // A game the sender does not own is refused before anything starts. (First: once a side is sent, a send is refused as alreadySent, #1268.)
+        HttpResponseMessage res = await _owner.Client.PostAsJsonAsync($"api/plans/{_planId}/send", new { into = Guid.NewGuid().ToString() });
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await res.ReasonAsync()).Should().Be("notYourGame");
+
         Guid mine = _game.AddOwnedGame("Raven ahead of time", new DateTimeOffset(2026, 12, 12, 15, 0, 0, TimeSpan.Zero));
         await SendAndWaitAsync(new { into = mine.ToString() });
 
@@ -352,23 +358,19 @@ public class HandoffContractTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         Get("/events/mine").EnumerateArray().Should().ContainSingle().Which.GetProperty("ownerIsMe").GetBoolean().Should().BeTrue();
         RosterRead(mine).Single(m => m.Email == _owner.Email.ToLowerInvariant()).Role.Should().Be("FactionLeader");
         RosterRead(mine).Should().HaveCountGreaterThan(1, "control: the side's roster did go into that game");
-
-        // A game the sender does not own is refused before anything starts.
-        HttpResponseMessage res = await _owner.Client.PostAsJsonAsync($"api/plans/{_planId}/send", new { into = Guid.NewGuid().ToString() });
-        res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await res.ReasonAsync()).Should().Be("notYourGame");
     }
 
     [Fact]
     public async Task Row08_a_briefing_version_holds_what_a_player_may_read_and_never_a_co_leaders_section()
     {
         // Tracking has no GET route for the briefing yet, so the read is the version Tracking stored (the fake keeps
-        // the body of every PUT). The first send skips the briefing; a "Send update" carries it (#1066).
+        // the body of every PUT). With no section marked, the first send has no briefing to carry; a "Send update" carries it later (#1066).
         // Tracking's features are set BEFORE the first send: since #1215 that send reads /meta (for the Planning
         // link) and TrackingMeta caches the answer for 5 minutes, so a feature added after it is never seen.
         _f.TrackingApi.On("GET meta", 200, """{"apiVersion":"1.0.4","features":["me","joinCodes.kind","events.briefing"]}""");
         await SendAndWaitAsync();
-        _game.Briefings.Should().BeEmpty("the first send does not carry a briefing");
+        _game.Briefings.Should().BeEmpty("no section is marked for Tracking yet, so the first send has no briefing to put");
+        (await BriefingStepAsync()).GetProperty("detail").GetString().Should().Contain("No section is marked", "the part says the real reason (#1249)");
 
         await _f.DbAsync(async db =>
         {
@@ -389,6 +391,80 @@ public class HandoffContractTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         stored.Should().Contain("Gate 06:30", "a section for everyone is in the version");
         stored.Should().NotContain("COLEADER-SECRET", "a co-leaders section never leaves Planning");
         (await _f.DbAsync(db => db.InfoSections.CountAsync(s => s.FactionPlanId == _planId && s.PublishedAudience == BriefingAudience.CoLeaders))).Should().Be(1, "control: the co-leaders section exists in Planning");
+    }
+
+    private async Task<JsonElement> BriefingStepAsync()
+    {
+        JsonElement job = await (await _owner.Client.GetAsync($"api/plans/{_planId}/send")).JsonAsync();
+        return job.GetProperty("steps").EnumerateArray().Single(x => x.GetProperty("key").GetString() == "briefing").Clone();
+    }
+
+    /// <summary>A published section marked for Tracking, with optional files saved in Planning's own store.</summary>
+    private async Task SectionAsync(string title, string body, BriefingAudience audience, bool published, params string[] fileNames)
+    {
+        LocalFileService store = _f.Services.GetRequiredService<LocalFileService>();
+        var section = new InfoSection
+        {
+            Id = Guid.NewGuid(), FactionPlanId = _planId, Title = title, BodyMarkdown = body, Audience = audience, InTracking = true, Order = 1,
+            PublishedTitle = published ? title : null, PublishedBodyMarkdown = published ? body : null, PublishedAudience = audience, PublishedAt = published ? DateTimeOffset.UtcNow : null,
+        };
+        foreach (string name in fileNames)
+        {
+            string key = LocalFileService.Key(_planId, section.Id, Guid.NewGuid(), name);
+            await store.SaveAsync(key, new MemoryStream([1, 2, 3, 4]), default);
+            section.Attachments.Add(new InfoSectionAttachment { Id = Guid.NewGuid(), R2Key = key, FriendlyName = name, ContentType = "application/pdf", FileSizeBytes = 4 });
+        }
+        await _f.DbAsync(async db => { db.InfoSections.Add(section); await db.SaveChangesAsync(); return 0; });
+    }
+
+    [Fact]
+    public async Task The_first_send_carries_the_marked_briefing_and_its_files_and_names_the_version()
+    {
+        _f.TrackingApi.On("GET meta", 200, """{"apiVersion":"1.0.4","features":["me","joinCodes.kind","events.briefing"]}""");
+        await SectionAsync("Schedule", "Gate 06:30", BriefingAudience.Everyone, published: true, "map.pdf");
+        await SendAndWaitAsync();
+
+        string stored = _game.Briefings.Should().ContainSingle("the first send puts the briefing (#1249)").Which;
+        stored.Should().Contain("Gate 06:30");
+        _game.BriefingFiles.Should().Equal("map.pdf");
+        stored.Should().Contain("00000001", "the PUT names the uploaded file");
+        (await BriefingStepAsync()).GetProperty("detail").GetString().Should().Contain("version 1").And.Contain("1 file");
+    }
+
+    [Fact]
+    public async Task The_first_send_keeps_a_file_on_a_leaders_only_section_in_Planning()
+    {
+        _f.TrackingApi.On("GET meta", 200, """{"apiVersion":"1.0.4","features":["me","joinCodes.kind","events.briefing"]}""");
+        await SectionAsync("Leaders plan", "LEADERS-TEXT", BriefingAudience.Leaders, published: true, "leaders-only.pdf");
+        await SendAndWaitAsync();
+
+        _game.Briefings.Should().ContainSingle().Which.Should().Contain("LEADERS-TEXT").And.Contain("leaders");
+        _game.BriefingFiles.Should().BeEmpty("Tracking has one file list for the whole version, so a leaders-only file would reach every player");
+        (await BriefingStepAsync()).GetProperty("detail").GetString().Should().Contain("stay in Planning");
+    }
+
+    [Fact]
+    public async Task The_first_send_says_when_a_marked_section_is_not_published_and_sends_no_briefing()
+    {
+        _f.TrackingApi.On("GET meta", 200, """{"apiVersion":"1.0.4","features":["me","joinCodes.kind","events.briefing"]}""");
+        await SectionAsync("Draft", "not yet", BriefingAudience.Everyone, published: false);
+        await SendAndWaitAsync();
+
+        _game.Briefings.Should().BeEmpty();
+        JsonElement step = await BriefingStepAsync();
+        step.GetProperty("state").GetString().Should().Be("skipped");
+        step.GetProperty("detail").GetString().Should().Contain("not published");
+    }
+
+    [Fact]
+    public async Task The_first_send_does_not_stop_when_Tracking_has_no_briefing_route()
+    {
+        _f.TrackingApi.On("GET meta", 200, """{"apiVersion":"1.0.4","features":["me","joinCodes.kind"]}""");
+        await SectionAsync("Schedule", "Gate 06:30", BriefingAudience.Everyone, published: true);
+        await SendAndWaitAsync();   // fails the test if the job stops
+
+        _game.Briefings.Should().BeEmpty();
+        (await BriefingStepAsync()).GetProperty("detail").GetString().Should().Contain("does not have the Event briefing");
     }
 
     [Fact]
