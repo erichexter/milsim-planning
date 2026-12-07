@@ -55,4 +55,14 @@ pass "the release path reads back the state it wrote, and says the release is li
 grep -q 'PLANNING_STATE_DIR' "$SCRIPT" || fail "PLANNING_STATE_DIR override is gone; this test would silently test nothing"
 pass "the scratch overrides this test depends on are still there"
 
-echo "publish-state: 3 checks passed"
+# ── 4. The image build still gets its token (#1046) ────────────────────────────────────────────
+# Read from the script, because this test stops at the uploads check long before docker runs. The web
+# build installs a private package; a `docker build` without the secret fails deep inside pnpm.
+build_line="$(grep -n '^docker build' "$SCRIPT" || true)"
+[ -n "$build_line" ] || fail "no 'docker build' line found in publish.sh; this check would test nothing"
+echo "$build_line" | grep -q -- '--secret id=node_auth_token,env=NODE_AUTH_TOKEN' \
+  || fail "publish.sh's docker build no longer passes the node_auth_token secret"
+grep -q 'NODE_AUTH_TOKEN:-' "$SCRIPT" || fail "publish.sh no longer refuses early when NODE_AUTH_TOKEN is unset"
+pass "the image build passes the package token as a secret and refuses without one"
+
+echo "publish-state: 4 checks passed"

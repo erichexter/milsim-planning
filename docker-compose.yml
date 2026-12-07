@@ -56,7 +56,12 @@ services:
     mem_limit: 96m
 
   planning:
-    build: .
+    build:
+      context: .
+      # The web build installs a private package (#1046). Export NODE_AUTH_TOKEN (a token with read:packages)
+      # before `docker compose up --build`. It reaches the build as a secret, not as a build argument.
+      secrets:
+        - node_auth_token
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__DefaultConnection: "Host=planning-pg;Port=5432;Database=planning_dev;Username=planning;Password=planning-dev"
@@ -94,3 +99,7 @@ volumes:
   planning-files:
   planning-keys:
   pgdata:
+
+secrets:
+  node_auth_token:
+    environment: NODE_AUTH_TOKEN

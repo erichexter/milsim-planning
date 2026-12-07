@@ -127,7 +127,10 @@ git -C "$REPO" fetch --quiet origin
 sha="$(git -C "$REPO" rev-parse --short=12 "$ref^{commit}")"
 src="$(mktemp -d)"; trap 'rm -rf "$src"' EXIT
 git -C "$REPO" archive "$sha" | tar -x -C "$src"
-docker build --quiet -t "blufor-planning:$sha" "$src" >/dev/null
+# The web build installs a private package (@erichexter/map-editor, #1046). The token reaches the build as a
+# BuildKit secret, never as an argument or in a layer. Export NODE_AUTH_TOKEN (read:packages) first.
+[ -n "${NODE_AUTH_TOKEN:-}" ] || { echo "NODE_AUTH_TOKEN is not set. The web build needs a token with read:packages to install @erichexter/map-editor." >&2; exit 8; }
+docker build --quiet --secret id=node_auth_token,env=NODE_AUTH_TOKEN -t "blufor-planning:$sha" "$src" >/dev/null
 echo "Built blufor-planning:$sha"
 [ "$dry" = 1 ] && { echo "Dry run: built only."; exit 0; }
 

@@ -8,7 +8,7 @@ import type { RequestTransformFunction } from 'maplibre-gl'; // PLANNING CHANGE:
 import maplibregl from './maplibre'; // PLANNING CHANGE: the CSP build, see maplibre.ts
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { BASES, EVENT_MAP, isBasemapLayer, withEventMap } from './basemaps';
-import { ringCenter } from './eventBasemapForm';
+import { ringCenter } from '@erichexter/map-editor/map/eventBasemapForm'; // PLANNING CHANGE: from the package, same file
 import BaseLayerPanel from './BaseLayerPanel';
 // PLANNING CHANGE: type-only imports (Planning compiles with verbatimModuleSyntax).
 import { api, ApiError, type PlanningAudience, type PlanningPoi, type UnitChoice, type EventBasemap, type GeoPolygon, type GridConfig, type GridLabelPlacement, type GridLabelSize, type GridMode, type Route, type Zone, type ZoneType, type Structure, type Street } from './api';
@@ -17,7 +17,7 @@ import {
   setRouteLayers, RouteMarkers, setZoneLayers, ZoneMarkers,
   setStructureLayers, StructureMarkers, setStreetLayers, StreetMarkers,
 } from './ao';
-import { OBJECTIVE_STATES, objectiveStateName, AFFILIATIONS, affiliationRingHex, type AffiliationName } from './objectiveState'; // PLANNING CHANGE: type-only
+import { OBJECTIVE_STATES, objectiveStateName, AFFILIATIONS, affiliationRingHex, type AffiliationName } from '@erichexter/map-editor/objectiveState'; // PLANNING CHANGE: type-only, and from the package
 
 // Webmap editor (E3 / WEB-5): faction leader builds the gameplan. Base = free rasters (no key). POIs
 // from a symbology set (leader picks the color). WEB-5 adds two leader-authored, event-scoped layers,
