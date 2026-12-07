@@ -549,6 +549,13 @@ namespace MilsimPlanning.Api.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Audience")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("everyone");
+
                     b.Property<string>("Body")
                         .IsRequired()
                         .HasColumnType("text");

@@ -231,7 +231,10 @@ public class AppDbContext : DbContext
         });
 
         builder.Entity<NotificationBlast>(e =>
-            e.HasOne(b => b.FactionPlan).WithMany(f => f.NotificationBlasts).HasForeignKey(b => b.FactionPlanId).OnDelete(DeleteBehavior.Cascade));
+        {
+            e.HasOne(b => b.FactionPlan).WithMany(f => f.NotificationBlasts).HasForeignKey(b => b.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(b => b.Audience).HasMaxLength(20).HasDefaultValue("everyone");
+        });
 
         // ── Change requests ──────────────────────────────────────────────────
         builder.Entity<RosterChangeRequest>(e =>
