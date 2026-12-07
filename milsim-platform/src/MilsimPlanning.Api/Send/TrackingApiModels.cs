@@ -142,4 +142,10 @@ public static class TrackingFeatures
 
     /// <summary>T5 (BUILD-PLAN section 4): <c>PUT /events/{id}/units/{wire}</c>. Until /meta lists it, G06 greys out a unit rename.</summary>
     public const string UnitsRename = "units.rename";
+
+    /// <summary>
+    /// T11 (BUILD-PLAN section 4, optional): <c>PUT /events/{id}/members/{wire}/role</c>, which changes ONLY the role.
+    /// Without it a role change goes by roster import with the unit and callsign Tracking has now, so it still works.
+    /// </summary>
+    public const string MembersRole = "members.role";
 }
