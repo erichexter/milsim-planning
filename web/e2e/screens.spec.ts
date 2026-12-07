@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
-import { BARON } from './fixture'
+import { BARON, VIPER } from './fixture'
 
 /* THE SCREENSHOT HARNESS (#985).
  *
@@ -378,7 +378,9 @@ for (const { w, h } of WIDTHS) {
      * shows the no-access card, which is the board. It is a desktop board, so it shoots at 1440. */
     test('E03 no access for a unit leader', async ({ page }) => {
       test.skip(!wanted('E03'), 'not in SHOTS_BOARDS')
-      await signIn(page)
+      /* VIPER, not the default BARON: BARON is staff, so the edit route opens for him and the
+         no-access card the board shows never renders. */
+      await signIn(page, VIPER.email, VIPER.password)
       await page.goto('/plan/plans')
 
       const planId = await page.evaluate(async () => {
@@ -477,7 +479,7 @@ for (const { w, h } of WIDTHS) {
            * a word. This harness must not depend on that being fixed, and must not hide it. */
           const seen = await fetch(`/plan/api/plans/${id}/recruiting/places`, { headers: auth })
           if (seen.ok) {
-            const view = await seen.json()
+            const view = (await seen.json()) as { places?: { status: unknown; name: unknown }[] }
             const open = new Set(
               (view.places ?? [])
                 .filter((x) => String(x.status).toLowerCase() === 'open')
@@ -766,7 +768,9 @@ for (const { w, h } of WIDTHS) {
       const planId = await ravenPlan(page)
       await page.goto(`/plan/plans/${planId}/units`)
       await expect(page.getByTestId('units-page')).toBeVisible()
-      await page.getByTestId('not-assigned').locator('[data-testid^="move-"]').first().click()
+      /* A player's own button is move-<id>. The "Move all" select is move-all-<club> and comes
+         first in the column, so a bare "move-" prefix clicks that select and opens no menu. */
+      await page.getByTestId('not-assigned').locator('[data-testid^="move-"]:not([data-testid^="move-all-"])').first().click()
       await expect(page.getByTestId(w < 768 ? 'move-sheet' : 'move-menu')).toBeVisible()
       await shot(page, 'H02', w)
     })
@@ -1160,6 +1164,7 @@ for (const { w, h } of WIDTHS) {
       await page.goto('/plan/')
       await page.evaluate(() => { window.localStorage.clear() })
 
+      const slug = 'raven-kestrel-ridge'
       await page.goto(`/plan/join/${slug}`)
       await expect(page.getByTestId('join-page')).toBeVisible()
 
