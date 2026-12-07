@@ -28,6 +28,16 @@
       "callsign": "ATLAS",
       "role": "Co-leader",
       "note": "Kept clear of the sign-in screens so a test that deliberately locks an account does not strand the others."
+    },
+    {
+      "key": "VIPER",
+      "id": "33333333-3333-4333-8333-333333333333",
+      "email": "dana.ruiz@example.com",
+      "password": "raven-viper-2026",
+      "displayName": "Dana Ruiz",
+      "callsign": "VIPER",
+      "role": "Squad leader",
+      "note": "A unit leader, not staff. Signs in to shoot E03 (#1009): a squad leader opens an edit route and sees the no-access card."
     }
   ],
   "plans": [

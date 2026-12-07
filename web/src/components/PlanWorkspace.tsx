@@ -1,0 +1,227 @@
+import { type ReactNode } from 'react'
+import { Link, NavLink, Outlet, useParams } from 'react-router'
+import { useQuery } from '@tanstack/react-query'
+import {
+  BookOpen,
+  ChevronLeft,
+  Home,
+  Layers,
+  Map,
+  Megaphone,
+  Radio,
+  Settings,
+  Send,
+  Users,
+  UserPlus,
+  type LucideIcon,
+} from 'lucide-react'
+import { Note } from './ui'
+import { NoAccessCard } from './PlanNoAccess'
+import { PlanContext, usePlan } from '@/hooks/usePlan'
+import { get, ApiError, type OverviewView } from '@/lib/api'
+import { cn } from '@/lib/utils'
+
+/**
+ * The faction workspace shell (E01/E02, #1009): the sidebar on a desktop, a tab strip on a phone, and
+ * the plan sub-page inside it. Every plan page lands here, so the chrome around Recruiting, Roster and
+ * the overview is one component.
+ *
+ * It loads the overview once and shares it through {@link PlanContext}, so the sidebar's change-request
+ * badge and the Overview page read the same numbers from one request. Anyone on the side may open it
+ * (the API answers Player and above); editing routes guard themselves with {@link RequireStaff}.
+ */
+
+type NavItem = { to: string; label: string; icon: LucideIcon; end?: boolean }
+
+/* M1a ships Overview, Recruiting and Roster. The later features (Change requests, Units, Briefing,
+ * Map, Radio, Announcements, Send to Tracking) are drawn on the board but not built yet, so they are
+ * left out until the issue that builds each adds its row here — the same rule the readiness panel
+ * follows (#1009 acceptance: "later features hidden until they exist"). */
+const NAV: NavItem[] = [
+  { to: '', label: 'Overview', icon: Home, end: true },
+  { to: 'recruiting', label: 'Recruiting', icon: UserPlus },
+  { to: 'roster', label: 'Roster', icon: Users },
+]
+
+/** Drawn greyed, not linked: it tells a leader the feature is coming without offering a dead link. */
+const SOON: { label: string; icon: LucideIcon }[] = [
+  { label: 'Units', icon: Layers },
+  { label: 'Briefing', icon: BookOpen },
+  { label: 'Map', icon: Map },
+  { label: 'Radio', icon: Radio },
+  { label: 'Announcements', icon: Megaphone },
+]
+
+export function PlanWorkspace() {
+  const { planId = '' } = useParams()
+  const { data, isError, error } = useQuery({
+    queryKey: ['overview', planId],
+    queryFn: () => get<OverviewView>(`/plans/${planId}/overview`),
+    enabled: !!planId,
+    // The shell stays mounted across the plan's sub-pages, so one fetch serves them all. A mutation
+    // on another page invalidates this key when it changes a count.
+    staleTime: 15_000,
+  })
+
+  if (isError) {
+    const notFound = error instanceof ApiError && error.status === 404
+    return (
+      <main className="mx-auto w-full max-w-[1120px] px-4 pb-16 pt-8 md:px-6 md:pt-10">
+        <Note tone="error">
+          {notFound ? 'This plan does not exist, or you are not on it.' : 'The plan could not be loaded.'}
+        </Note>
+      </main>
+    )
+  }
+  if (!data) return <div data-testid="plan-loading" className="h-40" aria-busy="true" aria-label="Loading the plan" />
+
+  return (
+    <PlanContext.Provider value={data}>
+      <div className="mx-auto flex w-full max-w-[1320px] flex-col md:flex-row">
+        <PlanSidebar planId={planId} view={data} />
+        <PlanTabs planId={planId} view={data} />
+        <div className="min-w-0 flex-1">
+          <Outlet />
+        </div>
+      </div>
+    </PlanContext.Provider>
+  )
+}
+
+function statusChip(status: OverviewView['facts']['status']) {
+  switch (status) {
+    case 'Recruiting':
+      return { label: 'Recruiting', dot: 'bg-link', text: 'text-link' }
+    case 'InTracking':
+      return { label: 'In Tracking', dot: 'bg-ok', text: 'text-ok' }
+    case 'Ended':
+      return { label: 'Ended', dot: 'bg-muted', text: 'text-muted' }
+    default:
+      return { label: 'Draft', dot: 'bg-muted', text: 'text-muted' }
+  }
+}
+
+function PlanSidebar({ planId, view }: { planId: string; view: OverviewView }) {
+  const chip = statusChip(view.facts.status)
+  const link = (to: string) => (to ? `/plans/${planId}/${to}` : `/plans/${planId}`)
+
+  return (
+    <aside className="sticky top-14 hidden h-[calc(100vh-56px)] w-60 shrink-0 flex-col gap-1 overflow-y-auto border-r border-line px-3 py-5 md:flex">
+      <Link to="/plans" className="mb-2 flex items-center gap-1 px-2 text-[13px] text-muted no-underline hover:text-fg">
+        <ChevronLeft size={14} aria-hidden /> My plans
+      </Link>
+      <div className="mb-3 border-l-2 px-2" style={{ borderColor: view.facts.sideColor }}>
+        <div className="truncate text-[15px] font-bold leading-tight">{view.facts.sideName}</div>
+        <div className="truncate text-[12px] text-muted">BLUFOR · {view.facts.eventName}</div>
+        <span className={cn('mt-1.5 inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide', chip.text)}>
+          <span className={cn('h-1.5 w-1.5 rounded-full', chip.dot)} aria-hidden /> {chip.label}
+        </span>
+      </div>
+
+      {NAV.map(({ to, label, icon: Icon, end }) => (
+        <NavLink
+          key={label}
+          to={link(to)}
+          end={end}
+          className={({ isActive }) =>
+            cn(
+              'flex items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-[14px] no-underline',
+              isActive ? 'bg-raised font-semibold text-fg' : 'text-muted hover:bg-raised hover:text-fg',
+            )
+          }
+        >
+          <Icon size={17} aria-hidden /> {label}
+        </NavLink>
+      ))}
+
+      {SOON.map(({ label, icon: Icon }) => (
+        <span
+          key={label}
+          className="flex cursor-default items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-[14px] text-muted/45"
+          title="Coming soon"
+        >
+          <Icon size={17} aria-hidden /> {label}
+        </span>
+      ))}
+
+      <span
+        className="mt-1 flex cursor-default items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-[14px] font-semibold text-muted/45"
+        title="Coming soon"
+      >
+        <Send size={17} aria-hidden /> Send to Tracking
+      </span>
+
+      <div className="mt-auto border-t border-line pt-2">
+        <NavLink
+          to={link('settings')}
+          className={({ isActive }) =>
+            cn(
+              'flex items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-[14px] no-underline',
+              isActive ? 'bg-raised font-semibold text-fg' : 'text-muted hover:bg-raised hover:text-fg',
+            )
+          }
+        >
+          <Settings size={17} aria-hidden /> Faction settings
+        </NavLink>
+      </div>
+    </aside>
+  )
+}
+
+/** The phone tab strip (E02). The plan title block, then a scrolling row of the built sections. */
+function PlanTabs({ planId, view }: { planId: string; view: OverviewView }) {
+  const chip = statusChip(view.facts.status)
+  const link = (to: string) => (to ? `/plans/${planId}/${to}` : `/plans/${planId}`)
+  return (
+    <div className="border-b border-line px-4 pt-4 md:hidden">
+      <div className="border-l-2 pl-2.5" style={{ borderColor: view.facts.sideColor }}>
+        <h1 className="text-[20px] font-bold leading-tight">{view.facts.sideName}</h1>
+        <p className="truncate text-[12.5px] text-muted">BLUFOR · {view.facts.eventName}</p>
+        <span className={cn('mt-1 inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide', chip.text)}>
+          <span className={cn('h-1.5 w-1.5 rounded-full', chip.dot)} aria-hidden /> {chip.label}
+        </span>
+      </div>
+      <nav aria-label="Plan sections" className="mt-3 flex gap-5 overflow-x-auto">
+        {NAV.map(({ to, label, end }) => (
+          <NavLink
+            key={label}
+            to={link(to)}
+            end={end}
+            className={({ isActive }) =>
+              cn(
+                'whitespace-nowrap border-b-2 pb-2 text-[15px] no-underline',
+                isActive ? 'border-button font-semibold text-fg' : 'border-transparent text-muted',
+              )
+            }
+          >
+            {label}
+          </NavLink>
+        ))}
+        <span className="whitespace-nowrap border-b-2 border-transparent pb-2 text-[15px] text-muted/45">Units</span>
+      </nav>
+    </div>
+  )
+}
+
+/**
+ * E03. An edit route open to a unit leader shows the "Roster editing is for BARON and his co-leaders"
+ * card instead of the editor. The overview already told us the reader's role, so this never flashes the
+ * editor first. Owners and co-leaders pass straight through.
+ */
+export function RequireStaff({ children }: { children: ReactNode }) {
+  const view = usePlan()
+  if (view.myRole === 'owner' || view.myRole === 'coLeader') return <>{children}</>
+  return <PlanNoAccess view={view} />
+}
+
+function PlanNoAccess({ view }: { view: OverviewView }) {
+  // Lazy import keeps the card next to the guard without a separate module to wire up.
+  const owner = view.leaders.find((l) => l.roleLabel === 'Faction leader')
+  const ownerName = owner?.callsign ?? firstName(owner?.name) ?? 'the faction leader'
+  return <NoAccessCard shortName={view.facts.shortName} sideName={view.facts.sideName} ownerName={ownerName} myRole={view.myRole} />
+}
+
+function firstName(name?: string) {
+  if (!name) return undefined
+  return name.split(/\s+/)[0]
+}

@@ -22,6 +22,8 @@ import { CoLeaderInvitePage } from '@/pages/CoLeaderInvitePage'
 import { FactionSettingsPage } from '@/pages/FactionSettingsPage'
 import { RecruitingPage } from '@/pages/RecruitingPage'
 import { RosterPage } from '@/pages/RosterPage'
+import { OverviewPage } from '@/pages/OverviewPage'
+import { PlanWorkspace, RequireStaff } from '@/components/PlanWorkspace'
 import { ChangeRequestsPage } from '@/pages/ChangeRequestsPage'
 import { RequestChangePage } from '@/pages/RequestChangePage'
 import { RadioPage } from '@/pages/RadioPage'
@@ -70,24 +72,34 @@ export const routes: RouteObject[] = [
           { path: '/plans/new', element: <PlanStepEventPage /> },
           /* C02, step 2 (#994). This is where the plan is made: the API needs a side name. */
           { path: '/plans/new/side', element: <PlanStepSidePage /> },
-          /* S03 (#1010). The plan sidebar around it is #1009's. */
-          { path: '/plans/:planId/settings', element: <FactionSettingsPage /> },
-          /* Recruiting E04 (#1003). The plan sidebar around it is #1009's, so this is the panel
-           * on its own until that lands. */
-          { path: '/plans/:planId/recruiting', element: <RecruitingPage /> },
-          /* C03b (#1002). The plan sidebar around it is #1009's. */
-          { path: '/plans/:planId/recruiting/places', element: <PlacesToClaimPage /> },
-          { path: '/plans/:planId/roster', element: <RosterPage /> },
-          /* R05 (#1038). The plan sidebar around it is #1009's. */
-          { path: '/plans/:planId/change-requests', element: <ChangeRequestsPage /> },
-          /* The player's "Ask to change squad" (#1038, P08). The player home that links here is #1037's. */
-          { path: '/plans/:planId/request-change', element: <RequestChangePage /> },
-          /* CM2 (#1032). The plan sidebar around it is #1009's. */
-          { path: '/plans/:planId/radio', element: <RadioPage /> },
-          /* CM1 (#1034). The plan sidebar around it is #1009's. */
-          { path: '/plans/:planId/announcements', element: <AnnouncementsPage /> },
-          /* MP2, the map editor (#1028): Tracking's editor, vendored, saving to Planning. */
-          { path: '/plans/:planId/map/edit', element: <MapEditorPage /> },
+          /* The faction workspace (#1009): the sidebar on a desktop, tabs on a phone, and the
+           * plan sub-page inside it. The overview (E01/E02) is the index. Edit routes guard
+           * themselves with RequireStaff, which shows E03 to a unit leader. */
+          {
+            path: '/plans/:planId',
+            element: <PlanWorkspace />,
+            children: [
+              { index: true, element: <OverviewPage /> },
+              /* Recruiting E04 (#1003) and C03b places (#1002): staff only (E03 for a unit leader). */
+              { path: 'recruiting', element: <RequireStaff><RecruitingPage /></RequireStaff> },
+              { path: 'recruiting/places', element: <RequireStaff><PlacesToClaimPage /></RequireStaff> },
+              /* Roster view (R01): anyone on the side may read it, so no guard. */
+              { path: 'roster', element: <RosterPage /> },
+              /* S03 (#1010): staff only. */
+              { path: 'settings', element: <RequireStaff><FactionSettingsPage /></RequireStaff> },
+              /* CM2 (#1032): a player reads their own nets, so no guard; the page hides editing. */
+              { path: 'radio', element: <RadioPage /> },
+              /* CM1 (#1034): a player reads the announcements sent to them, so no guard. */
+              { path: 'announcements', element: <AnnouncementsPage /> },
+              /* R05 (#1038): unit leaders see their own unit's requests, so no staff guard; the API
+               * refuses a plain player and the page shows that. */
+              { path: 'change-requests', element: <ChangeRequestsPage /> },
+              /* P08 (#1038): the player's "Ask to change squad". */
+              { path: 'request-change', element: <RequestChangePage /> },
+              /* MP2, the map editor (#1028): Tracking's editor, vendored, saving to Planning. Staff only. */
+              { path: 'map/edit', element: <RequireStaff><MapEditorPage /></RequireStaff> },
+            ],
+          },
           { path: '/confirm-email', element: <ConfirmEmailPage /> },
           { path: '/settings', element: <Navigate to="/settings/account" replace /> },
           { path: '/settings/account', element: <AccountSettingsPage /> },
