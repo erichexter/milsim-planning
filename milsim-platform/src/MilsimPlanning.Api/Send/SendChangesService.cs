@@ -30,7 +30,8 @@ public sealed class SendChangesService(AppDbContext db, IPlanAccess access, ICur
 {
     /// <summary>The list as a leader may use it now: the plain diff, then the rows Tracking's /meta turns on or off (#1066).</summary>
     public async Task<List<SendChange>> ListAsync(SentState then, SentState now, string side, CancellationToken ct) =>
-        SendDiff.Gate(SendDiff.Compute(then, now, side), await meta.SupportsAsync(TrackingFeatures.UnitsRename, ct), await meta.SupportsAsync(TrackingFeatures.Briefing, ct), side);
+        SendDiff.Gate(SendDiff.Compute(then, now, side), await meta.SupportsAsync(TrackingFeatures.UnitsRename, ct), await meta.SupportsAsync(TrackingFeatures.Briefing, ct), side,
+            await meta.SupportsAsync(TrackingFeatures.MembersRole, ct));
 
     public async Task<SendChangesView> ChangesAsync(Guid planId, CancellationToken ct)
     {
