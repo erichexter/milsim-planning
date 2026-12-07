@@ -237,6 +237,10 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
             new { x = 0.0, y = 1000.0, latE7 = 302_400_000, lonE7 = -977_600_000 } } },
         ["PUT api/plans/{planId:guid}/map/trace/opacity"] = _ => new { opacityPct = 40 },
         ["DELETE api/plans/{planId:guid}/map/trace"] = _ => null,
+        /* The sender's Tracking token (#1049). No body: the plan is the route and the sender is the
+         * caller. A stranger and a player are refused before any call to Tracking is made. */
+        ["POST api/plans/{planId:guid}/send/token"] = _ => null,
+        ["DELETE api/plans/{planId:guid}/send/token"] = _ => null,
         // C06 (#1039): from the owner's other plan, briefing only (the seed plan already has units).
         ["POST api/plans/{planId:guid}/copy-from"] = s => new { sourcePlanId = s.CopySourceId, units = false, briefing = true, radioNets = false },
         // Radio nets (#1032): legal channels, so a 400 cannot pass as a refusal.

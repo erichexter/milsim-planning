@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace MilsimPlanning.Api.Send;
 
 /// <summary>
@@ -8,6 +11,7 @@ namespace MilsimPlanning.Api.Send;
 /// message or a string interpolation that names the token therefore shows no secret. (#1049: a token
 /// never goes to a log.)</para>
 /// </summary>
+[JsonConverter(typeof(TrackingTokenJsonConverter))]
 public readonly struct TrackingToken
 {
     private readonly string? _value;
@@ -22,6 +26,19 @@ public readonly struct TrackingToken
     public string Bearer => _value ?? throw new InvalidOperationException("This is not a Tracking token.");
 
     public override string ToString() => "[Tracking token]";
+}
+
+/// <summary>
+/// Reads a token out of Tracking's answer, and REFUSES to write one: a token that reaches a serializer
+/// is on its way to a log, a response or a database column, none of which may hold it as text.
+/// </summary>
+public sealed class TrackingTokenJsonConverter : JsonConverter<TrackingToken>
+{
+    public override TrackingToken Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        new(reader.GetString() ?? throw new JsonException("A token was expected."));
+
+    public override void Write(Utf8JsonWriter writer, TrackingToken value, JsonSerializerOptions options) =>
+        throw new NotSupportedException("A Tracking token is never written out.");
 }
 
 /// <summary>

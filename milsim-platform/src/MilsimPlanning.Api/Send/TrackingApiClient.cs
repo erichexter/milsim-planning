@@ -75,6 +75,12 @@ public interface ITrackingApi
 
     /// <summary>Tracking's /meta feature list; null when Tracking could not be asked.</summary>
     Task<TrackingMetaAnswer?> ReadMetaAsync(CancellationToken ct);
+
+    // The sender's personal API token (#1049). Tracking refuses all three to an API token (403 under
+    // /auth), so each takes the sender's interactive SESSION token.
+    Task<TrackingApiTokenMade> CreateApiTokenAsync(TrackingToken session, string name, string scope, CancellationToken ct);
+    Task<IReadOnlyList<TrackingApiTokenInfo>> ListApiTokensAsync(TrackingToken session, CancellationToken ct);
+    Task RevokeApiTokenAsync(TrackingToken session, Guid tokenId, CancellationToken ct);
 }
 
 public sealed class TrackingApiClient(HttpClient http, TrackingMeta meta, TrackingApiOptions options) : ITrackingApi
@@ -285,6 +291,35 @@ public sealed class TrackingApiClient(HttpClient http, TrackingMeta meta, Tracki
     }
 
     public Task<TrackingMetaAnswer?> ReadMetaAsync(CancellationToken ct) => meta.ReadAsync(ct);
+
+    // ── The sender's API token (#1049) ──────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Tracking allows 50 active tokens for each account. Its refusal is a 400 with only an error text
+    /// ("you already have 50 active tokens; revoke one first") and no reason, so that text is turned
+    /// into the reason <c>tokenLimit</c> here, and nobody downstream has to match a sentence.
+    /// </summary>
+    public async Task<TrackingApiTokenMade> CreateApiTokenAsync(TrackingToken session, string name, string scope, CancellationToken ct)
+    {
+        TrackingCapException.ThrowIf([
+            TrackingCaps.Required("name", name, TrackingCaps.TokenNameMax, "the token a name"),
+            TrackingCaps.OneOf("scope", scope, ["read", "write"]),
+        ]);
+        try
+        {
+            return await SendAsync<TrackingApiTokenMade>(HttpMethod.Post, "auth/tokens", session, new { name = name.Trim(), scope = scope.Trim().ToLowerInvariant() }, ct);
+        }
+        catch (TrackingApiException ex) when (ex is { Status: 400, Reason: null } && ex.Message.Contains("active tokens", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new TrackingApiException(400, "tokenLimit", ex.Message);
+        }
+    }
+
+    public Task<IReadOnlyList<TrackingApiTokenInfo>> ListApiTokensAsync(TrackingToken session, CancellationToken ct) =>
+        SendAsync<IReadOnlyList<TrackingApiTokenInfo>>(HttpMethod.Get, "auth/tokens", session, null, ct);
+
+    public Task RevokeApiTokenAsync(TrackingToken session, Guid tokenId, CancellationToken ct) =>
+        SendAsync<JsonElement?>(HttpMethod.Delete, $"auth/tokens/{tokenId}", session, null, ct);
 
     // ── Plumbing ────────────────────────────────────────────────────────────────────────────────
 

@@ -100,6 +100,18 @@ public static class TrackingFixtures
     public const string Meta = """{"apiVersion":"1.0.3","features":["join.authenticated","joinCodes.kind","events.mine.details","me"]}""";
     public const string MetaWithBriefing = """{"apiVersion":"1.0.4","features":["joinCodes.kind","me","events.briefing"]}""";
 
+    // POST /auth/tokens and GET /auth/tokens (ApiTokens.cs at 10db35a). The secret is in the create answer once.
+    public const string ApiTokenSecret = "bft_0123456789abcdef0123456789abcdef";
+    public const string ApiTokenId = "8a1f6a52-4a9e-4d1d-9a3e-0c6f1f0a6006";
+    public const string ApiTokenMade = $$$"""
+        {"id":"{{{ApiTokenId}}}","name":"BLUFOR Planning: Task Force Raven · OP: KESTREL RIDGE","scope":"write","hint":"cdef",
+         "createdAt":"2026-12-07T01:00:00+00:00","token":"{{{ApiTokenSecret}}}"}
+        """;
+    public const string ApiTokenList = $$$"""
+        [{"id":"{{{ApiTokenId}}}","name":"BLUFOR Planning: Task Force Raven · OP: KESTREL RIDGE","scope":"write","hint":"cdef",
+          "createdAt":"2026-12-07T01:00:00+00:00","lastUsedAt":null,"revokedAt":null}]
+        """;
+
     // T1 (BUILD-PLAN section 4). No Tracking source to check these against.
     public const string BriefingVersion = """{"version":1,"publishedAt":"2026-12-07T02:00:00+00:00"}""";
     public const string BriefingFile = """{"id":"6f1f6a52-4a9e-4d1d-9a3e-0c6f1f0a5005","name":"map.pdf","contentType":"application/pdf","sizeBytes":4,"sha256":"abc123"}""";
