@@ -237,8 +237,8 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
     private static readonly HashSet<string> PlayerMay = new(StringComparer.Ordinal)
     {
         "GET api/plans/{planId:guid}",
-        // A unit leader views the side's overview (E01/E02, #1009); editing stays staff only (E03).
-        "GET api/plans/{planId:guid}/overview",
+        // NOT the overview (E01/E02, #1009): it is for unit leaders and up, because it carries staff
+        // activity and addresses. A plain player must be refused there, and this list proves it.
         "GET api/plans/{planId:guid}/announcements",
         "GET api/plans/{planId:guid}/info-sections",
         "GET api/plans/{planId:guid}/map-resources",

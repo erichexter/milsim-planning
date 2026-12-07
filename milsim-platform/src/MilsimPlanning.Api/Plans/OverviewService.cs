@@ -74,9 +74,11 @@ public sealed record OverviewView(
 /// the four counts, the leaders and the recent activity in one query set, and the readiness rows for
 /// the features that exist this milestone.
 ///
-/// <para>Anyone on the side may read it (<see cref="PlanRole.Player"/>): a squad or platoon leader
-/// views the side here. Editing lives behind its own routes, each of which asks for CoLeader, which is
-/// where E03 ("Roster editing is for BARON and his co-leaders") comes from.</para>
+/// <para>Unit leaders and up may read it (<see cref="PlanRole.SquadLeader"/>): a squad or platoon
+/// leader views the side here. A plain player may NOT: the page carries the staff's recent activity,
+/// the change requests waiting, and a staffer's address when they have no display name, and R01 keeps
+/// addresses to co-leaders and unit leaders. Editing lives behind its own routes, each of which asks
+/// for CoLeader, which is where E03 ("Roster editing is for BARON and his co-leaders") comes from.</para>
 /// </summary>
 public sealed class OverviewService(AppDbContext db, ICurrentUser me, IPlanAccess access, TimeProvider clock)
 {
@@ -88,7 +90,7 @@ public sealed class OverviewService(AppDbContext db, ICurrentUser me, IPlanAcces
 
     public async Task<OverviewView> GetAsync(Guid planId, CancellationToken ct = default)
     {
-        PlanRole role = await access.RequireAsync(planId, PlanRole.Player, ct);
+        PlanRole role = await access.RequireAsync(planId, PlanRole.SquadLeader, ct);
         FactionPlan plan = await db.FactionPlans.AsNoTracking().FirstAsync(p => p.Id == planId, ct);
 
         /* COUNT PLACES WITH THE SAME RULE THE CAP ENFORCES (RecruitingService: OnTheSide + Offered).

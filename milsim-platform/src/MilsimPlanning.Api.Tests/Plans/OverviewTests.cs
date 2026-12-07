@@ -118,6 +118,23 @@ public class OverviewTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtu
     }
 
     [Fact]
+    public async Task A_plain_player_cannot_see_the_overview()
+    {
+        /* The overview carries the staff's recent activity, the change requests waiting and a
+         * staffer's address when they have no display name. That is for unit leaders and up, not
+         * for every player on the side. The squad leader below is the control: without it, "refuse
+         * everybody" would pass this test. */
+        (_, Guid planId) = await SeededPlanAsync();
+        (Person player, _) = await _f.NewPlayerAsync(planId, name: "Sam Patel", callsign: "SPARROW");
+        (await player.Client.GetAsync($"api/plans/{planId}/overview"))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden, "a plain player does not read the staff's overview");
+
+        (Person leader, _) = await _f.NewPlayerAsync(planId, name: "Lee Moss", callsign: "HAWK", unit: UnitRole.SquadLeader);
+        (await leader.Client.GetAsync($"api/plans/{planId}/overview"))
+            .StatusCode.Should().Be(HttpStatusCode.OK, "a unit leader does");
+    }
+
+    [Fact]
     public async Task A_unit_leader_views_the_overview_but_cannot_edit_the_facts()
     {
         // The basis for E03: a squad leader may view the side, so the overview loads; editing the event
