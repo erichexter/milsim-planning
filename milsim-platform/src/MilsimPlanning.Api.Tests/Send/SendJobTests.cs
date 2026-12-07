@@ -73,18 +73,11 @@ public class SendJobTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtur
 
     private IEnumerable<SeenRequest> TrackingCalls => _f.TrackingApi.Requests.Where(r => r.PathAndQuery.StartsWith("/events"));
 
-    /// <summary>Puts a stopped send back to the failed part, as a retry will (#1052).</summary>
-    private async Task RetryAsync()
+    /// <summary>The sender retries the failed part, through the route (#1052).</summary>
+    private async Task RetryAsync(HttpClient? who = null)
     {
-        await _f.DbAsync(async db =>
-        {
-            SendJob job = await db.SendJobs.Include(j => j.Steps).SingleAsync(j => j.FactionPlanId == _planId && j.State != SendJobState.Done);
-            foreach (SendStep s in job.Steps.Where(s => s.State is SendStepState.Failed or SendStepState.Running)) { s.State = SendStepState.Pending; s.Error = null; }
-            job.State = SendJobState.Queued;
-            await db.SaveChangesAsync();
-            return 0;
-        });
-        _f.Services.GetRequiredService<SendJobQueue>().Enqueue((await _f.DbAsync(db => db.SendJobs.Where(j => j.FactionPlanId == _planId).OrderByDescending(j => j.CreatedAt).Select(j => j.Id).FirstAsync())));
+        HttpResponseMessage res = await (who ?? _owner.Client).PostAsync(Route("/retry"), null);
+        res.StatusCode.Should().Be(HttpStatusCode.Accepted, await res.Content.ReadAsStringAsync());
     }
 
     // ── Everything lands ─────────────────────────────────────────────────────────────────────────
@@ -307,6 +300,74 @@ public class SendJobTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtur
         (c.Units, c.Pois, c.Zones, c.Orders, c.Members).Should().Be((5, 3, 1, 1, 6), "nothing was added twice, whichever write failed");
         _game.PointNames(id).Should().OnlyHaveUniqueItems();
         _game.GameIds().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Stopping_the_send_after_the_map_step_and_retrying_adds_nothing_twice()
+    {
+        _game.Inject("POST pois", 0, Fault.DropBefore);   // the first point never arrives: the map part is done, the points part is not
+        await StartAsync();
+        JsonElement stopped = await WaitAsync("stopped", "done");
+        stopped.GetProperty("state").GetString().Should().Be("stopped");
+        stopped.GetProperty("steps").EnumerateArray().Select(s => s.GetProperty("state").GetString()).Should().Equal("done", "done", "done", "failed", "pending", "pending");
+        stopped.GetProperty("canRetry").GetBoolean().Should().BeTrue();
+        int boundaryBefore = TrackingCalls.Count(c => c.Method == "PUT" && c.PathAndQuery.EndsWith("/boundary"));
+
+        _game.ClearFaults();
+        await RetryAsync();
+        JsonElement done = await WaitAsync("done", "stopped");
+        done.GetProperty("state").GetString().Should().Be("done", done.ToString());
+
+        // The parts that had arrived were not run again.
+        TrackingCalls.Count(c => c.Method == "PUT" && c.PathAndQuery.EndsWith("/boundary")).Should().Be(boundaryBefore);
+        TrackingCalls.Count(c => c.Method == "POST" && c.PathAndQuery == "/events").Should().Be(1);
+        var counts = _game.Counts(TheGame());
+        (counts.Units, counts.Pois, counts.Zones, counts.Orders, counts.Members).Should().Be((5, 3, 1, 1, 6));
+        done.GetProperty("log").EnumerateArray().Select(l => l.GetProperty("text").GetString()).Should().Contain("retry started");
+        done.GetProperty("canRetry").GetBoolean().Should().BeFalse("a finished send has nothing to retry");
+    }
+
+    [Fact]
+    public async Task Only_the_sender_can_retry_and_only_a_send_that_stopped()
+    {
+        (await _owner.Client.PostAsync(Route("/retry"), null)).StatusCode.Should().Be(HttpStatusCode.Conflict);   // nothing to retry yet
+        _game.Inject("POST units", 0, Fault.Error500, times: 99);
+        await StartAsync();
+        await WaitAsync("stopped");
+
+        HttpResponseMessage other = await _side.Atlas.Client.PostAsync(Route("/retry"), null);
+        other.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await other.ReasonAsync()).Should().Be("notYourSend");
+        (await other.Content.ReadAsStringAsync()).Should().Contain("Only BARON can retry this send");
+        JsonElement theirView = await _side.Atlas.Client.GetFromJsonAsync<JsonElement>(Route());
+        (theirView.GetProperty("mine").GetBoolean(), theirView.GetProperty("canRetry").GetBoolean()).Should().Be((false, false));
+
+        HttpClient bot = _f.ClientWith(_f.Tracking.ApiToken(_owner.Id, _owner.Email, name: "Claude", scope: "write"));
+        (await (await bot.PostAsync(Route("/retry"), null)).ReasonAsync()).Should().Be("interactiveOnly");
+
+        _game.ClearFaults();
+        await RetryAsync();   // the control: the sender can
+        (await WaitAsync("done", "stopped")).GetProperty("state").GetString().Should().Be("done");
+        (await _owner.Client.PostAsync(Route("/retry"), null)).StatusCode.Should().Be(HttpStatusCode.Conflict);   // finished: nothing to retry
+    }
+
+    [Fact]
+    public async Task A_send_stopped_by_a_revoked_token_is_retried_with_a_new_one()
+    {
+        (await _owner.Client.PostAsync(Route("/token"), null)).EnsureSuccessStatusCode();
+        string dead = _f.TrackingApi.Tokens!.All.Single().Secret;
+        _game.RevokedBearers.Add(dead);   // revoked in Tracking's Settings
+
+        await StartAsync();
+        JsonElement stopped = await WaitAsync("stopped", "done");
+        stopped.GetProperty("state").GetString().Should().Be("stopped");
+        stopped.GetProperty("error").GetString().Should().Contain("no longer accepts the sender's access");
+        (await _f.DbAsync(db => db.SenderTokens.SingleAsync(t => t.FactionPlanId == _planId && t.RevokedAt == null))).RevokeRequestedAt.Should().NotBeNull("the dead token is marked for replacement");
+
+        await RetryAsync();
+        (await WaitAsync("done", "stopped")).GetProperty("state").GetString().Should().Be("done");
+        _f.TrackingApi.Tokens!.All.Should().HaveCount(2, "a new token was made, in the sender's session");
+        TrackingCalls.Last(c => c.PathAndQuery != "/events/mine").Authorization.Should().NotBe($"Bearer {dead}");
     }
 
     [Fact]

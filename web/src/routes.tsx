@@ -24,6 +24,7 @@ import { CoLeaderInvitePage } from '@/pages/CoLeaderInvitePage'
 import { FactionSettingsPage } from '@/pages/FactionSettingsPage'
 import { RecruitingPage } from '@/pages/RecruitingPage'
 import { RosterPage } from '@/pages/RosterPage'
+import { ReadyPage } from '@/pages/ReadyPage'
 import { RosterImportPage } from '@/pages/RosterImportPage'
 import { PlanStepPeoplePage } from '@/pages/PlanStepPeoplePage'
 import { OverviewPage } from '@/pages/OverviewPage'
@@ -117,6 +118,9 @@ export const routes: RouteObject[] = [
               /* MP3, the player map view (#1030): anyone on the side; the API filters points and zones
                * by audience, so no guard. */
               { path: 'map/player', element: <PlayerMapPage /> },
+              /* C04 (#1008): where Plan my side ends. Staff only, like the Recruiting page it summarises.
+               * Appended at the END of the group, in issue order. */
+              { path: 'ready', element: <RequireStaff><ReadyPage /></RequireStaff> },
               /* G01 (#1050): the send check and preview. Staff only: the API refuses a unit leader, and E03 shows. */
               { path: 'send', element: <RequireStaff><SendPage /></RequireStaff> },
               /* B01, the briefing editor (#1023). Staff only: it writes the briefing. */

@@ -131,6 +131,75 @@ test('a new account: name, then the 6-digit email code', async ({ page, request 
   await expect(page.getByRole('heading', { name: 'My plans' })).toHaveCount(0)
 })
 
+/* C01 TO C04, TIMED (#1008): "New user, no other account on BLUFOR: O02 to a live Raven link in
+ * under 5 minutes."
+ *
+ * WHAT THIS CAN AND CANNOT PROVE. A script is far faster than a person, so a pass here does not
+ * say a human finishes in five minutes. It says every step exists, none is slow, and the link at
+ * the end is really live. The number is recorded, so a step that quietly gets slower shows up
+ * as a rising figure long before it crosses the line.
+ *
+ * It starts the clock at O02, not at sign-up: the criterion names O02. */
+test('first run: O02 to a live Raven link, timed (#1008)', async ({ page, request }) => {
+  test.setTimeout(330_000)
+
+  const email = `first-run-${Date.now()}@example.com`
+  await signIn(page, email, 'smoke-test-password')
+  await expect(page.getByRole('heading', { name: 'Account made' })).toBeVisible()
+  await page.getByLabel('Name').fill('Jordan Fry')
+  await page.getByRole('button', { name: 'Continue' }).click()
+
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+  let code = ''
+  await expect(async () => {
+    const mails = await (await request.get(`/plan/api/dev/outbox?to=${encodeURIComponent(email)}`)).json()
+    code = (mails[0]?.text.match(/(\d{3}) (\d{3})/) ?? []).slice(1).join('')
+    expect(code).toHaveLength(6)
+  }).toPass()
+  await page.getByLabel('Digit 1').click()
+  await page.keyboard.insertText(code)
+  await page.getByRole('button', { name: 'Confirm' }).click()
+  await expect(page.getByRole('heading', { name: 'Email confirmed' })).toBeVisible()
+  await page.getByRole('button', { name: 'Continue' }).click()
+
+  await expect(page.getByTestId('first-run')).toBeVisible()
+  const started = Date.now()
+
+  // O02 -> C01
+  await page.getByRole('button', { name: 'Plan my side' }).click()
+  await expect(page.getByTestId('plan-step-event')).toBeVisible()
+  await page.getByLabel(/^Event name/).fill('OP: FIRST RUN')
+  await page.getByLabel(/^Game starts/).fill('2099-04-18')
+  await page.getByLabel(/^Field/).fill('Kestrel Ranch, Dripping Springs, TX')
+  await page.getByRole('button', { name: 'Next: your side' }).click()
+
+  // C02
+  await expect(page.getByTestId('plan-step-side')).toBeVisible()
+  await page.getByLabel(/^Side name/).fill('Task Force Raven')
+  await page.getByLabel(/^Short name/).fill('Raven')
+  await page.getByLabel(/^Cap/).fill('200')
+  await page.getByRole('button', { name: 'Next: your people' }).click()
+
+  // C03, with nobody to import: a leader who has no list yet must still get a link.
+  await page.getByRole('button', { name: 'Create Raven' }).click()
+
+  // C04, with a link that is really live: the page says so AND the join page it points at answers.
+  await expect(page.getByRole('heading', { name: 'Raven is ready' })).toBeVisible()
+  const shown = await page.getByTestId('ready-url').innerText()
+  expect(shown, 'C04 must show a join link').toContain('/plan/join/')
+  await expect(page.getByTestId('ready-summary')).toContainText('your link is live')
+
+  const slug = shown.split('/plan/join/')[1]
+  const join = await request.get(`/plan/api/join/${slug}`)
+  expect(join.status(), 'the link C04 shows must open a real join page').toBe(200)
+
+  const seconds = (Date.now() - started) / 1000
+  test.info().annotations.push({ type: 'first-run seconds', description: seconds.toFixed(1) })
+  console.log(`first run, O02 to a live link: ${seconds.toFixed(1)} s`)
+  expect(seconds, 'O02 to a live link took longer than five minutes').toBeLessThan(300)
+})
+
+
 /* The control for the test above. Without it, "a new account sees O02" is satisfied by a page that
  * shows O02 to EVERYBODY, and the list would be gone for every faction leader. */
 test('an account with a plan still lands on My plans, not on the first run', async ({ page }) => {

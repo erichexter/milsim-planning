@@ -33,8 +33,13 @@ public sealed class RecruitingService(
         await SettleOffersAsync(planId, ct);
         FactionPlan plan = await PlanAsync(planId, ct);
 
+        /* PEOPLE, NOT NAMES. An unclaimed place has no address, so nobody is behind it yet, and
+         * it is counted below as a place to claim. Grouping every row by status counted it twice:
+         * once here as somebody on the side, once as a place. The board reads "164 on Raven, 17
+         * places to claim" as two different things, and the roster screen already excludes
+         * places, so this one number disagreed with it about how big the side is. */
         var counts = await db.EventPlayers
-            .Where(p => p.FactionPlanId == planId)
+            .Where(p => p.FactionPlanId == planId && p.Email != null)
             .GroupBy(p => p.Status)
             .Select(g => new { Status = g.Key, Count = g.Count() })
             .ToListAsync(ct);

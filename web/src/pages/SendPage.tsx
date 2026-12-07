@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { useQuery } from '@tanstack/react-query'
-import { AlertTriangle, Check, Clock, Flag, Info, ListOrdered, Map as MapIcon, QrCode, Shield, Users, XCircle, type LucideIcon } from 'lucide-react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { AlertTriangle, Check, Circle, Clock, Flag, Info, ListOrdered, Map as MapIcon, Minus, QrCode, RotateCw, Shield, Users, XCircle, type LucideIcon } from 'lucide-react'
 import { Button, Card, Note } from '@/components/ui'
-import { ApiError, get, type OwnedGame, type SendCheck, type SendCheckRow } from '@/lib/api'
+import { ApiError, get, post, type OwnedGame, type SendCheck, type SendCheckRow, type SendJobView, type SendStepView } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 const PREVIEW_ICON: Record<string, LucideIcon> = {
@@ -36,6 +36,19 @@ const STATE_ICON = {
  */
 export function SendPage() {
   const { planId = '' } = useParams()
+  // A send that exists (running, stopped or done) is what this page is about; the check is for a side not sent yet (G04 or G01).
+  const job = useQuery({
+    queryKey: ['send-job', planId],
+    queryFn: () => get<SendJobView | undefined>(`/plans/${planId}/send`).then((j) => j ?? null),
+    enabled: !!planId,
+    refetchInterval: (q) => (q.state.data && (q.state.data.state === 'queued' || q.state.data.state === 'running') ? 2000 : false),
+  })
+  if (job.data) return <SendProgress planId={planId} job={job.data} />
+  if (job.isLoading) return <div className="h-40" aria-busy="true" aria-label="Loading the send" data-testid="send-loading" />
+  return <SendCheckPage planId={planId} />
+}
+
+function SendCheckPage({ planId }: { planId: string }) {
   const check = useQuery({ queryKey: ['send-check', planId], queryFn: () => get<SendCheck>(`/plans/${planId}/send/check`), enabled: !!planId })
   // A person's own games live in Tracking, so this asks it with their session. Failing must not hide the check.
   const games = useQuery({
@@ -206,4 +219,126 @@ function Radio({ name, checked, onChange, children }: { name: string; checked: b
 function shortDate(iso: string) {
   const d = new Date(iso)
   return d.toLocaleString('en-US', { month: 'short', day: 'numeric' })
+}
+
+const STEP_ICON = {
+  done: { Icon: Check, className: 'text-ok', label: 'Arrived' },
+  skipped: { Icon: Minus, className: 'text-muted', label: 'Nothing to send' },
+  failed: { Icon: XCircle, className: 'text-err', label: 'Did not arrive' },
+  running: { Icon: RotateCw, className: 'animate-spin text-link', label: 'Sending' },
+  pending: { Icon: Circle, className: 'text-muted', label: 'Waiting' },
+} as const
+
+const time = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour12: false })
+
+/**
+ * G04, the send as it goes (#1052): the parts in order, the sending log, and, when a part did not
+ * arrive, how to continue. The failed part says what happened in words; "Retry the failed part" runs the
+ * same send again from that part, and nothing is made twice (the server reads Tracking back first).
+ *
+ * Only the person who started the send can retry it, because it runs as them. Anyone else on the staff
+ * sees whose it is and is told so, which is also what a second person starting one is told.
+ */
+function SendProgress({ planId, job }: { planId: string; job: SendJobView }) {
+  const qc = useQueryClient()
+  const check = useQuery({ queryKey: ['send-check', planId], queryFn: () => get<SendCheck>(`/plans/${planId}/send/check`), enabled: !!planId })
+  const side = check.data?.heading.shortName ?? 'the side'
+  // The side's name is the check's; wait for it so the heading does not flash "the side".
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const failed = job.steps.filter((s) => s.state === 'failed').length
+  if (check.isLoading) return <div className="h-40" aria-busy="true" aria-label="Loading the send" data-testid="send-loading" />
+
+  async function retry() {
+    setError(null)
+    setBusy(true)
+    try {
+      qc.setQueryData(['send-job', planId], await post<SendJobView>(`/plans/${planId}/send/retry`))
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'The retry did not start. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const heading =
+    job.state === 'stopped' ? `${failed === 1 ? '1 part' : `${failed} parts`} did not arrive. Players have not been told yet.`
+    : job.state === 'done' ? `${side} is in BLUFOR Tracking.`
+    : `Sending ${side} to BLUFOR Tracking…`
+  const sub =
+    job.state === 'stopped'
+      ? job.mine
+        ? 'Retry the failed part. The invites and the first order go out when every part is in; no game is created twice.'
+        : `${job.senderName}'s send stopped on a part that did not arrive. ${job.senderName} can retry it.`
+      : job.state === 'done'
+        ? 'Every part arrived.'
+        : 'You can leave this page. The send keeps going.'
+
+  return (
+    <main className="mx-auto w-full max-w-[1120px] px-4 pb-16 pt-6 md:px-6 md:pt-8" data-testid="send-progress">
+      <h1 className="m-0 text-[28px] font-bold leading-tight md:text-[32px]">Send {side} to BLUFOR Tracking</h1>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_300px]">
+        <Card className={cn('p-5 md:p-6', job.state === 'stopped' && 'border-warn')} data-testid="send-card" data-state={job.state}>
+          <div className="flex gap-4">
+            <div className={cn('grid h-12 w-12 shrink-0 place-items-center rounded-[10px]', job.state === 'stopped' ? 'bg-warn-bg text-warn' : job.state === 'done' ? 'bg-ok-bg text-ok' : 'bg-raised text-link')}>
+              {job.state === 'stopped' ? <AlertTriangle size={24} aria-hidden /> : job.state === 'done' ? <Check size={24} aria-hidden /> : <RotateCw size={24} className="animate-spin" aria-hidden />}
+            </div>
+            <div>
+              <h2 className="m-0 text-[20px] font-bold leading-snug" data-testid="send-heading">{heading}</h2>
+              <p className="m-0 mt-1 text-[14.5px] text-muted" data-testid="send-sub">{sub}</p>
+            </div>
+          </div>
+
+          <ul className="m-0 mt-5 list-none p-0" data-testid="send-parts">
+            {job.steps.map((s) => (
+              <PartRow key={s.key} step={s} />
+            ))}
+          </ul>
+
+          {job.state === 'stopped' && (
+            <div className="mt-6 flex flex-wrap items-center gap-4">
+              {job.canRetry && (
+                <Button onClick={retry} disabled={busy} data-testid="retry">
+                  <RotateCw size={16} aria-hidden /> Retry the failed part
+                </Button>
+              )}
+              <span className="text-[13.5px] text-muted">
+                {job.canRetry ? 'Players have not seen anything yet, so they do not need to download again.' : 'Only the person who started the send can retry it, because it runs as them.'}
+              </span>
+            </div>
+          )}
+          {error && <Note tone="error" className="mt-4">{error}</Note>}
+        </Card>
+
+        <aside aria-label="Sending log">
+          <h2 className="m-0 text-[17px] font-bold">Sending log</h2>
+          <ol className="m-0 mt-3 list-none p-0 font-mono text-[12.5px] text-muted" data-testid="send-log">
+            {job.log.map((l, i) => (
+              <li key={i} className="flex gap-3 py-0.5">
+                <time dateTime={l.at}>{time(l.at)}</time>
+                <span>{l.text}</span>
+              </li>
+            ))}
+          </ol>
+        </aside>
+      </div>
+    </main>
+  )
+}
+
+function PartRow({ step }: { step: SendStepView }) {
+  const { Icon, className, label } = STEP_ICON[step.state]
+  const detail =
+    step.state === 'failed' ? step.error
+    : step.state === 'pending' ? 'Waiting: sent after the parts above'
+    : step.state === 'running' ? 'Sending…'
+    : step.detail
+  return (
+    <li className="grid grid-cols-[22px_1fr] gap-x-3 gap-y-1 border-t border-line py-4 first:border-t-0 md:grid-cols-[22px_220px_1fr]" data-testid={`part-${step.key}`} data-state={step.state}>
+      <Icon size={18} aria-label={label} className={cn('mt-0.5', className)} />
+      <div className="text-[15px] font-semibold">{step.title}</div>
+      <div className={cn('col-start-2 text-[14px] md:col-start-auto', step.state === 'failed' ? 'text-err' : 'text-muted')}>{detail}</div>
+    </li>
+  )
 }
