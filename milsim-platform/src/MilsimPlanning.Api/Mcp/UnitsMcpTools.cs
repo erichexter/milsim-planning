@@ -2,6 +2,7 @@ using System.ComponentModel;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using MilsimPlanning.Api.Auth;
+using MilsimPlanning.Api.Data.Entities;
 using MilsimPlanning.Api.Units;
 
 namespace MilsimPlanning.Api.Mcp;
@@ -47,7 +48,11 @@ public sealed partial class PlanningMcpTools
     [Description("Moves one player to a squad, to a platoon's HQ, or out of all units. Give toSquadId for a squad, " +
                  "toPlatoonId for the platoon HQ, or neither to unassign. Give one, not both. A player with a confirmed " +
                  "BLUFOR account is emailed that their squad changed, the same as a move on the Units page. Returns the " +
-                 "side's units after the move. Faction leader and co-leaders only; needs a token with write access.")]
+                 "side's units after the move. A call that makes or removes a squad or platoon leader CHANGES ACCESS (leaders read " +
+                 "leaders-only briefing, points and the overview), so it is two calls: the first changes NOTHING and returns who gains " +
+                 "or loses leader access and a confirmToken. Show that to the person. If they agree, call again with the same arguments " +
+                 "and the confirmToken, within 10 minutes. A move that changes nobody's unit role needs no confirmToken. " +
+                 "Faction leader and co-leaders only; needs a token with write access.")]
     public Task<CallToolResult> MovePlayer(
         [Description("The plan's id, from list_my_plans.")] Guid planId,
         [Description("The player's id, from get_units.")] Guid playerId,
@@ -56,6 +61,7 @@ public sealed partial class PlanningMcpTools
         [Description("Optional. \"squadLeader\", \"platoonLeader\" or \"player\": the player's unit role after the move. " +
                      "A squad leader must be moved into a squad, and a platoon leader into a platoon or one of its squads. " +
                      "Naming a leader replaces the unit's old leader. Without this, a moved leader becomes a plain player.")] string? unitRole = null,
+        [Description("The confirmToken from the first call, when the move changes a unit role. Leave it out to get the preview.")] string? confirmToken = null,
         CancellationToken ct = default) =>
         Run(async () =>
         {
@@ -64,6 +70,18 @@ public sealed partial class PlanningMcpTools
                 throw new ApiProblemException(400, "oneTarget", "Give a squad or a platoon HQ, not both.");
 
             var units = Service<HierarchyService>();
+
+            /* A role change is an ACCESS change, so it goes through preview-and-confirm (BUILD-PLAN 3.3).
+             * This counts a leader who is dropped by the move too, not only a role the call names. */
+            List<HierarchyService.RoleChange> roleChanges = await units.PreviewMoveRolesAsync(planId, playerId, toSquadId, toPlatoonId, unitRole, ct);
+            if (roleChanges.Count > 0)
+            {
+                var args = new MovePlayerArgs(planId, playerId, toSquadId, toPlatoonId, unitRole);
+                if (string.IsNullOrWhiteSpace(confirmToken))
+                    return await RoleConfirmPreviewAsync(MovePlayerTool, planId, args, roleChanges, ct);
+                await Service<McpConfirm>().RedeemAsync(confirmToken, MovePlayerTool, planId, args, ct);
+            }
+
             if (toSquadId is { } sid) await units.AssignSquadAsync(planId, playerId, sid, ct);
             else if (toPlatoonId is { } pid) await units.AssignToPlatoonAsync(planId, playerId, pid, ct);
             else await units.AssignSquadAsync(planId, playerId, null, ct);
@@ -88,10 +106,14 @@ public sealed partial class PlanningMcpTools
                  "one without an id is made; one left out is deleted. Deleting a unit does NOT delete its players: they " +
                  "return to \"Not assigned\". Each name is at most 32 characters (a BLUFOR Tracking cap); nothing changes if " +
                  "any name is refused or any id is not on this side. Returns the side's units after the change. Faction " +
-                 "leader and co-leaders only; needs a token with write access.")]
+                 "leader and co-leaders only; needs a token with write access. A call that makes or removes a squad or platoon leader " +
+                 "CHANGES ACCESS, so it is two calls: the first changes NOTHING and returns who gains or loses leader access and a " +
+                 "confirmToken. Show that to the person. If they agree, call again with the same arguments and the confirmToken, within " +
+                 "10 minutes. A call that changes no unit role needs no confirmToken.")]
     public Task<CallToolResult> SetUnits(
         [Description("The plan's id, from list_my_plans.")] Guid planId,
         [Description("The full list of platoons, in order. An empty list deletes every unit.")] McpUnitPlatoon[] platoons,
+        [Description("The confirmToken from the first call, when the call changes a unit role. Leave it out to get the preview.")] string? confirmToken = null,
         CancellationToken ct = default) =>
         Run(async () =>
         {
@@ -100,6 +122,47 @@ public sealed partial class PlanningMcpTools
                 .Select(p => new SetUnitsPlatoon(p.Id, p.Name, p.IsCommandElement,
                     (p.Squads ?? []).Select(s => new SetUnitsSquad(s.Id, s.Name, s.LeaderPlayerId)).ToList(), p.LeaderPlayerId))
                 .ToList();
-            return await Service<HierarchyService>().SetUnitsAsync(planId, spec, ct);
+            var units = Service<HierarchyService>();
+
+            List<HierarchyService.RoleChange> roleChanges = await units.PreviewSetUnitsRolesAsync(planId, spec, ct);
+            if (roleChanges.Count > 0)
+            {
+                var args = new SetUnitsArgs(planId, platoons ?? []);
+                if (string.IsNullOrWhiteSpace(confirmToken))
+                    return await RoleConfirmPreviewAsync(SetUnitsTool, planId, args, roleChanges, ct);
+                await Service<McpConfirm>().RedeemAsync(confirmToken, SetUnitsTool, planId, args, ct);
+            }
+
+            return await units.SetUnitsAsync(planId, spec, ct);
         });
+
+    /// <summary>The preview for a call that changes unit roles: changes nothing, names who gains or loses leader access.</summary>
+    private async Task<object> RoleConfirmPreviewAsync(string tool, Guid planId, object args, List<HierarchyService.RoleChange> changes, CancellationToken ct)
+    {
+        ConfirmTicket ticket = await Service<McpConfirm>().IssueAsync(tool, planId, args, ct);
+        static string Label(HierarchyService.RoleChange c) => string.IsNullOrWhiteSpace(c.Callsign) ? c.Name : $"{c.Callsign} ({c.Name})";
+        static bool Leads(string role) => role != nameof(UnitRole.Player);
+        return new
+        {
+            status = "needsConfirm",
+            applied = false,
+            confirmToken = ticket.ConfirmToken,
+            expiresAt = ticket.ExpiresAt,
+            roleChanges = changes.Select(c => new
+            {
+                playerId = c.PlayerId,
+                player = Label(c),
+                from = c.From,
+                to = c.To,
+                access = Leads(c.To) && !Leads(c.From) ? "gains leader access"
+                    : !Leads(c.To) && Leads(c.From) ? "loses leader access"
+                    : "keeps leader access, at a different level",
+            }),
+            message = "Nothing has changed yet. Leaders read leaders-only briefing, points and the overview, so this changes who can see them. " +
+                      "Show the changes to the person, then call " + tool + " again with the same arguments and this confirmToken.",
+        };
+    }
 }
+
+internal sealed record MovePlayerArgs(Guid PlanId, Guid PlayerId, Guid? ToSquadId, Guid? ToPlatoonId, string? UnitRole);
+internal sealed record SetUnitsArgs(Guid PlanId, McpUnitPlatoon[] Platoons);

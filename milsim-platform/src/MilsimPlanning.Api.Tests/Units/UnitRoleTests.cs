@@ -204,37 +204,92 @@ public class UnitRoleTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtu
         (await _f.RowAsync(kaiRow)).UnitRole.Should().Be(UnitRole.SquadLeader);
     }
 
-    // ── the assistant's tools ────────────────────────────────────────────────────────────────────
+    // ── the assistant's tools: a role change is an access change, so it goes through McpConfirm ──
 
-    private Task<(JsonElement Answer, bool IsError)> ToolAsync(string tool, object args, HttpClient? c = null) =>
+    private Task<(JsonElement Answer, bool IsError)> ToolAsync(string tool, Dictionary<string, object?> args, HttpClient? c = null) =>
         McpCreatePlanTests.CallAsync(c ?? _bot, tool, args);
 
+    private static Dictionary<string, object?> With(Dictionary<string, object?> args, string key, object? value) =>
+        new(args) { [key] = value };
+
+    private Dictionary<string, object?> SetUnitsArgs(Guid platoon, Guid squad, Guid? platoonLeader, Guid? squadLeader, string platoonName = "1st Platoon") => new()
+    {
+        ["planId"] = _planId,
+        ["platoons"] = new object[]
+        {
+            new Dictionary<string, object?>
+            {
+                ["id"] = platoon, ["name"] = platoonName, ["leaderPlayerId"] = platoonLeader,
+                ["squads"] = new object[] { new Dictionary<string, object?> { ["id"] = squad, ["name"] = "1-1 Viper", ["leaderPlayerId"] = squadLeader } },
+            },
+        },
+    };
+
+    private Task<bool> PlatoonNamedAsync(string name) =>
+        _f.DbAsync(db => Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.AnyAsync(db.Platoons, p => p.Name == name));
+
     [Fact]
-    public async Task Set_units_can_name_a_squad_leader_and_a_platoon_leader()
+    public async Task Set_units_naming_leaders_previews_first_and_changes_nothing_without_the_token()
     {
         (Guid platoon, Guid squad) = await _f.AddUnitsAsync(_planId);
         (Person knox, Guid knoxRow) = await _f.NewPlayerAsync(_planId, "Marcus Lee", "KNOX");
         (Person dana, Guid danaRow) = await _f.NewPlayerAsync(_planId, "Dana Ruiz", "VIPER");
         await PutInSquadAsync(knoxRow, squad);
         await PutInSquadAsync(danaRow, squad);
+        var args = SetUnitsArgs(platoon, squad, knoxRow, danaRow, "Renamed Platoon");
 
-        (JsonElement answer, bool isError) = await ToolAsync("set_units", new
-        {
-            planId = _planId,
-            platoons = new object[]
-            {
-                new { id = platoon, name = "1st Platoon", leaderPlayerId = knoxRow, squads = new object[]
-                    { new { id = squad, name = "1-1 Viper", leaderPlayerId = danaRow } } },
-            },
-        });
-        isError.Should().BeFalse(answer.ToString());
+        // First call: a preview that names who gains leader access. Nothing changes, not even the rename.
+        (JsonElement preview, bool previewError) = await ToolAsync("set_units", args);
+        previewError.Should().BeFalse(preview.ToString());
+        preview.GetProperty("status").GetString().Should().Be("needsConfirm");
+        preview.GetProperty("applied").GetBoolean().Should().BeFalse();
+        preview.GetProperty("roleChanges").EnumerateArray().Select(c => (c.GetProperty("player").GetString(), c.GetProperty("to").GetString(), c.GetProperty("access").GetString()))
+            .Should().BeEquivalentTo(new[] { ("KNOX (Marcus Lee)", "PlatoonLeader", "gains leader access"), ("VIPER (Dana Ruiz)", "SquadLeader", "gains leader access") });
+        (await _f.RowAsync(knoxRow)).UnitRole.Should().Be(UnitRole.Player);
+        (await _f.RowAsync(danaRow)).UnitRole.Should().Be(UnitRole.Player);
+        (await OverviewAsync(knox)).Should().Be(HttpStatusCode.Forbidden);
+        (await PlatoonNamedAsync("Renamed Platoon")).Should().BeFalse("a preview changes nothing");
 
+        // A token does not cover different arguments.
+        string token = preview.GetProperty("confirmToken").GetString()!;
+        (JsonElement changed, bool changedError) = await ToolAsync("set_units", With(SetUnitsArgs(platoon, squad, danaRow, knoxRow, "Renamed Platoon"), "confirmToken", token));
+        changedError.Should().BeTrue();
+        changed.ToString().Should().Contain("confirmMismatch");
+        (await _f.RowAsync(danaRow)).UnitRole.Should().Be(UnitRole.Player);
+
+        // Second call, same arguments and the token: applies.
+        (JsonElement done, bool doneError) = await ToolAsync("set_units", With(args, "confirmToken", token));
+        doneError.Should().BeFalse(done.ToString());
         (await _f.RowAsync(knoxRow)).UnitRole.Should().Be(UnitRole.PlatoonLeader);
         (await _f.RowAsync(danaRow)).UnitRole.Should().Be(UnitRole.SquadLeader);
         (await OverviewAsync(knox)).Should().Be(HttpStatusCode.OK);
         (await OverviewAsync(dana)).Should().Be(HttpStatusCode.OK);
         (await SendRoleAsync("KNOX")).Should().Be("PlatoonLeader");
         (await SendRoleAsync("VIPER")).Should().Be("SquadLeader");
+        // Asking again changes no role (they already hold it), so it needs no token and is harmless.
+        (JsonElement again, bool againError) = await ToolAsync("set_units", args);
+        againError.Should().BeFalse(again.ToString());
+        again.TryGetProperty("status", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Set_units_that_changes_no_role_needs_no_token()
+    {
+        (Guid platoon, Guid squad) = await _f.AddUnitsAsync(_planId);
+        (_, Guid danaRow) = await _f.NewPlayerAsync(_planId, "Dana Ruiz", "VIPER");
+        await PutInSquadAsync(danaRow, squad);
+
+        // No leader named: a rename goes straight through, as before.
+        (JsonElement answer, bool isError) = await ToolAsync("set_units", SetUnitsArgs(platoon, squad, null, null, "Renamed Platoon"));
+        isError.Should().BeFalse(answer.ToString());
+        answer.TryGetProperty("status", out _).Should().BeFalse("it is the units answer, not a preview");
+        (await PlatoonNamedAsync("Renamed Platoon")).Should().BeTrue();
+
+        // Naming the person who is ALREADY the leader changes no role, so it needs no token either.
+        await SetRoleAsync(_owner.Client, danaRow, "squadLeader");
+        (JsonElement same, bool sameError) = await ToolAsync("set_units", SetUnitsArgs(platoon, squad, null, danaRow, "Renamed Again"));
+        sameError.Should().BeFalse(same.ToString());
+        same.TryGetProperty("status", out _).Should().BeFalse();
     }
 
     [Fact]
@@ -245,47 +300,94 @@ public class UnitRoleTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtu
         (_, Guid outRow) = await _f.NewPlayerAsync(_planId, "Kai Lund", "KAI");
         await PutInSquadAsync(inRow, squad);
 
-        (JsonElement answer, bool isError) = await ToolAsync("set_units", new
-        {
-            planId = _planId,
-            platoons = new object[]
-            {
-                new { id = platoon, name = "Renamed", squads = new object[] { new { id = squad, name = "1-1 Viper", leaderPlayerId = outRow } } },
-            },
-        });
+        (JsonElement answer, bool isError) = await ToolAsync("set_units", SetUnitsArgs(platoon, squad, null, outRow, "Renamed"));
         isError.Should().BeTrue(answer.ToString());
         answer.ToString().Should().Contain("leaderNotInUnit");
-        (await _f.DbAsync(db => Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.AnyAsync(db.Platoons, p => p.Name == "Renamed")))
-            .Should().BeFalse("the whole call is refused");
+        (await PlatoonNamedAsync("Renamed")).Should().BeFalse("the whole call is refused");
         (await _f.RowAsync(outRow)).UnitRole.Should().Be(UnitRole.Player);
 
-        // Control: the same call naming a player who IS in the squad goes through.
-        (_, bool ok) = await ToolAsync("set_units", new
-        {
-            planId = _planId,
-            platoons = new object[]
-            {
-                new { id = platoon, name = "Renamed", squads = new object[] { new { id = squad, name = "1-1 Viper", leaderPlayerId = inRow } } },
-            },
-        });
+        // Control: naming a player who IS in the squad previews, then applies with the token.
+        var good = SetUnitsArgs(platoon, squad, null, inRow, "Renamed");
+        (JsonElement preview, _) = await ToolAsync("set_units", good);
+        (_, bool ok) = await ToolAsync("set_units", With(good, "confirmToken", preview.GetProperty("confirmToken").GetString()));
         ok.Should().BeFalse();
         (await _f.RowAsync(inRow)).UnitRole.Should().Be(UnitRole.SquadLeader);
     }
 
     [Fact]
-    public async Task Move_player_can_move_and_name_a_leader_in_one_call()
+    public async Task Move_player_naming_a_leader_previews_first_and_applies_with_the_token()
+    {
+        (_, Guid squad) = await _f.AddUnitsAsync(_planId);
+        (Person knox, Guid row) = await _f.NewPlayerAsync(_planId, "Marcus Lee", "KNOX");
+        var args = new Dictionary<string, object?> { ["planId"] = _planId, ["playerId"] = row, ["toSquadId"] = squad, ["unitRole"] = "squadLeader" };
+
+        (JsonElement preview, bool previewError) = await ToolAsync("move_player", args);
+        previewError.Should().BeFalse(preview.ToString());
+        preview.GetProperty("status").GetString().Should().Be("needsConfirm");
+        preview.GetProperty("roleChanges")[0].GetProperty("access").GetString().Should().Be("gains leader access");
+        (await _f.RowAsync(row)).Should().Match<EventPlayer>(p => p.SquadId == null && p.UnitRole == UnitRole.Player, "the preview does not even move the player");
+
+        // Without the token again: still a preview, still nothing.
+        (JsonElement second, _) = await ToolAsync("move_player", args);
+        second.GetProperty("status").GetString().Should().Be("needsConfirm");
+        (await _f.RowAsync(row)).SquadId.Should().BeNull();
+
+        (JsonElement done, bool doneError) = await ToolAsync("move_player", With(args, "confirmToken", preview.GetProperty("confirmToken").GetString()));
+        doneError.Should().BeFalse(done.ToString());
+        (await _f.RowAsync(row)).Should().Match<EventPlayer>(p => p.SquadId == squad && p.UnitRole == UnitRole.SquadLeader);
+        (await OverviewAsync(knox)).Should().Be(HttpStatusCode.OK);
+    }
+
+    /// <summary>The move that quietly drops a leader changes access too, so it is previewed as "loses leader access".</summary>
+    [Fact]
+    public async Task Move_player_that_drops_a_leader_or_replaces_one_is_previewed()
+    {
+        (Guid platoon, Guid squadA) = await _f.AddUnitsAsync(_planId);
+        Guid squadB = (await (await _owner.Client.PostAsJsonAsync(P($"platoons/{platoon}/squads"), new { name = "1-2 Dagger" })).JsonAsync()).GetProperty("id").GetGuid();
+        (Person knox, Guid knoxRow) = await _f.NewPlayerAsync(_planId, "Marcus Lee", "KNOX");
+        (_, Guid kaiRow) = await _f.NewPlayerAsync(_planId, "Kai Lund", "KAI");
+        await PutInSquadAsync(knoxRow, squadA);
+        await PutInSquadAsync(kaiRow, squadA);
+        await SetRoleAsync(_owner.Client, knoxRow, "squadLeader");
+
+        // Moving the leader out: the preview says he loses access, and he still has it afterwards.
+        var move = new Dictionary<string, object?> { ["planId"] = _planId, ["playerId"] = knoxRow, ["toSquadId"] = squadB };
+        (JsonElement preview, _) = await ToolAsync("move_player", move);
+        preview.GetProperty("roleChanges")[0].GetProperty("access").GetString().Should().Be("loses leader access");
+        (await OverviewAsync(knox)).Should().Be(HttpStatusCode.OK, "control: nothing was applied");
+        (await _f.RowAsync(knoxRow)).SquadId.Should().Be(squadA);
+
+        // Naming KAI leader of the same squad replaces KNOX: both changes are in the preview.
+        var replace = new Dictionary<string, object?> { ["planId"] = _planId, ["playerId"] = kaiRow, ["toSquadId"] = squadA, ["unitRole"] = "squadLeader" };
+        (JsonElement replacePreview, _) = await ToolAsync("move_player", replace);
+        replacePreview.GetProperty("roleChanges").EnumerateArray().Select(c => c.GetProperty("player").GetString()).Should().BeEquivalentTo("KAI (Kai Lund)", "KNOX (Marcus Lee)");
+        (await _f.RowAsync(knoxRow)).UnitRole.Should().Be(UnitRole.SquadLeader);
+    }
+
+    [Fact]
+    public async Task Move_player_that_changes_no_role_needs_no_token()
+    {
+        (_, Guid squad) = await _f.AddUnitsAsync(_planId);
+        (_, Guid row) = await _f.NewPlayerAsync(_planId, "Kai Lund", "KAI");
+
+        (JsonElement answer, bool isError) = await ToolAsync("move_player", new Dictionary<string, object?> { ["planId"] = _planId, ["playerId"] = row, ["toSquadId"] = squad });
+        isError.Should().BeFalse(answer.ToString());
+        answer.TryGetProperty("status", out _).Should().BeFalse("a plain move is applied at once, as before");
+        (await _f.RowAsync(row)).SquadId.Should().Be(squad);
+    }
+
+    [Fact]
+    public async Task A_read_only_token_cannot_change_a_unit_role_even_with_a_confirm_token()
     {
         (_, Guid squad) = await _f.AddUnitsAsync(_planId);
         (_, Guid row) = await _f.NewPlayerAsync(_planId, "Marcus Lee", "KNOX");
+        await PutInSquadAsync(row, squad);
+        var args = new Dictionary<string, object?> { ["planId"] = _planId, ["playerId"] = row, ["toSquadId"] = squad, ["unitRole"] = "squadLeader" };
+        (JsonElement preview, _) = await ToolAsync("move_player", args);
 
-        (JsonElement answer, bool isError) = await ToolAsync("move_player", new { planId = _planId, playerId = row, toSquadId = squad, unitRole = "squadLeader" });
-        isError.Should().BeFalse(answer.ToString());
-        (await _f.RowAsync(row)).Should().Match<EventPlayer>(p => p.SquadId == squad && p.UnitRole == UnitRole.SquadLeader);
-
-        // A read-only token cannot do it, and the player stays as they were.
         HttpClient reader = _f.ClientWith(_f.Tracking.ApiToken(_owner.Id, _owner.Email, name: "Reader", scope: "read"));
-        (_, bool refused) = await ToolAsync("move_player", new { planId = _planId, playerId = row, toSquadId = squad, unitRole = "player" }, reader);
+        (_, bool refused) = await ToolAsync("move_player", With(args, "confirmToken", preview.GetProperty("confirmToken").GetString()), reader);
         refused.Should().BeTrue();
-        (await _f.RowAsync(row)).UnitRole.Should().Be(UnitRole.SquadLeader);
+        (await _f.RowAsync(row)).UnitRole.Should().Be(UnitRole.Player);
     }
 }
