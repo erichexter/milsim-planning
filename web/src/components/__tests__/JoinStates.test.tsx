@@ -146,7 +146,7 @@ describe('Join states P03, P03b, P04 (#1006)', () => {
     const card = screen.getByTestId('state-joined')
     expect(card).toHaveTextContent('You joined Raven')
     expect(card).toHaveTextContent('VIPER')
-    expect(card).toHaveTextContent('opens in BLUFOR Tracking; we email you')
+    expect(card).toHaveTextContent('opens in BLUFOR Tracking when it is sent')
   })
 
   it('P04 says Tracking is open once the side has been sent', () => {

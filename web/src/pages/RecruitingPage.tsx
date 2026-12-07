@@ -72,7 +72,8 @@ function Header({ view, onClose }: { view: RecruitingView; onClose: () => void }
     view.waitingForApproval > 0 &&
       `${view.waitingForApproval} link ${view.waitingForApproval === 1 ? 'join' : 'joins'} waiting for approval`,
     view.placesToClaim > 0 && `${view.placesToClaim} places to claim`,
-    view.closesAt && `link closes ${formatClose(view.closesAt)}`,
+    view.closesAt &&
+      `link closes ${formatClose(view.closesAt)}${view.closesFollowsEvent ? ' (follows the event dates)' : ''}`,
   ].filter(Boolean) as string[]
 
   return (
