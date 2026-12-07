@@ -69,7 +69,8 @@ builder.Services.AddSingleton(sp =>
     var cfg = sp.GetRequiredService<IConfiguration>();
     return new MilsimPlanning.Api.Send.SenderTokenKeys(
         Persistent: !string.IsNullOrWhiteSpace(cfg["DataProtection:KeysPath"]),
-        RequirePersistent: cfg.GetValue("DataProtection:RequirePersistentKeys", false));
+        RequirePersistent: cfg.GetValue("DataProtection:RequirePersistentKeys", false),
+        Path: cfg["DataProtection:KeysPath"]);
 });
 builder.Services.AddSingleton<MilsimPlanning.Api.Send.SenderTokenProtector>();
 builder.Services.AddScoped<MilsimPlanning.Api.Send.SenderTokenService>();

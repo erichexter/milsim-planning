@@ -8,7 +8,7 @@
 #   deploy/wolf-prime/publish.sh --dry-run [<git-ref>]        build and check only; change nothing live
 #
 # Exit codes: 2 bad option, 3 not approved, 4 env file, 5 no previous release, 6 previous release
-# unhealthy, 7 health check failed (previous put back), 8 REFUSED before anything changed, 9 the
+# unhealthy, 7 health check failed (previous put back), 8 and 10 REFUSED before anything changed, 9 the
 # release IS LIVE but could not be recorded -- 8 and 9 are opposites and worth keeping apart.
 #
 # Production deploys need Hex's explicit OK; --hex-approved is that acknowledgement, not a formality.
@@ -49,6 +49,13 @@ fi
 # LIVE and --rollback had nothing to go back to. The failure lands at the very end, after the
 # dangerous part has already succeeded, which is the worst place to put it.
 mkdir -p "$STATE" "$BACKUPS"
+
+# ── The send needs its two store links (M1c review B1, #1267) ──────────────────────────────────────
+# Refused with exit 10 (nothing changed, like 8) while sending is on and a link is missing. See
+# check-send-settings.sh. A rollback is never blocked by it: going back must always work.
+if [ "$rollback" = 0 ]; then
+  "$HERE/check-send-settings.sh" "$ENV_FILE" || exit $?
+fi
 
 # ── Where uploads live, and who owns them (B2 narrowed, M4) ───────────────────────────────────────
 #
@@ -96,7 +103,28 @@ docker run --rm -u "$FILES_UID:$FILES_UID" -v "$FILES_DIR:/d" alpine \
   sh -c 'touch /d/.publish-probe && rm -f /d/.publish-probe' \
   || { echo "uid $FILES_UID still cannot write to $FILES_DIR." >&2; exit 8; }
 
+# ── The key ring folder (M1c review B1, #1267) ────────────────────────────────────────────────────
+#
+# compose binds this folder to /data/keys, and DataProtection__KeysPath points there. It must survive
+# every release, because the container is recreated each time and a ring inside it would be lost, which
+# leaves every stored sender token unreadable. Same owner and same proof as the uploads: the container
+# runs as uid 1654. The mode is 700: the ring is a secret.
+KEYS_DIR="${PLANNING_KEYS_DIR:-/srv/blufor-planning/keys}"
+mkdir -p "$KEYS_DIR" 2>/dev/null || sudo mkdir -p "$KEYS_DIR"
+if [ "$(stat -c '%u' "$KEYS_DIR")" != "$FILES_UID" ]; then
+  echo "Giving $KEYS_DIR to uid $FILES_UID (the container's user)."
+  sudo chown -R "$FILES_UID:$FILES_UID" "$KEYS_DIR" \
+    || docker run --rm -v "$KEYS_DIR:/d" alpine chown -R "$FILES_UID:$FILES_UID" /d \
+    || { echo "Could not give $KEYS_DIR to uid $FILES_UID; sealing a sender token would fail." >&2; exit 8; }
+fi
+chmod 700 "$KEYS_DIR" 2>/dev/null || sudo chmod 700 "$KEYS_DIR" \
+  || { echo "Could not set $KEYS_DIR to mode 700." >&2; exit 8; }
+docker run --rm -u "$FILES_UID:$FILES_UID" -v "$KEYS_DIR:/d" alpine \
+  sh -c 'touch /d/.publish-probe && rm -f /d/.publish-probe' \
+  || { echo "uid $FILES_UID cannot write to $KEYS_DIR." >&2; exit 8; }
+
 export PLANNING_FILES_DIR="$FILES_DIR"
+export PLANNING_KEYS_DIR="$KEYS_DIR"
 
 healthy() {
   for _ in $(seq 1 45); do
