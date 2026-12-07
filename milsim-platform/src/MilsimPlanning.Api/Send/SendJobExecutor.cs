@@ -316,8 +316,12 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
 
         // Tracking's roster is read FIRST, now, not when the leader looked: a marshal may have moved someone since.
         IReadOnlyList<TrackingMember> roster = await tracking.GetRosterAsync(r.Token, r.EventId, r.Ct);
-        UpdateActions plan = SendUpdatePlan.Compute(then, now, roster, r.Job.SenderWireId is { } w ? (uint)w : null, keys, req.Choices);
+        // T11: use the role route when /meta lists it. If /meta cannot be read, take the import, which every Tracking has.
+        bool roleRoute = (await tracking.ReadMetaAsync(r.Ct))?.Features.Contains(TrackingFeatures.MembersRole, StringComparer.OrdinalIgnoreCase) == true;
+        UpdateActions plan = SendUpdatePlan.Compute(then, now, roster, r.Job.SenderWireId is { } w ? (uint)w : null, keys, req.Choices, roleRoute);
 
+        foreach (RoleChange rc in plan.Roles)
+            await tracking.SetMemberRoleAsync(r.Token, r.EventId, rc.Wire, rc.Role, r.Ct);
         if (plan.Rows.Count > 0)
         {
             TrackingRosterResult result = await tracking.ImportRosterAsync(r.Token, r.EventId, plan.Rows.ToList(), r.Ct);
@@ -339,6 +343,9 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
                 || !string.Equals(m.Unit ?? "", row.Unit ?? "", StringComparison.OrdinalIgnoreCase) || !string.Equals(m.Role, row.Role, StringComparison.OrdinalIgnoreCase))
                 throw new StepFailure($"Tracking does not show the change for {row.Callsign}. Retry the failed part.");
         }
+        foreach (RoleChange rc in plan.Roles)
+            if (!after.Any(m => m.WireId == rc.Wire && !m.Revoked && string.Equals(m.Role, rc.Role, StringComparison.OrdinalIgnoreCase)))
+                throw new StepFailure($"Tracking does not show the new role for {rc.Callsign}. Retry the failed part.");
         foreach ((uint wire, string callsign) in plan.Revokes)
             if (!after.Any(m => m.WireId == wire && m.Revoked))
                 throw new StepFailure($"Tracking does not show {callsign} as removed. Retry the failed part.");
@@ -346,7 +353,7 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
         AddDone(r, plan.Done);
 
         string held = plan.Held.Count == 0 ? "" : $" · {Count(plan.Held.Count, "move")} kept as Tracking has it until you choose";
-        return new Result($"{Count(plan.Rows.Count, "player")} changed · {Count(plan.Revokes.Count, "player")} removed{held}" + (plan.Notes.Count == 0 ? "" : $" · {plan.Notes[0]}"));
+        return new Result($"{Count(plan.Rows.Count + plan.Roles.Count, "player")} changed · {Count(plan.Revokes.Count, "player")} removed{held}" + (plan.Notes.Count == 0 ? "" : $" · {plan.Notes[0]}"));
     }
 
     // ── 1. The game, and the co-leaders ─────────────────────────────────────────────────────────

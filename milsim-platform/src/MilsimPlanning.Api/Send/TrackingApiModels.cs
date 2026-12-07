@@ -153,4 +153,10 @@ public static class TrackingFeatures
 
     /// <summary>T2 (BUILD-PLAN section 4): <c>EndsAt</c> and <c>TimeZone</c> on create and edit. Without it Planning keeps the end time to itself.</summary>
     public const string EndsAtTimeZone = "events.endsAtTimeZone";
+
+    /// <summary>
+    /// T11 (BUILD-PLAN section 4, optional): <c>PUT /events/{id}/members/{wire}/role</c>, which changes ONLY the role.
+    /// Without it a role change goes by roster import with the unit and callsign Tracking has now, so it still works.
+    /// </summary>
+    public const string MembersRole = "members.role";
 }

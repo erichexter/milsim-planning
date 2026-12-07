@@ -28,9 +28,10 @@ public static class SendDiff
     /// <c>events.briefing</c> (T1). Without the feature the row stays on the list, greyed, with the reason, and is not counted.
     /// Not being able to ask /meta counts as "no": a leader is never promised a send that could not be made.
     /// </summary>
-    public static List<SendChange> Gate(IEnumerable<SendChange> changes, bool canRename, bool canBriefing, string side) => [.. changes.Select(c => c.Kind switch
+    public static List<SendChange> Gate(IEnumerable<SendChange> changes, bool canRename, bool canBriefing, string side, bool canRole = false) => [.. changes.Select(c => c.Kind switch
     {
         "unitRename" when canRename => c with { Sendable = true, Detail = $"The new name goes to {side}'s game." },
+        "role" when canRole => c with { Detail = "Tracking's role route changes only the role. Their unit and callsign in Tracking are not touched." },
         "briefing" when !canBriefing => c with { Sendable = false, Detail = "Tracking cannot take the Event briefing yet. Stays in Planning." },
         _ => c,
     })];
