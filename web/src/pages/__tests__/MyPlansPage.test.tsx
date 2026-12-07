@@ -21,7 +21,38 @@ describe('My plans: O04 loading, O05 error, the list', () => {
     )
     renderAt('/plans')
     expect(await screen.findByLabelText('Loading your plans')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'My plans' })).toBeInTheDocument()
+    // The heading waits for the account (#1133): it says this account has plans, so O04 is right.
+    expect(await screen.findByRole('heading', { name: 'My plans' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Loading your plans')).toBeInTheDocument()
+  })
+
+  /* #1133: while the plans query is held open, the account decides what the page draws. */
+  it('a new account sees O02 while the plans load, with no heading and no tabs (#1133)', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({
+        'GET /plan/api/account': () => json({ ...ACCOUNT, hasAnyPlan: false }),
+        'GET /plan/api/plans': () => new Promise(() => {}),
+      }),
+    )
+    renderAt('/plans')
+    expect(await screen.findByTestId('first-run')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'My plans' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Loading your plans')).not.toBeInTheDocument()
+  })
+
+  it('draws no heading and no tabs while neither the account nor the plans have answered (#1133)', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({
+        'GET /plan/api/account': () => new Promise(() => {}),
+        'GET /plan/api/plans': () => new Promise(() => {}),
+      }),
+    )
+    renderAt('/plans')
+    expect(await screen.findByLabelText('Loading your plans')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'My plans' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('first-run')).not.toBeInTheDocument()
   })
 
   it('O05: says nothing changed, shows the error id, and Try again reloads', async () => {

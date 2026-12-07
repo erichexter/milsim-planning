@@ -10,7 +10,7 @@ using MilsimPlanning.Api.Infrastructure;
 
 namespace MilsimPlanning.Api.Controllers;
 
-public sealed record AccountDto(Guid Id, string Email, string? DisplayName, bool EmailConfirmed, DateTimeOffset? EmailConfirmedAt, DateTimeOffset CreatedAt, string Via);
+public sealed record AccountDto(Guid Id, string Email, string? DisplayName, bool EmailConfirmed, DateTimeOffset? EmailConfirmedAt, DateTimeOffset CreatedAt, string Via, bool HasAnyPlan = false);
 public sealed record UpdateAccountRequest(string? DisplayName);
 /// <summary>
 /// <paramref name="PlanId"/> is the plan the person is joining through, when they followed that plan's
@@ -27,7 +27,7 @@ public sealed record VerifyCodeRequest(string? Code, Guid? PlanId = null);
 [ApiController]
 [Route("api/account")]
 [Authorize]
-public sealed class AccountController(AppDbContext db, ICurrentUser me, EmailConfirmationService confirmations, AccountDeletionService deletion, AccountBillingService billing, MilsimPlanning.Api.Send.SenderTokenService senderTokens) : ControllerBase
+public sealed class AccountController(AppDbContext db, ICurrentUser me, EmailConfirmationService confirmations, AccountDeletionService deletion, MilsimPlanning.Api.Plans.FactionPlanService plans, AccountBillingService billing, MilsimPlanning.Api.Send.SenderTokenService senderTokens) : ControllerBase
 {
     /// <summary>
     /// The account, and the moment Planning learns the person has opened it: their next interactive
@@ -40,7 +40,7 @@ public sealed class AccountController(AppDbContext db, ICurrentUser me, EmailCon
     {
         try { await senderTokens.RevokePendingAsync(ct); }
         catch (Exception ex) when (ex is not OperationCanceledException) { /* the page that asked must not fail for this; the token stays queued */ }
-        return ToDto(await db.Accounts.AsNoTracking().FirstAsync(a => a.Id == me.AccountId, ct));
+        return ToDto(await db.Accounts.AsNoTracking().FirstAsync(a => a.Id == me.AccountId, ct), await plans.HasAnyPlanAsync(me.AccountId, ct));
     }
 
     /// <summary>
@@ -76,7 +76,7 @@ public sealed class AccountController(AppDbContext db, ICurrentUser me, EmailCon
         var account = await db.Accounts.FirstAsync(a => a.Id == me.AccountId, ct);
         account.DisplayName = name;
         await db.SaveChangesAsync(ct);
-        return ToDto(account);
+        return ToDto(account, await plans.HasAnyPlanAsync(me.AccountId, ct));
     }
 
     [HttpGet("email-confirmation")]
@@ -128,6 +128,6 @@ public sealed class AccountController(AppDbContext db, ICurrentUser me, EmailCon
         return NoContent();
     }
 
-    private AccountDto ToDto(Data.Entities.Account a) =>
-        new(a.Id, a.Email, a.DisplayName, a.IsEmailConfirmed, a.IsEmailConfirmed ? a.EmailConfirmedAt : null, a.CreatedAt, me.Via);
+    private AccountDto ToDto(Data.Entities.Account a, bool hasAnyPlan) =>
+        new(a.Id, a.Email, a.DisplayName, a.IsEmailConfirmed, a.IsEmailConfirmed ? a.EmailConfirmedAt : null, a.CreatedAt, me.Via, hasAnyPlan);
 }

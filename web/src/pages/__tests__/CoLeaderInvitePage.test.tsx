@@ -31,7 +31,17 @@ const mount = (invite = INVITE, account: object = { ...ACCOUNT, emailConfirmed: 
       [API]: () => json(invite),
       'POST /plan/api/staff-invites/tok123/accept': () => json({ planId: 'p1' }),
       'POST /plan/api/staff-invites/tok123/decline': () => json({ planId: 'p1' }),
-      'GET /plan/api/plans': () => json({ lead: [], helpPlan: [], playIn: [] }),
+      'GET /plan/api/plans': () => json({
+        lead: [],
+        playIn: [],
+        // Accepting makes the person a co-leader, so My plans has a side to list. An empty list would
+        // show O02, and the "My plans" heading only ever showed during the load (#1133).
+        helpPlan: [{
+          id: 'p1', eventName: 'OP: KESTREL RIDGE', sideName: 'Task Force Raven', sideColor: '#2EC4B6', shortName: 'Raven',
+          startsOn: '2099-12-12', endsOn: '2099-12-13', fieldName: 'Kestrel Ranch', status: 'Recruiting', myRole: 'coLeader',
+          cap: null, onTheSide: 0, readiness: null,
+        }],
+      }),
     }),
   )
   renderAt(ROUTE)

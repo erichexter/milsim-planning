@@ -262,7 +262,7 @@ export function LoadError({ error, onRetry, what = 'Your plans did not load' }: 
 export function MyPlansPage() {
   const navigate = useNavigate()
   const [tab, setTab] = useState<'upcoming' | 'past'>('upcoming')
-  const account = useAccount()
+  const account = useAccount({ fresh: true })
   const plans = useQuery({ queryKey: ['plans'], queryFn: () => get<MyPlans>('plans'), retry: 1 })
   const today = new Date().toISOString().slice(0, 10)
 
@@ -277,6 +277,23 @@ export function MyPlansPage() {
           .filter((p) => (t === 'past' ? isPast(p, today) : !isPast(p, today))).length
       : 0
 
+  /* BEFORE THE PLANS ARRIVE, the account says what to draw (#1133).
+   *
+   * The plans query is the slow one. Without this, a new account saw "My plans" and the tabs for as
+   * long as it ran, and then they vanished and O02 replaced them. The account is a one-row read, so
+   * it usually lands first. Three cases while the plans are still loading:
+   *   - the account says no plans: draw O02 now, with no heading and no tabs;
+   *   - the account says some plans: draw O04, the list chrome and skeletons;
+   *   - the account has not answered: draw the skeletons ALONE, with no heading and no tabs, because
+   *     either of the other two screens could be the right one.
+   * Only an answer fetched on THIS visit counts. A cached "no plans" from before the person made a
+   * side would otherwise show O02 over a side they just built. If the account failed, fall back to
+   * the old behaviour (chrome and skeletons) rather than a blank page. Once the plans arrive they
+   * decide, as before. */
+  const hint = account.isFetchedAfterMount ? account.data?.hasAnyPlan : undefined
+  const hintPending = plans.isPending && hint === undefined && !account.isError
+  const hintFirstRun = plans.isPending && hint === false
+
   /* FIRST RUN is "no plans at all", not "this tab is empty".
    *
    * O02 drops the heading, the tabs and the corner button: somebody with nothing has no list to
@@ -284,15 +301,14 @@ export function MyPlansPage() {
    * whose Upcoming tab is empty but who has past plans is NOT on their first run -- they get the
    * list chrome and an empty-tab message. */
   const firstRun =
-    data !== undefined &&
-    data.lead.length + data.helpPlan.length + data.playIn.length === 0
+    (data !== undefined && data.lead.length + data.helpPlan.length + data.playIn.length === 0) || hintFirstRun
 
   const empty = data && pick(data.lead).length + pick(data.helpPlan).length + pick(data.playIn).length === 0
 
   return (
     <main className="mx-auto w-full max-w-[1120px] px-4 pb-16 pt-8 md:px-6 md:pt-10">
       {/* O02 has no title and no corner button: nothing to title, nothing to add to. */}
-      {!firstRun && (
+      {!firstRun && !hintPending && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-4">
             <h1 className="m-0 text-[30px] font-bold">My plans</h1>
@@ -324,7 +340,7 @@ export function MyPlansPage() {
         * O01 underlines the active tab. O03 uses a segmented control, which is why the classes
         * change at md rather than the markup: one tablist, two looks, so the keyboard and the
         * screen reader see the same thing at both widths. */}
-      {!firstRun && (
+      {!firstRun && !hintPending && (
       <div
         role="tablist"
         aria-label="When"
@@ -362,7 +378,7 @@ export function MyPlansPage() {
       */}
       <Invitations />
 
-      {plans.isPending && <Loading />}
+      {plans.isPending && !hintFirstRun && <Loading />}
       {plans.isError && <LoadError error={plans.error} onRetry={() => plans.refetch()} />}
       {data && !empty && (
         <>
@@ -381,7 +397,7 @@ export function MyPlansPage() {
       )}
 
       {/* O02, the first run. An account with nothing gets the explanation, not an empty list. */}
-      {data && empty && tab === 'upcoming' && <FirstRun />}
+      {((data && empty && tab === 'upcoming') || hintFirstRun) && <FirstRun />}
 
       {/* O01 carries the small-field line below the lists as well, not only on the first run.
         * A mailto, not a link: M1 ships no path B screen (#991 took the same decision). */}
