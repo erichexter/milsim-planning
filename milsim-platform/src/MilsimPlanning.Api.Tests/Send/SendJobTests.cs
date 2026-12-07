@@ -39,7 +39,17 @@ public class SendJobTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtur
         _side = await SendFixture.ReadyAsync(_f, _owner, _planId);
     }
 
-    public async Task DisposeAsync() => await _f.DisposeAsync();
+    /* THE DATABASE OUTLIVES EACH TEST (#1282). One database serves the whole class and each test makes a new
+     * host. A test that ends while its send still runs (the "control" starts, "two at once") left the job
+     * Queued or Running. The NEXT host's start-up scan then ran that job against the next test's fake
+     * Tracking, so a Single() on PUT /boundary found two. It showed only when the machine was slow, because
+     * only then was the job still live at dispose. So wait for every job to settle first, and fail loudly if
+     * one never does, instead of leaking it. */
+    public async Task DisposeAsync()
+    {
+        try { await SendFixture.SettleAsync(_f, TimeSpan.FromSeconds(60)); }
+        finally { await _f.DisposeAsync(); }
+    }
 
     private string Route(string path = "") => $"api/plans/{_planId}/send{path}";
 
@@ -325,6 +335,28 @@ public class SendJobTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtur
         (counts.Units, counts.Pois, counts.Zones, counts.Orders, counts.Members).Should().Be((5, 3, 1, 1, 6));
         done.GetProperty("log").EnumerateArray().Select(l => l.GetProperty("text").GetString()).Should().Contain("retry started");
         done.GetProperty("canRetry").GetBoolean().Should().BeFalse("a finished send has nothing to retry");
+    }
+
+    [Fact]
+    public async Task A_stopped_job_whose_id_is_queued_again_is_not_run_again_until_the_sender_retries()
+    {
+        // The id is in the queue twice when the start-up scan and a request both enqueue a new job (#1282).
+        _game.Inject("POST units", 0, Fault.Error500, times: 99);
+        await StartAsync();
+        await WaitAsync("stopped");
+        _game.ClearFaults();   // with the fault gone, a run that went ahead would now succeed
+        int before = TrackingCalls.Count();
+        Guid jobId = await _f.DbAsync(db => db.SendJobs.Where(j => j.FactionPlanId == _planId).Select(j => j.Id).SingleAsync());
+
+        using (IServiceScope scope = _f.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<SendJobExecutor>().RunAsync(jobId, default);
+
+        (await _f.DbAsync(db => db.SendJobs.Where(j => j.Id == jobId).Select(j => j.State).SingleAsync())).Should().Be(SendJobState.Stopped);
+        TrackingCalls.Count().Should().Be(before, "a stopped job makes no call until the sender retries");
+
+        await RetryAsync();   // the control: Retry still runs it
+        (await WaitAsync("done", "stopped")).GetProperty("state").GetString().Should().Be("done");
+        TrackingCalls.Count().Should().BeGreaterThan(before);
     }
 
     [Fact]

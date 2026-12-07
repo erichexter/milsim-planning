@@ -19,6 +19,22 @@ public static class SendFixture
 {
     public const string Square = """{"type":"Polygon","coordinates":[[[-97.753,30.247],[-97.744,30.2462],[-97.7448,30.253],[-97.753,30.247]]]}""";
 
+    /// <summary>
+    /// Waits until no send job is Queued or Running, and throws if one never settles. A test that ends
+    /// with a live job leaves it for the next host on the same database to run (#1282).
+    /// </summary>
+    public static async Task SettleAsync(PlanningApiFactory f, TimeSpan limit)
+    {
+        DateTime until = DateTime.UtcNow + limit;
+        while (true)
+        {
+            int live = await f.DbAsync(db => db.SendJobs.CountAsync(j => j.State == SendJobState.Queued || j.State == SendJobState.Running));
+            if (live == 0) return;
+            if (DateTime.UtcNow > until) throw new TimeoutException($"{live} send job(s) were still live at the end of the test");
+            await Task.Delay(50);
+        }
+    }
+
     public static async Task<ReadySide> ReadyAsync(PlanningApiFactory f, Person owner, Guid planId)
     {
         await f.DbAsync(async db =>
