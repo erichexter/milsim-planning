@@ -1,0 +1,101 @@
+using System.Text.Json;
+
+namespace MilsimPlanning.Api.Send;
+
+// ── Requests: what Planning sends. Names and shapes are Tracking's (airsoft-app 10db35a). ─────────
+
+public sealed record CreateTrackingEvent(string Name, string? Location, DateTimeOffset StartsAt, int SessionCount = 1,
+    int? CenterLatE7 = null, int? CenterLonE7 = null, string? Callsign = null);
+
+/// <summary>Every field optional: Tracking's edit is a patch (absent = unchanged).</summary>
+public sealed record EditTrackingEvent(string? Name = null, string? Location = null, DateTimeOffset? StartsAt = null, int? SessionCount = null);
+
+public sealed record TrackingRosterRow(string Email, string Callsign, string? Unit, string Role, int? PlatoonColor = null);
+
+public sealed record TrackingGrid(string Mode, int CellMeters, int? OriginLatE7 = null, int? OriginLonE7 = null,
+    string? LabelPlacement = null, string? LabelSize = null, int? LineWidthPx = null, int? LineOpacityPct = null, string? LineColor = null);
+
+public sealed record TrackingBasemap(string? Name, string TileUrl, string? Attribution, int? MinZoom, int? MaxZoom, bool Attested);
+
+public sealed record CreateTrackingPoi(string Icon, int Color, int LatE7, int LonE7, int RadiusM, string AudienceScope,
+    uint? AudienceUnitWireId, bool Objective, long ExpireT, uint AuthorWireId, string? Name = null, string? Affiliation = null);
+
+public sealed record CreateTrackingZone(string Type, JsonElement Polygon, int? FillColorRgb = null, int? FillOpacityPct = null, string? Label = null);
+
+public sealed record CreateTrackingOrder(string Text, string AudienceScope, uint? AudienceUnitWireId, uint AuthorWireId,
+    uint? PoiWireId = null, long ExpireT = 0, string? ClientId = null);
+
+public sealed record BriefingSection(string Title, string BodyMarkdown, string Audience = "all");
+
+/// <summary>A join code for walk-ups: <c>Kind</c> "invite" lives until the game ends; <c>MaxUses</c> 1 to 300.</summary>
+public sealed record CreateTrackingJoinCode(string Kind = "invite", int? MaxUses = null, string? Role = null, Guid? UnitId = null);
+
+// ── Answers ───────────────────────────────────────────────────────────────────────────────────────
+
+public sealed record TrackingSession(int Index, int Count, bool ClockRunning);
+public sealed record TrackingCenter(int LatE7, int LonE7);
+
+/// <summary>POST /events: the summary plus the creator's own row (the sender is the owner and FactionLeader).</summary>
+public sealed record TrackingEventCreated(Guid Id, uint WireId, string Name, string? Location, DateTimeOffset StartsAt, string State,
+    TrackingSession Session, int MemberCount, uint MyWireId, string MyCallsign, TrackingCenter? Center);
+
+public sealed record TrackingEventSummary(Guid Id, uint WireId, string Name, string? Location, DateTimeOffset StartsAt, string State,
+    TrackingSession Session, int MemberCount);
+
+/// <summary>GET /events/mine: a game the caller is on, with their own row (<c>OwnerIsMe</c> is the owner check, Q23).</summary>
+public sealed record TrackingMine(Guid Id, uint WireId, string Name, string? Location, DateTimeOffset StartsAt, string State,
+    TrackingSession Session, uint MyWireId, string Role, bool Revoked, DateTimeOffset? RevokedAt, string MyCallsign,
+    int MemberCount, int OnMapCount, bool PhoneSetUp, TrackingCenter? Center, bool HasBoundary, string? LeaderCallsign, bool OwnerIsMe);
+
+public sealed record TrackingMember(uint WireId, string? Email, bool EmailHidden, string Callsign, string? Unit, string Kind,
+    uint? UnitWireId, string Role, int? PlatoonColor, bool Keyed, bool Revoked, bool CanSign, bool SignedUp, bool CheckedIn,
+    DateTimeOffset? KeyIssuedAt, DateTimeOffset? InvitedAt);
+
+public sealed record TrackingEventDetail(Guid Id, uint WireId, string Name, string? Location, DateTimeOffset StartsAt, string State,
+    TrackingSession Session, IReadOnlyList<TrackingMember> Members, JsonElement? Boundary, TrackingGridAnswer Grid, TrackingBasemapAnswer? Basemap);
+
+public sealed record TrackingUnit(uint WireId, string Name, string Kind, uint? ParentUnitWireId);
+
+public sealed record RosterImportError(string? Email, string? Callsign, string Issue);
+public sealed record TrackingRosterResult(int Added, int Updated, IReadOnlyList<RosterImportError> Errors, int Total, int UnitsCreated);
+
+public sealed record TrackingGridAnswer(string Mode, int CellMeters, int? OriginLatE7, int? OriginLonE7, string LabelPlacement,
+    string LabelSize, int LineWidthPx, int LineOpacityPct, string LineColor);
+public sealed record TrackingBasemapAnswer(string Name, string TileUrl, string Attribution, int MinZoom, int MaxZoom, DateTimeOffset? AttestedAt);
+public sealed record TrackingAoConfig(JsonElement? Boundary, TrackingGridAnswer Grid, TrackingBasemapAnswer? Basemap);
+
+public sealed record TrackingAudience(string Scope, uint? UnitWireId);
+public sealed record TrackingPoi(uint WireId, string Icon, int Color, string? Name, string Affiliation, int LatE7, int LonE7, int RadiusM,
+    TrackingAudience Audience, bool Objective, long ExpireT, bool Retracted, uint AuthorWireId, DateTimeOffset CreatedAt);
+public sealed record TrackingPoiList(uint AsMember, IReadOnlyList<TrackingPoi> Pois);
+
+public sealed record TrackingZone(Guid Id, string Type, JsonElement Polygon, int FillColorRgb, int FillOpacityPct, string? Label, DateTimeOffset CreatedAt);
+public sealed record TrackingZoneList(IReadOnlyList<TrackingZone> Zones);
+
+public sealed record TrackingOrder(uint WireId, uint? PoiWireId, string Text, TrackingAudience Audience, long ExpireT, bool Retracted,
+    uint AuthorWireId, DateTimeOffset CreatedAt, string? MyAck);
+
+/// <summary>
+/// The plaintext <c>Code</c> is in this answer ONCE. Tracking stores only its hash and cannot show it
+/// again, so whoever calls <c>CreateJoinCodeAsync</c> must keep it.
+/// </summary>
+public sealed record TrackingJoinCode(Guid Id, string Code, string JoinUrl, DateTimeOffset ExpiresAt, int MaxUses, string Role, Guid? UnitId, string Kind);
+
+public sealed record TrackingRevoked(uint WireId, DateTimeOffset RevokedAt, string? Reason);
+
+/// <summary>T1, the Event briefing: a new immutable version. NOT BUILT IN TRACKING YET (see <see cref="TrackingFeatures.Briefing"/>).</summary>
+public sealed record TrackingBriefingVersion(int Version, DateTimeOffset PublishedAt);
+public sealed record TrackingBriefingFile(Guid Id, string Name, string ContentType, long SizeBytes, string Sha256);
+
+/// <summary>The /meta feature names Planning reads.</summary>
+public static class TrackingFeatures
+{
+    public const string Me = "me";
+    public const string JoinCodeKinds = "joinCodes.kind";
+    public const string EventsMineDetails = "events.mine.details";
+    public const string CreateEventPinCallsign = "events.create.pinCallsign";
+    public const string EventNameRules = "events.nameRules";
+
+    /// <summary>T1 (BUILD-PLAN section 4). Tracking master does not have it, so every briefing call asks /meta first.</summary>
+    public const string Briefing = "events.briefing";
+}

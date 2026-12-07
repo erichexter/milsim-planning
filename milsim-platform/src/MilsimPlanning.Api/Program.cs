@@ -44,6 +44,14 @@ builder.Services.AddHttpClient<ITrackingClient, TrackingClient>(c =>
     c.Timeout = TimeSpan.FromSeconds(5);
 });
 builder.Services.AddHttpClient("tracking-health");
+// The send to Tracking (#1048): Planning's typed client for Tracking's game API, on loopback. 30 s: a
+// roster import of a few hundred rows is slower than a /me. The caller's token is per call, never here.
+builder.Services.AddSingleton<MilsimPlanning.Api.Send.TrackingApiOptions>();
+builder.Services.AddHttpClient<MilsimPlanning.Api.Send.ITrackingApi, MilsimPlanning.Api.Send.TrackingApiClient>(c =>
+{
+    c.BaseAddress = new Uri((builder.Configuration["Tracking:BaseUrl"] ?? "http://127.0.0.1:5199").TrimEnd('/') + "/");
+    c.Timeout = TimeSpan.FromSeconds(30);
+});
 builder.Services.AddAuthentication(TrackingAuthHandler.SchemeName)
     .AddScheme<AuthenticationSchemeOptions, TrackingAuthHandler>(TrackingAuthHandler.SchemeName, _ => { });
 builder.Services.AddAuthorization();
