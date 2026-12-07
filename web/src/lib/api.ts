@@ -187,6 +187,10 @@ export interface RecruitingView {
   cap: number | null
   waitlistWhenFull: boolean
   approveOffListJoins: boolean
+  /* C04's ready-to-paste post names the event and the date. A Facebook group sees a dozen posts
+     a day, and "we are recruiting" tells nobody which game. */
+  eventName: string | null
+  startsOn: string | null
 }
 
 /** The staff table on Faction settings, S03 (#1010). */

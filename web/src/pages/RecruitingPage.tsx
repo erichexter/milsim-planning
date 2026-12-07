@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ShareRow } from '@/components/ShareRow'
 import { useParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, Copy, Eye, Link2, QrCode, Send, Upload, UserPlus, Users } from 'lucide-react'
@@ -144,6 +145,13 @@ function LinkCard({ view, onOpen, busy }: { view: RecruitingView; onOpen: () => 
           {copied ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}
         </button>
       </div>
+
+      <ShareRow
+        url={url ?? ''}
+        sideName={view.sideName}
+        eventName={view.eventName ?? null}
+        startsOn={view.startsOn ?? null}
+      />
 
       <div className="flex flex-wrap gap-2">
         <Button variant="ghost" onClick={copy}>
