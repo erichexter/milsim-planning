@@ -96,6 +96,19 @@ internal static class HeaderVocabulary
         ["discord username"] = RosterField.DiscordName,
         ["discord tag"] = RosterField.DiscordName,
 
+        /* --- the name they go by on social ------------------------------------
+         *
+         * Board R03 draws a "facebook_name" column matched to a field and kept. There is one field
+         * for the name somebody uses outside their own, so a Facebook name lands in the same place
+         * as a Discord one. The screen calls it "Name on Facebook or Discord" for that reason: a
+         * leader who pasted a Going list matches rows by that name, and a column the matcher does
+         * not know is a column the leader has to set by hand on every import. */
+        ["facebook"] = RosterField.DiscordName,
+        ["facebook name"] = RosterField.DiscordName,
+        ["facebook_name"] = RosterField.DiscordName,
+        ["fb name"] = RosterField.DiscordName,
+        ["name on facebook"] = RosterField.DiscordName,
+
         // --- ticket -----------------------------------------------------------
         ["ticket #"] = RosterField.TicketNumber,
         ["ticket no"] = RosterField.TicketNumber,
@@ -183,6 +196,7 @@ internal static class HeaderVocabulary
         ("callsign", RosterField.Callsign),
         ("call sign", RosterField.Callsign),
         ("discord", RosterField.DiscordName),
+        ("facebook", RosterField.DiscordName),
         ("ticket type", RosterField.TicketType),
         ("ticket", RosterField.TicketNumber),
         ("order", RosterField.TicketNumber),

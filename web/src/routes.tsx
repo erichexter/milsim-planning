@@ -23,12 +23,15 @@ import { CoLeaderInvitePage } from '@/pages/CoLeaderInvitePage'
 import { FactionSettingsPage } from '@/pages/FactionSettingsPage'
 import { RecruitingPage } from '@/pages/RecruitingPage'
 import { RosterPage } from '@/pages/RosterPage'
+import { RosterImportPage } from '@/pages/RosterImportPage'
+import { PlanStepPeoplePage } from '@/pages/PlanStepPeoplePage'
 import { OverviewPage } from '@/pages/OverviewPage'
 import { PlanWorkspace, RequireStaff } from '@/components/PlanWorkspace'
 import { ChangeRequestsPage } from '@/pages/ChangeRequestsPage'
 import { RequestChangePage } from '@/pages/RequestChangePage'
 import { RadioPage } from '@/pages/RadioPage'
 import { AnnouncementsPage } from '@/pages/AnnouncementsPage'
+import { PlayerHomePage } from '@/pages/PlayerHomePage'
 import { MapEditorPage } from '@/pages/MapEditorPage'
 import { PlayerMapPage } from '@/pages/PlayerMapPage'
 
@@ -87,6 +90,8 @@ export const routes: RouteObject[] = [
               { path: 'recruiting/places', element: <RequireStaff><PlacesToClaimPage /></RequireStaff> },
               /* Roster view (R01): anyone on the side may read it, so no guard. */
               { path: 'roster', element: <RosterPage /> },
+              /* R03 and R04 (#1001). STAFF ONLY: it writes to the roster. */
+              { path: 'roster/import', element: <RequireStaff><RosterImportPage /></RequireStaff> },
               /* S03 (#1010): staff only. */
               { path: 'settings', element: <RequireStaff><FactionSettingsPage /></RequireStaff> },
               /* CM2 (#1032): a player reads their own nets, so no guard; the page hides editing. */
@@ -98,6 +103,8 @@ export const routes: RouteObject[] = [
               { path: 'change-requests', element: <ChangeRequestsPage /> },
               /* P08 (#1038): the player's "Ask to change squad". */
               { path: 'request-change', element: <RequestChangePage /> },
+              /* P05 and P06, the player home (#1037): the player's own page, so no guard. */
+              { path: 'home', element: <PlayerHomePage /> },
               /* MP2, the map editor (#1028): Tracking's editor, vendored, saving to Planning. Staff only. */
               { path: 'map/edit', element: <RequireStaff><MapEditorPage /></RequireStaff> },
               /* MP3, the player map view (#1030): anyone on the side; the API filters points and zones
@@ -105,6 +112,10 @@ export const routes: RouteObject[] = [
               { path: 'map/player', element: <PlayerMapPage /> },
             ],
           },
+          /* C03 and C03c (#1001), step 3 of Plan my side. It is a WIZARD step, not a
+           * workspace page: it keeps the wizard chrome and not the plan sidebar, so it
+           * stays beside the other /plans/new steps. */
+          { path: '/plans/:planId/people', element: <PlanStepPeoplePage /> },
           { path: '/confirm-email', element: <ConfirmEmailPage /> },
           { path: '/settings', element: <Navigate to="/settings/account" replace /> },
           { path: '/settings/account', element: <AccountSettingsPage /> },
