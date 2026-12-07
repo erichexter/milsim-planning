@@ -272,6 +272,7 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         // Recruiting (#1003). The link routes take no body; the settings route takes the two switches.
         ["POST api/plans/{planId:guid}/recruiting/link"] = _ => null,
         ["DELETE api/plans/{planId:guid}/recruiting/link"] = _ => null,
+        ["POST api/plans/{planId:guid}/give-up-place"] = _ => null,
         ["DELETE api/plans/{planId:guid}/radio/nets/{netId:guid}"] = _ => null,
         ["PATCH api/plans/{planId:guid}/recruiting/settings"] = _ => new { cap = 200 },
         ["POST api/plans/{planId:guid}/recruiting/approvals/{rowId:guid}"] = _ => null,
@@ -317,6 +318,10 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         "GET api/plans/{planId:guid}/info-sections",
         "GET api/plans/{planId:guid}/map-resources",
         "GET api/plans/{planId:guid}/my-assignment",
+        /* The player home (#1037): the caller's own row only. Giving up the place is the player's
+         * own act; it sorts after every other route a player may reach, so the walk is not cut short. */
+        "GET api/plans/{planId:guid}/my-home",
+        "POST api/plans/{planId:guid}/give-up-place",
         "GET api/plans/{planId:guid}/units",
 
         /* CM2 (#1032): "players see their own nets". The service filters the nets to the side's

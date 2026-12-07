@@ -232,6 +232,31 @@ export interface Delivery {
   at: string
 }
 
+/** The player home, P05 and P06 (#1037): the caller's own row, squad, nets and news, never an address. */
+export interface PlayerHome {
+  sideName: string
+  shortName: string
+  eventName: string
+  startsOn: string | null
+  endsOn: string | null
+  startsAtTime: string | null
+  gateOpensAtTime: string | null
+  gateOpensAt: string | null
+  status: string | null
+  name: string
+  callsign: string | null
+  role: string | null
+  unitRole: 'Player' | 'SquadLeader' | 'PlatoonLeader'
+  platoonName: string | null
+  squadName: string | null
+  platoonLeader: string | null
+  factionLeader: string | null
+  squad: { name: string; callsign: string | null; role: string | null; isMe: boolean; askedToMove: boolean }[]
+  nets: { name: string; unitName: string; primary: string; alternate: string | null }[]
+  announcements: { subject: string; body: string; sentAt: string }[]
+  changeRequestPending: boolean
+}
+
 /** A plan the leader led before, as C06's "Copy from" list shows it (#1039). */
 export interface CopySource {
   id: string

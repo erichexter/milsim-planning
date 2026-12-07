@@ -64,6 +64,8 @@ const BOARDS: Record<string, string> = {
   R01: 'r01-roster-raven-desktop-1440',
   R02: 'r02-roster-empty-desktop-1440',
   R06: 'r06-roster-mobile-390',
+  P05: 'p05-my-assignment-player-home',
+  P06: 'p06-my-assignment-player-home',
   MP2: 'mp2-map-editor-raven-s-ao-and-points',
   C06: 'c06-copy-from-a-past-raven-plan-dialog',
   R05: 'r05-change-requests',
@@ -634,6 +636,25 @@ for (const { w, h } of WIDTHS) {
         if (await why.isVisible()) await why.fill('Please put me with my team Bravo-6 in 1-2.')
         await shot(page, 'P08', w)
       }
+    })
+
+    /* P05 and P06, the player home (#1037). BARON's own row on Raven (Command, from the dev seed)
+     * is the assignment shown. P05 is the phone board and P06 the desktop one; both widths come out. */
+    test('P05 P06 player home', async ({ page }) => {
+      test.skip(!wanted('P05') && !wanted('P06'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await page.goto('/plan/plans')
+      const planId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
+      })
+      if (!planId) throw new Error('this account leads no side, so there is no player home to shoot')
+      await page.goto(`/plan/plans/${planId}/home`)
+      await expect(page.getByTestId('unit-card')).toBeVisible()
+      if (wanted('P05')) await shot(page, 'P05', w)
+      if (wanted('P06')) await shot(page, 'P06', w)
     })
 
     /* C06 (#1039). The dialog over step 1, as the board draws it. BARON led Raven before (the dev
