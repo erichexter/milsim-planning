@@ -127,6 +127,7 @@ builder.Services.AddScoped<ContentService>();
 builder.Services.AddScoped<MapResourceService>();
 builder.Services.AddScoped<MapService>();
 builder.Services.AddScoped<MapCheckService>();
+builder.Services.AddScoped<MilsimPlanning.Api.Send.SendCheckService>();
 // The PDF trace layer (#1029): the request stores, the worker renders and cuts tiles.
 builder.Services.AddScoped<TraceLayerService>();
 builder.Services.AddSingleton<TraceQueue>();

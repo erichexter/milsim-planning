@@ -88,6 +88,7 @@ const BOARDS: Record<string, string> = {
   P08: 'p08-request-a-squad-change',
   CM1: 'cm1-announcements',
   CM2: 'cm2-radio-raven-nets-channels-conflicts',
+  G01: 'g01-send-raven-to-tracking-check-and-preview',
 }
 
 for (const id of ONLY) {
@@ -914,6 +915,44 @@ for (const { w, h } of WIDTHS) {
       await expect(page.getByTestId('map-point').filter({ hasText: /^CP[12]$/ })).toHaveCount(2)
       await page.waitForTimeout(1500)
       await shot(page, 'MP3', w)
+    })
+
+    /* G01, the send check and preview (#1050), on Raven's plan. The dev seed has no AO and no start
+     * time, so this gives Raven both once (the README's sample AO, its tile test, a Saturday start), and
+     * the shot shows whatever the seed's roster and units then make of the other rows. */
+    test('G01 send check', async ({ page }) => {
+      test.skip(!wanted('G01'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await page.goto('/plan/plans')
+      const planId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+        const res = await fetch('/plan/api/plans', { headers: h })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        const id = body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
+        if (!id) return null
+        const base = `/plan/api/plans/${id}`
+        const summary = (await (await fetch(`${base}/map/summary`, { headers: h })).json()) as { hasAo: boolean }
+        if (!summary.hasAo) {
+          const ring = [[-97.8, 30.25], [-97.784, 30.25], [-97.784, 30.264], [-97.8, 30.264], [-97.8, 30.25]]
+          await fetch(`${base}/map/boundary`, { method: 'PUT', headers: h, body: JSON.stringify({ type: 'Polygon', coordinates: [ring] }) })
+          await fetch(`${base}/map/tile-test`, { method: 'POST', headers: h })
+        }
+        const plan = (await (await fetch(base, { headers: h })).json()) as Record<string, unknown>
+        if (!plan.startsAtTime || !plan.endsAtTime || !plan.timeZone)
+          await fetch(base, {
+            method: 'PUT', headers: h,
+            body: JSON.stringify({ ...plan, startsOn: plan.startsOn ?? '2026-12-12', endsOn: plan.endsOn ?? '2026-12-13', startsAtTime: '09:00', endsAtTime: '13:00', timeZone: 'America/Chicago' }),
+          })
+        return id
+      })
+      if (!planId) throw new Error('this account leads no side, so there is no check to shoot')
+      await page.goto(`/plan/plans/${planId}/send`)
+      await expect(page.getByTestId('check')).toBeVisible()
+      await expect(page.getByTestId('row-ao')).toBeVisible()
+      await expect(page.getByTestId('preview')).toBeVisible()
+      await page.waitForTimeout(500)
+      await shot(page, 'G01', w)
     })
 
     test('R01 R02 R06 roster', async ({ page }) => {
