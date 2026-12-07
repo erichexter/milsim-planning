@@ -18,6 +18,8 @@ type RosterRow = {
 
 type RosterCounts = {
   all: number
+  /** Holding a place (OnTheSide or Offered): the same count as the overview and Recruiting (#1229). */
+  onTheSide: number
   notAssigned: number
   emailNotConfirmed: number
   joinedByLink: number
