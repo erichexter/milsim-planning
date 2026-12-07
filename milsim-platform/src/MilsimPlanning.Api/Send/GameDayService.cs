@@ -46,7 +46,9 @@ public sealed class GameDayService(
         FactionPlan plan = await db.FactionPlans.AsNoTracking().FirstAsync(p => p.Id == planId, ct);
         string side = plan.ShortName ?? plan.SideName;
 
-        SendJob? job = await db.SendJobs.AsNoTracking().Where(j => j.FactionPlanId == planId && j.State == SendJobState.Done)
+        // The send that made the game, as G03 reads it. An update job has no walk-up code, and its sender may be another leader
+        // than the game's owner, so the last job of any kind gave 0 walk-ups after one update (#1294).
+        SendJob? job = await db.SendJobs.AsNoTracking().Where(j => j.FactionPlanId == planId && j.State == SendJobState.Done && j.Kind == SendJobKinds.Send)
             .OrderByDescending(j => j.FinishedAt).FirstOrDefaultAsync(ct);
         if (job is null || job.TrackingEventId is null)
             return new GameDayView(false, false, side, plan.StartsOn, plan.GateOpensAtTime, plan.TimeZone, null, null, "ok", null, null, null, null, null, []);
