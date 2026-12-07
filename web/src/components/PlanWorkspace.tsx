@@ -113,7 +113,7 @@ function PlanSidebar({ planId, view }: { planId: string; view: OverviewView }) {
   const link = (to: string) => (to ? `/plans/${planId}/${to}` : `/plans/${planId}`)
 
   return (
-    <aside className="sticky top-14 hidden h-[calc(100vh-56px)] w-60 shrink-0 flex-col gap-1 overflow-y-auto border-r border-line px-3 py-5 md:flex">
+    <aside data-print-hide className="sticky top-14 hidden h-[calc(100vh-56px)] w-60 shrink-0 flex-col gap-1 overflow-y-auto border-r border-line px-3 py-5 md:flex">
       <Link to="/plans" className="mb-2 flex items-center gap-1 px-2 text-[13px] text-muted no-underline hover:text-fg">
         <ChevronLeft size={14} aria-hidden /> My plans
       </Link>
@@ -186,7 +186,7 @@ function PlanTabs({ planId, view }: { planId: string; view: OverviewView }) {
   const chip = statusChip(view)
   const link = (to: string) => (to ? `/plans/${planId}/${to}` : `/plans/${planId}`)
   return (
-    <div className="border-b border-line px-4 pt-4 md:hidden">
+    <div data-print-hide className="border-b border-line px-4 pt-4 md:hidden">
       <div className="border-l-2 pl-2.5" style={{ borderColor: view.facts.sideColor }}>
         <h1 className="text-[20px] font-bold leading-tight">{view.facts.sideName}</h1>
         <p className="truncate text-[12.5px] text-muted">BLUFOR · {view.facts.eventName}</p>

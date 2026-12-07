@@ -177,3 +177,48 @@
 @media (prefers-reduced-motion: reduce) {
   .skeleton { animation: none; }
 }
+
+/* ── B04: the briefing on A4 (#1025) ─────────────────────────────────────────────────────────────
+ * The one LIGHT surface in the app (Q10). Colours are literal on purpose: the app's tokens are the dark
+ * set, and the global paper rules above drop every background, so this sheet must not lean on either.
+ * Print warn is #9A6110 (5.1:1 on white; the dark theme's #E0A040 is 2:1 on paper). BriefingPrint.test
+ * measures the ratio from this file, so a change to the colour that breaks AA fails a test.
+ * Size, margins and "page X of Y" live here; the PDF comes from the browser's own print. */
+.brief-sheet {
+  --color-fg: #0F1116; --color-muted: #4A5162; --color-link: #0B3FA8; --color-line: #D5D9E0;
+  box-sizing: border-box; width: 100%; max-width: 794px; margin: 20px auto 0; padding: 48px 56px 40px;
+  background: #FFFFFF; color: #0F1116; border-radius: 6px; font-size: 14px; line-height: 1.5;
+}
+.brief-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; max-width: 794px; margin: 0 auto; }
+.brief-print-btn { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 8px; border: 1px solid #636B7E; background: transparent; color: var(--color-fg); font: inherit; font-weight: 600; cursor: pointer; }
+.brief-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid #D5D9E0; }
+.brief-brand { display: inline-flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 700; }
+.brief-printed { font-size: 12.5px; color: #4A5162; }
+.brief-title { margin: 22px 0 0; font-size: 28px; line-height: 1.15; font-weight: 800; text-transform: uppercase; color: #0F1116; }
+.brief-where { margin: 6px 0 0; font-size: 14.5px; color: #4A5162; }
+.brief-for { margin: 6px 0 0; font-size: 14px; font-weight: 600; }
+.brief-section { margin-top: 16px; break-inside: avoid-page; }
+.brief-section h2 { margin: 0 0 6px; font-size: 18px; font-weight: 700; color: #0F1116; }
+.brief-sheet .brief-body { color: #0F1116; }
+.brief-sheet .brief-body h1, .brief-sheet .brief-body h2, .brief-sheet .brief-body h3 { color: #0F1116; font-size: 15px; font-weight: 700; margin: 12px 0 4px; }
+.brief-sheet .brief-body p { margin: 0 0 8px; }
+.brief-sheet .brief-body ul, .brief-sheet .brief-body ol { margin: 0 0 8px; padding-left: 22px; }
+.brief-scroll { overflow-x: auto; }
+@media (max-width: 640px) { .brief-sheet { padding: 28px 20px 24px; } .brief-title { font-size: 24px; } }
+.brief-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.brief-table th { text-align: left; padding: 8px 10px; font-size: 11.5px; letter-spacing: .04em; text-transform: uppercase; color: #4A5162; border-bottom: 1px solid #9AA1AE; }
+.brief-table td { padding: 6px 10px; border-bottom: 1px solid #D5D9E0; }
+.brief-mono { font-family: var(--font-mono); }
+.brief-note, .brief-files { margin: 8px 0 0; font-size: 12.5px; color: #4A5162; }
+.brief-warn { margin: 8px 0 0; font-size: 13px; font-weight: 600; color: #9A6110; }
+.brief-foot { display: flex; flex-direction: column; gap: 2px; margin-top: 18px; padding-top: 8px; border-top: 1px solid #D5D9E0; font-size: 12px; color: #4A5162; }
+
+@page brief {
+  size: A4;
+  margin: 14mm 16mm 16mm;
+  @bottom-right { content: "page " counter(page) " of " counter(pages); font: 11px Inter, sans-serif; color: #4A5162; }
+}
+@media print {
+  .brief-page { page: brief; max-width: none !important; padding: 0 !important; margin: 0 !important; }
+  .brief-sheet { margin: 0; padding: 0; max-width: none; border-radius: 0; }
+}

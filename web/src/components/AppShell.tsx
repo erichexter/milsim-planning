@@ -155,7 +155,7 @@ const navClass = ({ isActive }: { isActive: boolean }) =>
 /** The header for signed-in pages (DS2): brand, product switcher, My plans · Help, bell, account. */
 export function SignedInHeader() {
   return (
-    <header className="sticky top-0 z-20 border-b border-line bg-bg/95 backdrop-blur">
+    <header data-print-hide className="sticky top-0 z-20 border-b border-line bg-bg/95 backdrop-blur">
       <div className="flex h-14 items-center gap-4 px-4 md:gap-6 md:px-6">
         <Brand />
         <ProductSwitcher />

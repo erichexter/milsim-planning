@@ -40,6 +40,7 @@ import { PlayerMapPage } from '@/pages/PlayerMapPage'
 import { SendPage } from '@/pages/SendPage'
 import { UnitsPage } from '@/pages/UnitsPage'
 import { BriefingEditorPage } from '@/pages/BriefingEditorPage'
+import { BriefingPrintPage } from '@/pages/BriefingPrintPage'
 
 export const makeQueryClient = () =>
   new QueryClient({
@@ -129,6 +130,8 @@ export const routes: RouteObject[] = [
               { path: 'units', element: <UnitsPage /> },
               /* B01, the briefing editor (#1023). Staff only: it writes the briefing. */
               { path: 'briefing', element: <RequireStaff><BriefingEditorPage /></RequireStaff> },
+              /* B04, the briefing on A4 (#1025). Anyone on the side: the API filters sections and nets by role. */
+              { path: 'briefing/print', element: <BriefingPrintPage /> },
             ],
           },
           /* C03 and C03c (#1001), step 3 of Plan my side. It is a WIZARD step, not a
