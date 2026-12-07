@@ -24,6 +24,8 @@ import { RecruitingPage } from '@/pages/RecruitingPage'
 import { RosterPage } from '@/pages/RosterPage'
 import { OverviewPage } from '@/pages/OverviewPage'
 import { PlanWorkspace, RequireStaff } from '@/components/PlanWorkspace'
+import { ChangeRequestsPage } from '@/pages/ChangeRequestsPage'
+import { RequestChangePage } from '@/pages/RequestChangePage'
 import { RadioPage } from '@/pages/RadioPage'
 import { AnnouncementsPage } from '@/pages/AnnouncementsPage'
 
@@ -88,6 +90,11 @@ export const routes: RouteObject[] = [
               { path: 'radio', element: <RadioPage /> },
               /* CM1 (#1034): a player reads the announcements sent to them, so no guard. */
               { path: 'announcements', element: <AnnouncementsPage /> },
+              /* R05 (#1038): unit leaders see their own unit's requests, so no staff guard; the API
+               * refuses a plain player and the page shows that. */
+              { path: 'change-requests', element: <ChangeRequestsPage /> },
+              /* P08 (#1038): the player's "Ask to change squad". */
+              { path: 'request-change', element: <RequestChangePage /> },
             ],
           },
           { path: '/confirm-email', element: <ConfirmEmailPage /> },

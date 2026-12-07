@@ -208,6 +208,61 @@ export interface Delivery {
   at: string
 }
 
+// ── Change requests, R05 and P08 (#1038) ────────────────────────────────────
+
+export type ChangeKind = 'squad' | 'platoon' | 'other'
+
+export interface BoardRequest {
+  id: string
+  status: 'Pending' | 'Approved' | 'Denied'
+  kind: ChangeKind
+  note: string
+  commanderNote: string | null
+  createdAt: string
+  resolvedAt: string | null
+  player: { id: string; name: string; callsign: string | null; team: string | null; platoonId: string | null; squadId: string | null; now: string }
+  targetPlatoonId: string | null
+  targetSquadId: string | null
+  target: string | null
+  /** Squad id → how many of the requester's team are already in it. */
+  teamMatesBySquad: Record<string, number>
+}
+
+export interface ChangeRequestBoard {
+  shortName: string
+  canDecide: boolean
+  waiting: BoardRequest[]
+  approved: BoardRequest[]
+  denied: BoardRequest[]
+  squads: { id: string; name: string; platoonId: string; platoonName: string; players: number }[]
+}
+
+export interface MyChangeRequest {
+  id: string
+  note: string
+  status: 'Pending' | 'Approved' | 'Denied'
+  commanderNote: string | null
+  createdAt: string
+  resolvedAt: string | null
+  kind: ChangeKind
+  target: string | null
+}
+
+export interface MyAssignment {
+  id: string
+  name: string
+  callsign: string | null
+  teamAffiliation: string | null
+  role: string | null
+  platoon: { id: string; name: string } | null
+  squad: { id: string; name: string } | null
+  isAssigned: boolean
+}
+
+export interface UnitsTree {
+  platoons: { id: string; name: string; isCommandElement: boolean; squads: { id: string; name: string; players: unknown[] }[] }[]
+}
+
 export interface ConfirmationState {
   confirmed: boolean
   email: string
