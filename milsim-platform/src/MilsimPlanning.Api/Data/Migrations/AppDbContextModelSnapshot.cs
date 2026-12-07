@@ -1319,6 +1319,9 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Property<int?>("JoinCodeUses")
                         .HasColumnType("integer");
 
+                    b.Property<string>("JoinLinkCipher")
+                        .HasColumnType("text");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .ValueGeneratedOnAdd()

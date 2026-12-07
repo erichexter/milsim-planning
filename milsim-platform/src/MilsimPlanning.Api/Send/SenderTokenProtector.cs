@@ -49,6 +49,26 @@ public sealed class SenderTokenProtector(IDataProtectionProvider provider, Sende
         }
     }
 
+    private const string JoinRoot = "MilsimPlanning.Send.JoinLink.v1";
+
+    /// <summary>
+    /// Seals the walk-up join link (it carries the code) for one send job on one plan. A different root
+    /// from the token's, so a sealed token never opens as a link or the other way round.
+    /// </summary>
+    public string SealJoinLink(Guid planId, Guid jobId, string joinUrl)
+    {
+        EnsureReady();
+        return provider.CreateProtector(JoinRoot, $"plan:{planId:D}", $"job:{jobId:D}").Protect(joinUrl);
+    }
+
+    /// <summary>The join link, or null when it does not open (the key ring changed, or the row is not this plan's or job's).</summary>
+    public string? OpenJoinLink(Guid planId, Guid jobId, string? cipher)
+    {
+        if (string.IsNullOrEmpty(cipher)) return null;
+        try { return provider.CreateProtector(JoinRoot, $"plan:{planId:D}", $"job:{jobId:D}").Unprotect(cipher); }
+        catch (CryptographicException) { return null; }
+    }
+
     /// <summary>Refuses to seal when the keys would not survive a restart and the deployment says they must.</summary>
     public void EnsureReady()
     {

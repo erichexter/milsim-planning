@@ -749,7 +749,7 @@ export interface TrackingStatusView {
   notConfirmed: number
   gameDay: { checkedIn: number; total: number } | null
   /** The code itself is never here: Tracking lists only a hint. */
-  walkUp: { hint: string | null; maxUses: number; uses: number; expiresAt: string; usable: boolean } | null
+  walkUp: { hint: string | null; joinUrl: string | null; maxUses: number; uses: number; expiresAt: string; usable: boolean } | null
   pending: { kind: 'schedule' | 'roster' | 'units' | 'map' | 'briefing'; count: number }[]
   players: { playerId: string; name: string; callsign: string | null; email: 'sent' | 'failed'; emailedAt: string | null }[]
   /** Who runs Tracking on this side (#1207). */
