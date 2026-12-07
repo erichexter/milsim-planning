@@ -67,7 +67,7 @@ describe('S03: Faction settings, Staff (#1010)', () => {
   it('sends an invitation and says so', async () => {
     mount(VIEW, {
       'POST /plan/api/plans/p1/staff/invites': () =>
-        json({ id: 'i1', email: 'new@example.com', token: 't', expiresAt: '2099-01-01T00:00:00Z', resent: false }),
+        json({ id: 'i1', email: 'new@example.com', expiresAt: '2099-01-01T00:00:00Z', resent: false, emailSent: true }),
     })
 
     await userEvent.type(await screen.findByLabelText('Their email address'), 'new@example.com')
@@ -76,10 +76,23 @@ describe('S03: Faction settings, Staff (#1010)', () => {
     expect(await screen.findByText(/Invitation sent to new@example.com/)).toBeInTheDocument()
   })
 
+  it('says so when the invitation email could not be sent (#1225)', async () => {
+    mount(VIEW, {
+      'POST /plan/api/plans/p1/staff/invites': () =>
+        json({ id: 'i1', email: 'new@example.com', expiresAt: '2099-01-01T00:00:00Z', resent: false, emailSent: false }),
+    })
+
+    await userEvent.type(await screen.findByLabelText('Their email address'), 'new@example.com')
+    await userEvent.click(screen.getByRole('button', { name: /send invitation/i }))
+
+    expect(await screen.findByText(/the email did not send/)).toBeInTheDocument()
+    expect(screen.queryByText(/Invitation sent to new@example.com/)).not.toBeInTheDocument()
+  })
+
   it('says a different thing when the link is re-sent', async () => {
     mount(VIEW, {
       'POST /plan/api/plans/p1/staff/invites': () =>
-        json({ id: 'i1', email: 'new@example.com', token: 't2', expiresAt: '2099-01-01T00:00:00Z', resent: true }),
+        json({ id: 'i1', email: 'new@example.com', expiresAt: '2099-01-01T00:00:00Z', resent: true, emailSent: true }),
     })
 
     await userEvent.type(await screen.findByLabelText('Their email address'), 'new@example.com')
