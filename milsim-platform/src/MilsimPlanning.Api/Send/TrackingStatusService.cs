@@ -27,7 +27,8 @@ public sealed record TrackingStatusView(
     bool Sent, string? State, string? StateWord, string SideName, DateTimeOffset? SentAt, string? GameName, DateTimeOffset? StartsAt,
     string? TimeZone, string? GameState, string Read, string? ReadProblem,
     int? InTracking, int Emailed, int NotConfirmed, CheckedInView? GameDay,
-    WalkUpCodeView? WalkUp, IReadOnlyList<PendingChangeView> Pending, IReadOnlyList<TrackingPlayerView> Players);
+    WalkUpCodeView? WalkUp, IReadOnlyList<PendingChangeView> Pending, IReadOnlyList<TrackingPlayerView> Players,
+    string Runners = TrackingRunnersPolicy.PerSquad, TrackingCoverageView? Coverage = null);
 
 /// <summary>
 /// What a leader sees after the send (#1056, board G03).
@@ -66,7 +67,7 @@ public sealed class TrackingStatusService(
         SendJob? job = await db.SendJobs.AsNoTracking().Where(j => j.FactionPlanId == planId && j.State == SendJobState.Done && j.Kind == SendJobKinds.Send)
             .OrderByDescending(j => j.FinishedAt).FirstOrDefaultAsync(ct);
         if (job is null || job.TrackingEventId is null)
-            return new TrackingStatusView(false, null, null, side, null, null, null, plan.TimeZone, null, "ok", null, null, 0, 0, null, null, [], []);
+            return new TrackingStatusView(false, null, null, side, null, null, null, plan.TimeZone, null, "ok", null, null, 0, 0, null, null, [], [], TrackingRunnersPolicy.Word(plan.TrackingRunners));
 
         // Planning's own side of it: who was mailed, who is unconfirmed.
         List<EventPlayer> players = await db.EventPlayers.AsNoTracking()
@@ -78,13 +79,17 @@ public sealed class TrackingStatusService(
         string sender = await db.Accounts.AsNoTracking().Where(a => a.Id == job.SenderAccountId).Select(a => a.Email).FirstOrDefaultAsync(ct) ?? "";
         // The sender owns the game; they are never mailed and never "unconfirmed" in the sense this card counts.
         List<EventPlayer> reached = players.Where(p => !string.Equals(p.Email, sender, StringComparison.OrdinalIgnoreCase)).ToList();
-        int emailed = reached.Count(p => mails.TryGetValue(p.Id, out SendEmail? m) && m.SentAt is not null);
-        int notConfirmed = reached.Count(p => !(p.AccountId is { } id && accounts.TryGetValue(id, out Account? a) && a.IsEmailConfirmed));
+        // "Every player" keeps the per-player counts. Otherwise the app mail went to the expected runners only, so only they are counted.
+        bool everyone = plan.TrackingRunners == TrackingRunners.EveryPlayer;
+        List<EventPlayer> counted = everyone ? reached : reached.Where(p => TrackingRunnersPolicy.Runs(plan.TrackingRunners, p.UnitRole, p.IsTracker)).ToList();
+        int emailed = counted.Count(p => mails.TryGetValue(p.Id, out SendEmail? m) && m.SentAt is not null);
+        int notConfirmed = counted.Count(p => !(p.AccountId is { } id && accounts.TryGetValue(id, out Account? a) && a.IsEmailConfirmed));
         var rows = reached.Where(p => mails.ContainsKey(p.Id))
             .Select(p => new TrackingPlayerView(p.Id, p.Name ?? p.Email!, p.Callsign, mails[p.Id].SentAt is null ? "failed" : "sent", mails[p.Id].SentAt)).ToList();
 
         // Tracking's side of it: a live read, as the sender. Failing it must not hide the rest.
         string read = "ok"; string? problem = null;
+        HashSet<string>? liveEmails = null;
         string? gameName = null, gameState = null; DateTimeOffset? startsAt = null; int? inTracking = null; int checkedIn = 0;
         WalkUpCodeView? walkUp = null;
         TrackingToken? opened = await tokens.OpenAsync(planId, job.SenderAccountId, ct);
@@ -101,6 +106,7 @@ public sealed class TrackingStatusService(
                 gameName = game.Name; gameState = game.State; startsAt = game.StartsAt;
                 List<TrackingMember> live = game.Members.Where(m => m.Kind == "Player" && !m.Revoked).ToList();
                 inTracking = live.Count;
+                liveEmails = live.Where(m => m.Email is not null).Select(m => m.Email!.ToLowerInvariant()).ToHashSet();
                 checkedIn = live.Count(m => m.CheckedIn);
                 if (job.JoinCodeId is { } codeId)
                 {
@@ -122,8 +128,23 @@ public sealed class TrackingStatusService(
         // Game day: the plan's own day, in its zone. Before it, no check-in count leaves this class.
         CheckedInView? gameDay = read == "ok" && inTracking is { } total && IsGameDay(plan, startsAt) ? new CheckedInView(checkedIn, total) : null;
 
+        TrackingCoverageView? coverage = everyone ? null : await CoverageAsync(plan, players, liveEmails, ct);
+
         return new TrackingStatusView(true, "done", stateWord, side, job.FinishedAt, gameName, startsAt, plan.TimeZone, gameState, read, problem,
-            inTracking, emailed, notConfirmed, gameDay, walkUp, await PendingAsync(planId, job.FinishedAt ?? job.CreatedAt, ct), rows);
+            inTracking, emailed, notConfirmed, gameDay, walkUp, await PendingAsync(planId, job.FinishedAt ?? job.CreatedAt, ct), rows,
+            TrackingRunnersPolicy.Word(plan.TrackingRunners), coverage);
+    }
+
+    /// <summary>
+    /// Squads with a tracker (#1207). The sender is not a roster member here but may be on the roster as a
+    /// player, and counts like any other person: Tracking lists them in its roster.
+    /// </summary>
+    private async Task<TrackingCoverageView> CoverageAsync(FactionPlan plan, List<EventPlayer> players, HashSet<string>? liveEmails, CancellationToken ct)
+    {
+        var squads = await db.Squads.AsNoTracking().Where(s => s.Platoon.FactionPlanId == plan.Id)
+            .OrderBy(s => s.Platoon.Order).ThenBy(s => s.Order).Select(s => new { s.Id, s.Name, Platoon = s.Platoon.Name }).ToListAsync(ct);
+        return TrackingRunnersPolicy.Coverage(plan.TrackingRunners, squads.Select(s => (s.Id, s.Name, s.Platoon)),
+            [.. players.Select(p => new TrackingRunnersPolicy.Member(p.Name, p.Callsign, p.Email, p.SquadId, p.UnitRole, p.IsTracker))], liveEmails);
     }
 
     private bool IsGameDay(FactionPlan plan, DateTimeOffset? startsAt)

@@ -107,6 +107,14 @@ public sealed class FakeTrackingGame
             foreach (Member m in Find(eventId).Members.Where(m => emails.Contains(m.Email, StringComparer.OrdinalIgnoreCase))) { m.SignedUp = signedUp; m.CheckedIn = checkedIn; }
     }
 
+    /// <summary>#1207: a person who is no longer in the game's roster, as when Tracking's owner removed them.</summary>
+    public void RemovePlayer(Guid eventId, string email)
+    {
+        lock (_gate)
+            if (Find(eventId).Members.RemoveAll(m => string.Equals(m.Email, email, StringComparison.OrdinalIgnoreCase)) == 0)
+                throw new InvalidOperationException("nobody to remove: " + email);
+    }
+
     /// <summary>#1056: the game's state word as Tracking has it ("Scheduled", "Active", "Paused", "Ended").</summary>
     public void SetState(Guid eventId, string state) { lock (_gate) Find(eventId).State = state; }
 

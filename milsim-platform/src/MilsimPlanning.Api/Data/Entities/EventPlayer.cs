@@ -99,6 +99,13 @@ public class EventPlayer
     /// </summary>
     public bool HoldsAPlace => Status is RosterStatus.OnTheSide or RosterStatus.Offered;
     public Guid? PlatoonId { get; set; }
+
+    /// <summary>
+    /// A leader marked this person as a tracker for their squad (#1207). It counts only when the side's
+    /// setting is "At least one per squad": squad and platoon leaders always count, and "Every player"
+    /// needs no marks.
+    /// </summary>
+    public bool IsTracker { get; set; }
     public Guid? SquadId { get; set; }
 
     // ── A place to claim (#1000) ──────────────────────────────────────────────────────────────

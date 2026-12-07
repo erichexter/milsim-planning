@@ -37,6 +37,7 @@ function show(check: SendCheck, games: unknown = { games: [] }, gamesStatus = 20
       'GET /plan/api/plans/p1/send': () => new Response(null, { status: 204 }),
       'GET /plan/api/plans/p1/send/check': () => json(check),
       'GET /plan/api/plans/p1/send/games': () => json(games, gamesStatus),
+      'GET /plan/api/plans/p1/send/tracking-runners': () => json({ setting: 'onePerSquad', marked: [] }),
       ...extra,
     }),
   )
@@ -401,5 +402,18 @@ describe('G02b: a scheduled send, and on hold (#1054)', () => {
 
     await userEvent.click(screen.getByTestId('cancel-send'))
     await vi.waitFor(() => expect(calls(spy, 'DELETE', '/send/schedule')).toHaveLength(1))
+  })
+
+  it('asks who runs Tracking on this side, shows the default, and saves a change (#1207)', async () => {
+    const saved: unknown[] = []
+    show(CHECK, { games: [] }, 200, {
+      'PUT /plan/api/plans/p1/send/tracking-runners': () => { saved.push('put'); return json({ setting: 'leadersOnly', marked: [] }) },
+    })
+    const group = await screen.findByRole('radiogroup', { name: 'Who runs BLUFOR Tracking on Raven?' })
+    expect(await within(group).findByRole('radio', { name: /At least one per squad/ })).toBeChecked()
+    expect(within(group).getByRole('radio', { name: /Every player/ })).not.toBeChecked()
+    await userEvent.click(within(group).getByRole('radio', { name: /Leaders only/ }))
+    expect(saved).toEqual(['put'])
+    expect(await within(group).findByRole('radio', { name: /Leaders only/ })).toBeChecked()
   })
 })

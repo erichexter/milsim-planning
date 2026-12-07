@@ -71,7 +71,7 @@ public sealed class PlayerEmailService(
             else todo.Add((p, row));
         }
 
-        EmailBatchResult result = await email.SendBatchAsync([.. todo.Select(t => Build(plan, side, t.Player, links))], ct);
+        EmailBatchResult result = await email.SendBatchAsync([.. todo.Select(t => Build(plan, side, t.Player, links, TrackingRunnersPolicy.Runs(plan.TrackingRunners, t.Player.UnitRole, t.Player.IsTracker)))], ct);
         Dictionary<string, EmailOutcome> byAddress = result.Outcomes.GroupBy(o => o.To).ToDictionary(g => g.Key, g => g.Last());
         int sent = 0, failed = 0;
         foreach ((EventPlayer p, SendEmail row) in todo)
@@ -116,7 +116,7 @@ public sealed class PlayerEmailService(
         row.UpdatedAt = now;
         try
         {
-            await email.SendAsync(Build(plan, plan.ShortName ?? plan.SideName, player, links), ct);
+            await email.SendAsync(Build(plan, plan.ShortName ?? plan.SideName, player, links, TrackingRunnersPolicy.Runs(plan.TrackingRunners, player.UnitRole, player.IsTracker)), ct);
             row.SentAt = now;
             row.LastError = null;
         }
@@ -132,14 +132,28 @@ public sealed class PlayerEmailService(
 
     // ── The words ───────────────────────────────────────────────────────────────────────────────
 
-    public static OutgoingEmail Build(FactionPlan plan, string side, EventPlayer player, Links links)
+    /// <summary>
+    /// The mail. A person who is expected to run Tracking (<paramref name="runsTracking"/>) gets the app mail:
+    /// store links and "sign in with this address". Everybody else gets the event mail with no app push and one
+    /// line that the app is optional for them (#1207). The mail never names an internal setting.
+    /// </summary>
+    public static OutgoingEmail Build(FactionPlan plan, string side, EventPlayer player, Links links, bool runsTracking = true)
     {
         string first = (player.Name ?? "").Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "there";
         string when = plan.StartsOn is { } d && plan.StartsAtTime is { } t ? d.ToDateTime(t).ToString("dddd MMMM d, HH:mm", CultureInfo.InvariantCulture) : null!;
-        string subject = $"{side} is in BLUFOR Tracking: {plan.EventName}";
         string address = player.Email!;
-
         string intro = $"{plan.EventName} · {side}" + (when is null ? "" : $" · {when}");
+
+        if (!runsTracking)
+        {
+            string subject2 = $"{plan.EventName}: you are on {side}";
+            string note = $"The BLUFOR Tracking app is optional for you. Your squad has its own tracker. You can install it if you want to.";
+            string text2 = $"Hi {first},\n\n{intro}\n\nYou are on {side} for {plan.EventName}. Your leaders have your place.\n\n{note}\n";
+            string html2 = EmailHtml.Paragraphs($"You are on {side}", $"Hi {first},", intro, $"You are on {side} for {plan.EventName}. Your leaders have your place.", note);
+            return new OutgoingEmail(address, subject2, html2, text2);
+        }
+
+        string subject = $"{side} is in BLUFOR Tracking: {plan.EventName}";
         string how = $"Open the app and sign in, or create an account, with this email address: {address}. Use this address and no other. Your place on {side} is kept under it.";
 
         string text = $"Hi {first},\n\n{intro}\n\n{side} is now in BLUFOR Tracking.\n\nGet the app:\nApp Store: {links.AppStore}\nGoogle Play: {links.PlayStore}\n\n{how}\n";

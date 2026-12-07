@@ -191,6 +191,9 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Property<DateTimeOffset?>("InvitationDeclinedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("IsTracker")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTimeOffset?>("JoinedByLinkAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -406,6 +409,9 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Property<string>("TimeZone")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
+
+                    b.Property<int>("TrackingRunners")
+                        .HasColumnType("integer");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");

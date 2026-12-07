@@ -749,6 +749,26 @@ export interface TrackingStatusView {
   walkUp: { hint: string | null; maxUses: number; uses: number; expiresAt: string; usable: boolean } | null
   pending: { kind: 'schedule' | 'roster' | 'units' | 'map' | 'briefing'; count: number }[]
   players: { playerId: string; name: string; callsign: string | null; email: 'sent' | 'failed'; emailedAt: string | null }[]
+  /** Who runs Tracking on this side (#1207). */
+  runners: TrackingRunnersSetting
+  /** Squads with a tracker. Null when every player runs Tracking: those sides keep the per-player counts. */
+  coverage: TrackingCoverage | null
+}
+
+export type TrackingRunnersSetting = 'everyPlayer' | 'onePerSquad' | 'leadersOnly'
+
+export interface TrackingCoverage {
+  setting: TrackingRunnersSetting
+  /** `tracking` when matched to Tracking's own roster; `roster` when Tracking could not be read. */
+  basis: 'tracking' | 'roster'
+  covered: number
+  total: number
+  squads: { squadId: string; squad: string; platoon: string; covered: boolean; trackers: number; leader: string | null }[]
+}
+
+export interface TrackingRunnersView {
+  setting: TrackingRunnersSetting
+  marked: { playerId: string; name: string; callsign: string | null; squad: string | null }[]
 }
 
 /** One line of G06's list (#1064). `sendable` is false for a change Tracking cannot take yet: shown greyed, not counted. */

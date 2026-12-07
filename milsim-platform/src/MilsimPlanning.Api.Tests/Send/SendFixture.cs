@@ -27,6 +27,8 @@ public static class SendFixture
             p.StartsOn = new DateOnly(2026, 12, 12); p.StartsAtTime = new TimeOnly(9, 0);
             p.EndsOn = new DateOnly(2026, 12, 13); p.EndsAtTime = new TimeOnly(13, 0);
             p.TimeZone = "America/Chicago"; p.ShortName = "Raven"; p.FieldName = "Kestrel Ranch";
+            // Most send tests were written when every player runs Tracking (#1207). The new default is one per squad, so say it here.
+            p.TrackingRunners = TrackingRunners.EveryPlayer;
             await db.SaveChangesAsync();
             return 0;
         });

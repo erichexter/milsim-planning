@@ -1,6 +1,9 @@
 namespace MilsimPlanning.Api.Data.Entities;
 
 /// <summary>Where a faction plan is in its life (README section 2 "Words").</summary>
+/// <summary>Who is expected to run BLUFOR Tracking on a side (#1207). Stored as a number: do not reorder.</summary>
+public enum TrackingRunners { EveryPlayer = 0, OnePerSquad = 1, LeadersOnly = 2 }
+
 public enum PlanStatus { Draft = 0, Recruiting = 1, InTracking = 2, Ended = 3 }
 
 /// <summary>
@@ -120,6 +123,13 @@ public class FactionPlan
     /// Turning it off is a deliberate choice to let the link add people directly.</para>
     /// </summary>
     public bool ApproveOffListJoins { get; set; } = true;
+
+    /// <summary>
+    /// Who runs BLUFOR Tracking on this side (#1207). The leaders choose it, per side: at TCA and AMS one
+    /// player in a squad often runs it, and two factions of one promoter can differ. It drives the email
+    /// each player gets after the send, and the coverage G03 shows. Default: one per squad.
+    /// </summary>
+    public TrackingRunners TrackingRunners { get; set; } = TrackingRunners.OnePerSquad;
 
     public PlanStatus Status { get; set; } = PlanStatus.Draft;
     public DateTimeOffset CreatedAt { get; set; }

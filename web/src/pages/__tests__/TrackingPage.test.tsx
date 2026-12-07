@@ -22,6 +22,8 @@ const VIEW: TrackingStatusView = {
   gameDay: null,
   walkUp: { hint: '…2RQX', maxUses: 181, uses: 22, expiresAt: '2026-12-13T15:00:00Z', usable: true },
   pending: [{ kind: 'roster', count: 2 }, { kind: 'map', count: 1 }],
+  runners: 'everyPlayer',
+  coverage: null,
   players: [
     { playerId: 'pl1', name: 'Kai Lund', callsign: 'KITE', email: 'sent', emailedAt: '2026-12-11T18:01:00Z' },
     { playerId: 'pl2', name: 'Sam Cole', callsign: 'MAKO', email: 'failed', emailedAt: null },
@@ -128,5 +130,31 @@ describe('G03: the side in Tracking (#1056)', () => {
     )
     renderAt('/plans/p1/tracking')
     expect(await screen.findByText('Only the faction leader and co-leaders can see this.')).toBeInTheDocument()
+  })
+
+  it('counts squads with a tracker and names the leader of a squad with none, when the side runs one per squad (#1207)', async () => {
+    show({
+      runners: 'onePerSquad',
+      coverage: {
+        setting: 'onePerSquad', basis: 'tracking', covered: 7, total: 9,
+        squads: [
+          { squadId: 's1', squad: '1-1 Viper', platoon: '1st Platoon', covered: true, trackers: 1, leader: 'VIPER' },
+          { squadId: 's2', squad: '1-2 Cobra', platoon: '1st Platoon', covered: false, trackers: 0, leader: 'COBRA 6' },
+          { squadId: 's3', squad: '1-3 Mamba', platoon: '1st Platoon', covered: false, trackers: 0, leader: null },
+        ],
+      },
+    })
+    expect(await screen.findByTestId('squads-covered')).toHaveTextContent('7 of 9')
+    const none = screen.getByTestId('squads-none')
+    expect(within(none).getAllByRole('listitem')).toHaveLength(2)
+    expect(none).toHaveTextContent('1-2 Cobra · 1st Platoon · ask COBRA 6')
+    expect(none).toHaveTextContent('1-3 Mamba · 1st Platoon · no squad leader yet')
+    expect(none).not.toHaveTextContent('1-1 Viper')
+  })
+
+  it('shows no squad card when every player runs Tracking (#1207)', async () => {
+    show()
+    await screen.findByTestId('players')
+    expect(screen.queryByTestId('squads')).not.toBeInTheDocument()
   })
 })

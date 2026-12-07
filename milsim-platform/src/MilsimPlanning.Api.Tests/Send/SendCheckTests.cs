@@ -371,9 +371,10 @@ public class SendCheckTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
     {
         await ReadyAsync();
         (Guid platoon, Guid squad) = await _f.AddUnitsAsync(_planId, "1st Platoon", "1-1 Viper");
+        // One per squad is the default (#1207): a squad with no leader is something to look at, so Dana leads this one.
         (Person p, _) = await _f.NewPlayerAsync(_planId, "Dana", "VIPER");
         await _f.ConfirmEmailAsync(p.Client, p.Email, _planId);
-        await _f.DbAsync(async db => { EventPlayer r = await db.EventPlayers.SingleAsync(x => x.FactionPlanId == _planId && x.AccountId == p.Id); r.SquadId = squad; r.PlatoonId = platoon; await db.SaveChangesAsync(); return 0; });
+        await _f.DbAsync(async db => { EventPlayer r = await db.EventPlayers.SingleAsync(x => x.FactionPlanId == _planId && x.AccountId == p.Id); r.SquadId = squad; r.UnitRole = UnitRole.SquadLeader; r.PlatoonId = platoon; await db.SaveChangesAsync(); return 0; });
 
         JsonElement check = await CheckAsync();
         check.GetProperty("recommended").GetArrayLength().Should().Be(0, check.GetProperty("recommended").ToString());
@@ -470,7 +471,7 @@ public class SendCheckTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
         JsonElement check = await CheckAsync();
         JsonElement[] preview = check.GetProperty("preview").EnumerateArray().ToArray();
 
-        preview.Select(p => p.GetProperty("key").GetString()).Should().Equal("game", "start", "coLeaders", "roster", "map", "firstOrder", "emails");
+        preview.Select(p => p.GetProperty("key").GetString()).Should().Equal("game", "start", "coLeaders", "roster", "map", "runners", "firstOrder", "emails");
         string Detail(string key) => preview.Single(p => p.GetProperty("key").GetString() == key).GetProperty("detail").GetString()!;
         preview[0].GetProperty("title").GetString().Should().Be("1 game: OP: KESTREL RIDGE · Raven");
         Detail("game").Should().Contain("Only Raven (Task Force Raven): OPFOR is not in it");
