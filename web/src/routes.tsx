@@ -26,6 +26,7 @@ import { ChangeRequestsPage } from '@/pages/ChangeRequestsPage'
 import { RequestChangePage } from '@/pages/RequestChangePage'
 import { RadioPage } from '@/pages/RadioPage'
 import { AnnouncementsPage } from '@/pages/AnnouncementsPage'
+import { MapEditorPage } from '@/pages/MapEditorPage'
 
 export const makeQueryClient = () =>
   new QueryClient({
@@ -85,6 +86,8 @@ export const routes: RouteObject[] = [
           { path: '/plans/:planId/radio', element: <RadioPage /> },
           /* CM1 (#1034). The plan sidebar around it is #1009's. */
           { path: '/plans/:planId/announcements', element: <AnnouncementsPage /> },
+          /* MP2, the map editor (#1028): Tracking's editor, vendored, saving to Planning. */
+          { path: '/plans/:planId/map/edit', element: <MapEditorPage /> },
           { path: '/confirm-email', element: <ConfirmEmailPage /> },
           { path: '/settings', element: <Navigate to="/settings/account" replace /> },
           { path: '/settings/account', element: <AccountSettingsPage /> },

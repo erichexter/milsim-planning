@@ -149,6 +149,32 @@ public class AuthTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture>,
         Middleware.ContentSecurityPolicy.Should().Contain("script-src 'self';").And.NotContain("unsafe-inline").And.NotContain("unsafe-eval");
     }
 
+    /// <summary>
+    /// The map's one exception, and nothing more (#1028): the tile host may serve images and answer
+    /// fetches, and appears nowhere else. Each directive is compared whole, so a second host, a wildcard
+    /// "https:", or a blob: worker would fail here.
+    /// </summary>
+    [Fact]
+    public void The_CSP_adds_exactly_one_host_for_map_tiles_and_nothing_that_runs()
+    {
+        Dictionary<string, string> d = Middleware.ContentSecurityPolicy.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Select(x => x.Split(' ', 2))
+            .ToDictionary(x => x[0], x => x.Length > 1 ? x[1] : "");
+
+        d["img-src"].Should().Be("'self' data: blob: https://tiles.hexception.com");
+        d["connect-src"].Should().Be("'self' https://tiles.hexception.com");
+        d["script-src"].Should().Be("'self'");
+        d["style-src"].Should().Be("'self'");
+        d["default-src"].Should().Be("'self'");
+        d.Should().NotContainKey("worker-src", "the worker falls back to script-src 'self': MapLibre's CSP build serves it from Planning");
+        d.Should().NotContainKey("child-src");
+
+        // The host appears exactly twice (images, fetches), and no other remote origin appears at all.
+        System.Text.RegularExpressions.Regex.Matches(Middleware.ContentSecurityPolicy, "https?://[^ ;]+")
+            .Select(m => m.Value).Should().Equal("https://tiles.hexception.com", "https://tiles.hexception.com");
+        Middleware.ContentSecurityPolicy.Should().NotContain(" https: ").And.NotContain("*");
+    }
+
     [Fact]
     public async Task Health_is_anonymous_and_reports_the_database()
     {
