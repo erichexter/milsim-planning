@@ -263,6 +263,8 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
          * Send:Enabled is off in this host, so even the owner cannot reach Tracking from here. */
         ["POST api/plans/{planId:guid}/send"] = _ => new { },
         ["POST api/plans/{planId:guid}/send/retry"] = _ => null,
+        // G06 (#1065): an empty pick is a valid body; the access check runs before the "nothing ticked" answer.
+        ["POST api/plans/{planId:guid}/send/update"] = _ => new { keys = Array.Empty<string>(), choices = new Dictionary<string, string>() },
         // Scheduled sends (#1054): a valid body, so a 400 for a bad time cannot pass as a refusal.
         ["PUT api/plans/{planId:guid}/send/schedule"] = _ => new { when = "evening" },
         ["DELETE api/plans/{planId:guid}/send/schedule"] = _ => null,
