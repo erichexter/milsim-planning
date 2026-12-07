@@ -149,8 +149,11 @@ export function JoinPage() {
         </div>
 
         <aside className="rounded-lg border border-line bg-panel p-5" data-testid="join-form">
-          <h2 className="text-lg font-semibold text-fg">Join {short}</h2>
-          {view.isOpen && (
+          {/* NO "JOIN RAVEN" HEADING OVER "YOU JOINED RAVEN". Somebody already on the side,
+              or waiting, is not being asked to sign up, and a sign-up heading above their own
+              state reads as though the join did not take. */}
+          {!states && <h2 className="text-lg font-semibold text-fg">Join {short}</h2>}
+          {!states && view.isOpen && (
             <p className="mt-2 text-sm text-muted">
               One account for BLUFOR Planning and BLUFOR Tracking. New or returning: use the email
               you signed up with.
@@ -171,11 +174,14 @@ export function JoinPage() {
           )}
 
           {/* WHO SEES WHAT, said before anybody types anything. A player handing over a name and
-              a callsign deserves to know where each one goes, while they can still decide. */}
+              a callsign deserves to know where each one goes, while they can still decide.
+              Not shown to somebody who has already decided. */}
+          {!states && (
           <p className="mt-5 text-xs text-muted" data-testid="who-sees-what">
             Players on {short} see your name, callsign, team and squad. {short}'s
             co-leaders and your unit leaders see your email. OPFOR sees nothing.
           </p>
+          )}
         </aside>
       </div>
     </main>

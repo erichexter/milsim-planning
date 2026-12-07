@@ -68,6 +68,25 @@ describe('Join states on the page (#1006)', () => {
     expect(screen.queryByTestId('join-form-fields')).not.toBeInTheDocument()
   })
 
+  it('does not head a joined player with an invitation to join', async () => {
+    /* The screenshot caught this. "Join Raven" and "use the email you signed up with" sat above
+     * "You joined Raven", which reads as though the join did not take. */
+    saveTokens({ accessToken: 'tok', refreshToken: 'r', expiresIn: 3600 })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({
+        'GET /plan/api/account': () => new Response(null, { status: 401 }),
+        [API]: () => json(VIEW),
+        'GET /plan/api/join/raven-kestrel-ridge/me': () => json(MINE),
+      }),
+    )
+    renderAt(ROUTE)
+
+    await screen.findByTestId('state-joined')
+    expect(screen.queryByRole('heading', { name: 'Join Raven' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/use the email you signed up with/)).not.toBeInTheDocument()
+    expect(screen.queryByTestId('who-sees-what')).not.toBeInTheDocument()
+  })
+
   it('shows the form when nobody is signed in', async () => {
     /* The control, and the common case: most people arriving from a Facebook post have no
      * account, so that call fails and must change nothing. */

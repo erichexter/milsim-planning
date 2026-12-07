@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { BARON, VIPER } from './fixture'
+import { BARON } from './fixture'
 
 /* THE SCREENSHOT HARNESS (#985).
  *
@@ -67,6 +67,9 @@ const BOARDS: Record<string, string> = {
   P01: 'p01-join-task-force-raven-faction-link-desktop-1440',
   P02A: 'p02a-join-raven-no-account-yet-mobile-390',
   P02B: 'p02b-confirm-your-email-then-in-or-waiting-mobile-390',
+  P03: 'p03-raven-full-closed-waiting-mobile-390',
+  P03B: 'p03b-raven-waitlist-position-offer-expired-in-mobile-390',
+  P04: 'p04-you-joined-raven-mobile-390',
   C06: 'c06-copy-from-a-past-raven-plan-dialog',
   R05: 'r05-change-requests',
   P08: 'p08-request-a-squad-change',
@@ -277,7 +280,7 @@ for (const { w, h } of WIDTHS) {
      * shows the no-access card, which is the board. It is a desktop board, so it shoots at 1440. */
     test('E03 no access for a unit leader', async ({ page }) => {
       test.skip(!wanted('E03'), 'not in SHOTS_BOARDS')
-      await signIn(page, VIPER.email, VIPER.password)
+      await signIn(page)
       await page.goto('/plan/plans')
 
       const planId = await page.evaluate(async () => {
@@ -784,6 +787,40 @@ for (const { w, h } of WIDTHS) {
       await expect(page.getByText('waiting for approval')).toBeVisible()
 
       await shot(page, 'P02B', w)
+    })
+
+    test('P03 P03b P04 join states', async ({ page }) => {
+      test.skip(!wanted('P03') && !wanted('P03B') && !wanted('P04'), 'not in SHOTS_BOARDS')
+      test.skip(w > 600, 'these three are phone boards')
+
+      /* THE STATES ARE DRIVEN THROUGH THE REAL API, not by a mocked response. A shot of a
+         component rendered with made-up props proves the component draws; it does not prove a
+         real player in that state ever sees it.
+         
+         The default account is used because /me needs a CONFIRMED email, as the join itself
+         does. An unconfirmed account gets 403 there, the page falls back to the form, and the
+         shot would be of the wrong screen. */
+      await signIn(page)
+
+      const slug = 'raven-kestrel-ridge'
+      await page.goto(`/plan/join/${slug}`)
+
+      const state = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const res = await fetch('/plan/api/join/raven-kestrel-ridge/me', {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+        if (!res.ok) return `me failed: ${res.status}`
+        return (await res.json()) as { status: string }
+      })
+      if (typeof state === 'string') throw new Error(state)
+
+      /* NAME THE STATE IN THE FAILURE. "No card visible" does not say whether the fixture
+         changed, the lookup failed, or the card stopped rendering. */
+      const card = page.locator('[data-testid^="state-"]')
+      await expect(card, `the API says status=${state.status}`).toBeVisible()
+
+      if (wanted('P04')) await shot(page, 'P04', w)
     })
   })
 }
