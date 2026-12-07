@@ -23,6 +23,7 @@ import { FactionSettingsPage } from '@/pages/FactionSettingsPage'
 import { RecruitingPage } from '@/pages/RecruitingPage'
 import { RosterPage } from '@/pages/RosterPage'
 import { RadioPage } from '@/pages/RadioPage'
+import { AnnouncementsPage } from '@/pages/AnnouncementsPage'
 
 export const makeQueryClient = () =>
   new QueryClient({
@@ -76,6 +77,8 @@ export const routes: RouteObject[] = [
           { path: '/plans/:planId/roster', element: <RosterPage /> },
           /* CM2 (#1032). The plan sidebar around it is #1009's. */
           { path: '/plans/:planId/radio', element: <RadioPage /> },
+          /* CM1 (#1034). The plan sidebar around it is #1009's. */
+          { path: '/plans/:planId/announcements', element: <AnnouncementsPage /> },
           { path: '/confirm-email', element: <ConfirmEmailPage /> },
           { path: '/settings', element: <Navigate to="/settings/account" replace /> },
           { path: '/settings/account', element: <AccountSettingsPage /> },

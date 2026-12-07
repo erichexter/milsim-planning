@@ -60,6 +60,7 @@ const BOARDS: Record<string, string> = {
   R01: 'r01-roster-raven-desktop-1440',
   R02: 'r02-roster-empty-desktop-1440',
   R06: 'r06-roster-mobile-390',
+  CM1: 'cm1-announcements',
   CM2: 'cm2-radio-raven-nets-channels-conflicts',
 }
 
@@ -478,6 +479,27 @@ for (const { w, h } of WIDTHS) {
       await expect(page.getByTestId('token-made')).toBeVisible()
       await expect(page.getByTestId('token-rows')).toBeVisible()
       await shot(page, 'S05', w)
+    })
+
+    /* CM1 (#1034). Shot as the board draws it: a message written, with whatever this side has
+     * sent so far listed beside it. Nothing is sent here, so a run never mails the fixture. */
+    test('CM1 announcements', async ({ page }) => {
+      test.skip(!wanted('CM1'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await page.goto('/plan/plans')
+      const planId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
+      })
+      if (!planId) throw new Error('this account leads no side, so there is no Announcements page to shoot')
+      await page.goto(`/plan/plans/${planId}/announcements`)
+      await expect(page.getByTestId('announcements')).toBeVisible()
+      await expect(page.getByTestId('audiences')).toBeVisible()
+      await page.getByLabel('Subject').fill('Gate moves to 06:30 Saturday')
+      await page.getByLabel('Message').fill('The event moved the gate to 06:30. Game start (09:00) does not change.\n\nRaven forms up at FOB North at 08:15.')
+      await shot(page, 'CM1', w)
     })
 
     /* CM2 (#1032). The board shows nets with one conflict and the marshal net, so the shot sets
