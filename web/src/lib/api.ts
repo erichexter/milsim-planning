@@ -360,6 +360,23 @@ export interface JoinPageView {
   approveOffListJoins: boolean
 }
 
+/** Where one person stands with one side (#1006, boards P03, P03b, P04). */
+export interface MyJoinState {
+  planId: string | null
+  sideName: string
+  shortName: string | null
+  eventName: string
+  status: 'none' | 'OnTheSide' | 'WaitingForApproval' | 'Waitlisted' | 'Offered' | 'Lapsed'
+  linkIsOpen: boolean
+  linkClosedAt: string | null
+  sideIsFull: boolean
+  waitlistWhenFull: boolean
+  waitlistPosition: number | null
+  offerExpiresAt: string | null
+  callsign: string | null
+  sentToTracking: boolean
+}
+
 /** The Recruiting page (#1003, board E04). */
 export interface RecruitingView {
   sideName: string

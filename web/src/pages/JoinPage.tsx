@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router'
-import { publicGet, type JoinPageView } from '../lib/api'
+import { get, publicGet, type JoinPageView, type MyJoinState } from '../lib/api'
 import { JoinForm } from '../components/JoinForm'
+import { JoinStates } from '../components/JoinStates'
 import { BluforMark } from '../components/ui'
 
 function dates(view: JoinPageView): string | null {
@@ -20,12 +21,18 @@ function dates(view: JoinPageView): string | null {
 export function JoinPage() {
   const { slug = '' } = useParams()
   const [view, setView] = useState<JoinPageView | null>(null)
+  const [mine, setMine] = useState<MyJoinState | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     publicGet<JoinPageView>(`/join/${slug}`)
       .then(setView)
       .catch(() => { setError('That link does not work.') })
+
+    /* ONLY FOR SOMEBODY SIGNED IN. The page works without this and most people arriving from a
+       Facebook post have no account at all, so a failure here is the normal case and must not
+       touch what they see. */
+    get<MyJoinState>(`/join/${slug}/me`).then(setMine).catch(() => { setMine(null) })
   }, [slug])
 
   if (error) {
@@ -47,6 +54,7 @@ export function JoinPage() {
   /* The board uses the long name once, in the hero, and the short one everywhere below it.
      A player reads "Task Force Raven" at the top and "Raven" six times after that. */
   const short = view.shortName ?? view.sideName
+  const states = mine ? <JoinStates state={mine} invitedBy={view.invitedBy} /> : null
 
   return (
     <main data-testid="join-page">
@@ -149,12 +157,18 @@ export function JoinPage() {
             </p>
           )}
 
-          <JoinForm
-            slug={slug}
-            sideName={short}
-            isOpen={view.isOpen}
-            invitedBy={view.invitedBy}
-          />
+          {/* A STATE REPLACES THE FORM. Showing somebody who is already on the side a form to
+              join it again is how a person ends up unsure whether their place is real. */}
+          {states ? (
+            states
+          ) : (
+            <JoinForm
+              slug={slug}
+              sideName={short}
+              isOpen={view.isOpen}
+              invitedBy={view.invitedBy}
+            />
+          )}
 
           {/* WHO SEES WHAT, said before anybody types anything. A player handing over a name and
               a callsign deserves to know where each one goes, while they can still decide. */}

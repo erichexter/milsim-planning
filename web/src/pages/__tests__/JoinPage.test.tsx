@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { screen } from '@testing-library/react'
 import { json, renderAt, routeFetch } from '@/test/render'
+import { clearSession, saveTokens } from '@/lib/session'
 
 const VIEW = {
   sideName: 'Task Force Raven',
@@ -24,7 +25,19 @@ const VIEW = {
 const ROUTE = '/join/raven-kestrel-ridge'
 const API = 'GET /plan/api/join/raven-kestrel-ridge'
 
-beforeEach(() => { vi.restoreAllMocks() })
+beforeEach(() => {
+  vi.restoreAllMocks()
+  /* SIGNED OUT BY DEFAULT. That is who opens this page: somebody who tapped a link in a
+     Facebook post. A leftover session from another test would hide the common case. */
+  clearSession()
+})
+
+const MINE = {
+  planId: 'p1', sideName: 'Task Force Raven', shortName: 'Raven', eventName: 'OP: KESTREL RIDGE',
+  status: 'OnTheSide', linkIsOpen: true, linkClosedAt: null, sideIsFull: false,
+  waitlistWhenFull: true, waitlistPosition: null, offerExpiresAt: null, callsign: 'VIPER',
+  sentToTracking: false,
+}
 
 const mock = (view: unknown, status = 200) => {
   vi.spyOn(globalThis, 'fetch').mockImplementation(
@@ -36,6 +49,41 @@ const mock = (view: unknown, status = 200) => {
     }),
   )
 }
+
+describe('Join states on the page (#1006)', () => {
+  it('replaces the form when the person is already on the side', async () => {
+    /* Showing somebody who is already on the side a form to join it again is how a person ends
+     * up unsure whether their place is real. */
+    saveTokens({ accessToken: 'tok', refreshToken: 'r', expiresIn: 3600 })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({
+        'GET /plan/api/account': () => new Response(null, { status: 401 }),
+        [API]: () => json(VIEW),
+        'GET /plan/api/join/raven-kestrel-ridge/me': () => json(MINE),
+      }),
+    )
+    renderAt(ROUTE)
+
+    expect(await screen.findByTestId('state-joined')).toBeInTheDocument()
+    expect(screen.queryByTestId('join-form-fields')).not.toBeInTheDocument()
+  })
+
+  it('shows the form when nobody is signed in', async () => {
+    /* The control, and the common case: most people arriving from a Facebook post have no
+     * account, so that call fails and must change nothing. */
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({
+        'GET /plan/api/account': () => new Response(null, { status: 401 }),
+        [API]: () => json(VIEW),
+        'GET /plan/api/join/raven-kestrel-ridge/me': () => new Response(null, { status: 401 }),
+      }),
+    )
+    renderAt(ROUTE)
+
+    expect(await screen.findByTestId('join-form-fields')).toBeInTheDocument()
+    expect(screen.queryByTestId('state-joined')).not.toBeInTheDocument()
+  })
+})
 
 describe('Join page P01 (#1005)', () => {
   it('works with no account and no token', async () => {
