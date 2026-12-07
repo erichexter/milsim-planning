@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using MilsimPlanning.Api.Accounts;
 using MilsimPlanning.Api.Auth;
 using MilsimPlanning.Api.Data;
 using MilsimPlanning.Api.Email;
@@ -26,10 +27,33 @@ public sealed record VerifyCodeRequest(string? Code, Guid? PlanId = null);
 [ApiController]
 [Route("api/account")]
 [Authorize]
-public sealed class AccountController(AppDbContext db, ICurrentUser me, EmailConfirmationService confirmations) : ControllerBase
+public sealed class AccountController(AppDbContext db, ICurrentUser me, EmailConfirmationService confirmations, AccountDeletionService deletion, AccountBillingService billing) : ControllerBase
 {
     [HttpGet]
     public async Task<AccountDto> Get(CancellationToken ct) => ToDto(await db.Accounts.AsNoTracking().FirstAsync(a => a.Id == me.AccountId, ct));
+
+    /// <summary>
+    /// S01's delete-account card: every side this account leads, and what happens to it on delete. A
+    /// side with a co-leader is handed on; a side with none is deleted.
+    /// </summary>
+    [HttpGet("deletion")]
+    public Task<AccountDeletionPreview> DeletionPreview(CancellationToken ct) => deletion.PreviewAsync(ct);
+
+    /// <summary>S02's "This year" tiles: real counts from the person's own sides. Beta is free.</summary>
+    [HttpGet("billing")]
+    public Task<AccountBillingView> Billing(CancellationToken ct) => billing.GetAsync(ct);
+
+    /// <summary>
+    /// Delete the account (S01). Interactive sessions only: an AI assistant cannot delete the person's
+    /// account (the token gate refuses a token here before this runs). Hands owned sides to staff or
+    /// deletes them, revokes every AI-assistant token, then removes the Planning account.
+    /// </summary>
+    [HttpDelete]
+    public async Task<IActionResult> Delete(CancellationToken ct)
+    {
+        await deletion.DeleteAsync(ct);
+        return NoContent();
+    }
 
     [HttpPut]
     public async Task<AccountDto> Update(UpdateAccountRequest body, CancellationToken ct)

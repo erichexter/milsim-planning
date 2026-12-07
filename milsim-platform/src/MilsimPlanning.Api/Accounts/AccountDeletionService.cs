@@ -1,0 +1,140 @@
+using Microsoft.EntityFrameworkCore;
+using MilsimPlanning.Api.Auth;
+using MilsimPlanning.Api.Data;
+using MilsimPlanning.Api.Data.Entities;
+
+namespace MilsimPlanning.Api.Accounts;
+
+/// <summary>What the S01 delete-account card shows: every side this account leads, and its fate.</summary>
+public sealed record AccountDeletionPreview(IReadOnlyList<OwnedPlanFate> OwnedPlans);
+
+/// <summary>
+/// One side this account leads, and what happens to it when the account is deleted (board S01).
+/// <paramref name="GoesTo"/> names the co-leader the side is handed to, already formatted as
+/// "ATLAS (Jo Park)" or "Jo Park". It is null when no co-leader can take it, and the side is deleted.
+/// </summary>
+public sealed record OwnedPlanFate(Guid PlanId, string Side, string EventName, bool IsDraft, string? GoesTo);
+
+/// <summary>
+/// Deleting a BLUFOR account (#1012, board S01). The rule the board states: a side with a co-leader is
+/// handed to the senior co-leader; a side with none goes with the account.
+///
+/// <para>Planning stores the name only; the email and password live in BLUFOR Tracking, so Tracking
+/// deletes its own half. This service deletes the Planning side and, because Planning cannot see an
+/// account Tracking removes, revokes every AI-assistant token here (#1015) in the same step.</para>
+/// </summary>
+public sealed class AccountDeletionService(AppDbContext db, ICurrentUser me)
+{
+    /// <summary>The owned-plan rows the delete card lists, newest side first.</summary>
+    public async Task<AccountDeletionPreview> PreviewAsync(CancellationToken ct)
+    {
+        Guid accountId = me.AccountId;
+
+        var owned = await db.FactionStaff
+            .Where(s => s.AccountId == accountId && s.Role == StaffRole.Owner)
+            .OrderByDescending(s => s.FactionPlan.CreatedAt)
+            .Select(s => new
+            {
+                s.FactionPlanId,
+                Side = s.FactionPlan.ShortName ?? s.FactionPlan.SideName,
+                s.FactionPlan.EventName,
+                s.FactionPlan.Status,
+            })
+            .ToListAsync(ct);
+
+        var fates = new List<OwnedPlanFate>(owned.Count);
+        foreach (var p in owned)
+        {
+            string? goesTo = await SeniorCoLeaderLabelAsync(p.FactionPlanId, ct);
+            fates.Add(new OwnedPlanFate(p.FactionPlanId, p.Side, p.EventName, p.Status == PlanStatus.Draft, goesTo));
+        }
+
+        return new AccountDeletionPreview(fates);
+    }
+
+    /// <summary>
+    /// Hand each owned side on, or delete it, then remove the account.
+    ///
+    /// <para>One transaction: a half-done deletion that moved one side and stranded the next would be
+    /// worse than one that fails and is retried.</para>
+    /// </summary>
+    public async Task DeleteAsync(CancellationToken ct)
+    {
+        Guid accountId = me.AccountId;
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+
+        Account account = await db.Accounts.FirstAsync(a => a.Id == accountId, ct);
+        List<FactionStaff> mine = await db.FactionStaff.Where(s => s.AccountId == accountId).ToListAsync(ct);
+
+        foreach (FactionStaff owner in mine.Where(s => s.Role == StaffRole.Owner))
+        {
+            Guid planId = owner.FactionPlanId;
+
+            FactionStaff? next = await db.FactionStaff
+                .Where(s => s.FactionPlanId == planId && s.Role == StaffRole.CoLeader)
+                .OrderBy(s => s.AddedAt)
+                .FirstOrDefaultAsync(ct);
+
+            if (next is not null)
+            {
+                /* BOTH ROWS TOGETHER, as in StaffService.TransferOwnershipAsync: a unique index allows
+                 * one owner per plan, so two saves would hit it halfway. The departing owner's row is
+                 * then removed, because the account is going. */
+                owner.Role = StaffRole.CoLeader;
+                next.Role = StaffRole.Owner;
+                await db.SaveChangesAsync(ct);
+                db.FactionStaff.Remove(owner);
+            }
+            else
+            {
+                /* No co-leader: nobody can take the side, so it goes with the account. The cascade
+                 * removes the staff, roster, units, briefing, maps, radio and announcements with it. */
+                FactionPlan plan = await db.FactionPlans.FirstAsync(p => p.Id == planId, ct);
+                db.FactionPlans.Remove(plan);
+            }
+        }
+
+        // A co-leader on somebody else's side simply steps down.
+        foreach (FactionStaff coLeader in mine.Where(s => s.Role == StaffRole.CoLeader))
+            db.FactionStaff.Remove(coLeader);
+
+        // Their claimed places become places to claim again, so no roster row points at a gone account.
+        List<EventPlayer> claimed = await db.EventPlayers.Where(p => p.AccountId == accountId).ToListAsync(ct);
+        foreach (EventPlayer p in claimed) p.AccountId = null;
+
+        /* Revoke every AI-assistant token (#1015). Planning cannot see an account Tracking deletes, so
+         * this is the only place the tokens can be stopped. A call with one now finds no row and gets 401. */
+        List<PersonalAccessToken> tokens = await db.PersonalAccessTokens.Where(t => t.AccountId == accountId).ToListAsync(ct);
+        db.PersonalAccessTokens.RemoveRange(tokens);
+
+        db.Accounts.Remove(account);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
+    /// <summary>
+    /// "ATLAS (Jo Park)" for the senior co-leader, or "Jo Park" with no callsign, or null when the side
+    /// has no co-leader. The senior one is the earliest to join, which is deterministic and matches who
+    /// the side would be handed to.
+    /// </summary>
+    private async Task<string?> SeniorCoLeaderLabelAsync(Guid planId, CancellationToken ct)
+    {
+        var coLeader = await db.FactionStaff
+            .Where(s => s.FactionPlanId == planId && s.Role == StaffRole.CoLeader)
+            .OrderBy(s => s.AddedAt)
+            .Select(s => new { s.AccountId, s.Account.DisplayName, s.Account.Email })
+            .FirstOrDefaultAsync(ct);
+
+        if (coLeader is null) return null;
+
+        string name = string.IsNullOrWhiteSpace(coLeader.DisplayName) ? coLeader.Email : coLeader.DisplayName;
+
+        string? callsign = await db.EventPlayers
+            .Where(p => p.FactionPlanId == planId && p.AccountId == coLeader.AccountId && p.Callsign != null)
+            .Select(p => p.Callsign)
+            .FirstOrDefaultAsync(ct);
+
+        return callsign is null ? name : $"{callsign} ({name})";
+    }
+}

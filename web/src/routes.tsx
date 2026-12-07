@@ -10,6 +10,7 @@ import { WelcomePage } from '@/pages/WelcomePage'
 import { ConfirmEmailPage } from '@/pages/ConfirmEmailPage'
 import { MyPlansPage } from '@/pages/MyPlansPage'
 import { AccountSettingsPage } from '@/pages/AccountSettingsPage'
+import { PlanBillingPage } from '@/pages/PlanBillingPage'
 import { ApiTokensPage } from '@/pages/ApiTokensPage'
 import { HelpPage } from '@/pages/HelpPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
@@ -29,6 +30,7 @@ import { RequestChangePage } from '@/pages/RequestChangePage'
 import { RadioPage } from '@/pages/RadioPage'
 import { AnnouncementsPage } from '@/pages/AnnouncementsPage'
 import { PlayerHomePage } from '@/pages/PlayerHomePage'
+import { MapEditorPage } from '@/pages/MapEditorPage'
 
 export const makeQueryClient = () =>
   new QueryClient({
@@ -98,11 +100,15 @@ export const routes: RouteObject[] = [
               { path: 'request-change', element: <RequestChangePage /> },
               /* P05 and P06, the player home (#1037): the player's own page, so no guard. */
               { path: 'home', element: <PlayerHomePage /> },
+              /* MP2, the map editor (#1028): Tracking's editor, vendored, saving to Planning. Staff only. */
+              { path: 'map/edit', element: <RequireStaff><MapEditorPage /></RequireStaff> },
             ],
           },
           { path: '/confirm-email', element: <ConfirmEmailPage /> },
           { path: '/settings', element: <Navigate to="/settings/account" replace /> },
           { path: '/settings/account', element: <AccountSettingsPage /> },
+          /* S02 (#1012). Free during beta, with a small usage summary. */
+          { path: '/settings/billing', element: <PlanBillingPage /> },
           /* AI assistant access (#1015). No board: it follows the DS2 controls. */
           { path: '/settings/tokens', element: <ApiTokensPage /> },
           { path: '/help', element: <HelpPage /> },
