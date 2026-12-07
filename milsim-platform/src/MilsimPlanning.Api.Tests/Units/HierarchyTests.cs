@@ -117,6 +117,94 @@ public class HierarchyTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
         (await res.ReasonAsync()).Should().Be("badDestination");
     }
 
+    // ── Renaming and deleting units (H01) ────────────────────────────────────
+
+    [Fact]
+    public async Task Staff_rename_a_platoon_and_a_squad()
+    {
+        (Guid platoonId, Guid squadId) = await _f.AddUnitsAsync(_planId, "1st Platoon", "1-1 Viper");
+
+        (await _owner.Client.PutAsJsonAsync(P($"platoons/{platoonId}"), new { name = "2nd Platoon" })).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await _owner.Client.PutAsJsonAsync(P($"squads/{squadId}"), new { name = "2-1 Lance" })).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        JsonElement tree = await _owner.Client.GetFromJsonAsync<JsonElement>(P("units"));
+        JsonElement platoon = tree.GetProperty("platoons")[0];
+        platoon.GetProperty("name").GetString().Should().Be("2nd Platoon");
+        platoon.GetProperty("squads")[0].GetProperty("name").GetString().Should().Be("2-1 Lance");
+    }
+
+    [Fact]
+    public async Task A_unit_name_over_the_Tracking_label_cap_is_refused_at_entry()
+    {
+        (Guid platoonId, Guid squadId) = await _f.AddUnitsAsync(_planId);
+        string tooLong = new('x', Api.Units.UnitLimits.MaxName + 1);
+
+        async Task Rejects(Task<HttpResponseMessage> call)
+        {
+            HttpResponseMessage res = await call;
+            res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await res.ReasonAsync()).Should().Be("nameTooLong");
+        }
+
+        await Rejects(_owner.Client.PostAsJsonAsync(P("platoons"), new { name = tooLong }));
+        await Rejects(_owner.Client.PostAsJsonAsync(P($"platoons/{platoonId}/squads"), new { name = tooLong }));
+        await Rejects(_owner.Client.PutAsJsonAsync(P($"platoons/{platoonId}"), new { name = tooLong }));
+        await Rejects(_owner.Client.PutAsJsonAsync(P($"squads/{squadId}"), new { name = tooLong }));
+
+        // A name exactly at the cap is accepted, so the test cannot pass by refusing everything.
+        (await _owner.Client.PutAsJsonAsync(P($"platoons/{platoonId}"), new { name = new string('y', Api.Units.UnitLimits.MaxName) }))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+    }
+
+    [Fact]
+    public async Task Deleting_a_platoon_removes_its_squads_and_frees_its_players()
+    {
+        (Guid platoonId, Guid squadId) = await _f.AddUnitsAsync(_planId, "1st Platoon", "1-1 Viper");
+        Guid inSquad = await _f.AddRosterRowAsync(_planId, "a@test.com", "In Squad");
+        Guid inHq = await _f.AddRosterRowAsync(_planId, "b@test.com", "In HQ");
+        await _owner.Client.PutAsJsonAsync(P($"players/{inSquad}/squad"), new { squadId });
+        await _owner.Client.PutAsJsonAsync(P($"players/{inHq}/platoon"), new { platoonId });
+
+        (await _owner.Client.DeleteAsync(P($"platoons/{platoonId}"))).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        (await _f.DbAsync(db => db.Platoons.AnyAsync(p => p.Id == platoonId))).Should().BeFalse();
+        (await _f.DbAsync(db => db.Squads.AnyAsync(s => s.Id == squadId))).Should().BeFalse("a platoon's squads go with it");
+        // The players are not deleted: they return to "Not assigned".
+        (await _f.RowAsync(inSquad)).Should().Match<Api.Data.Entities.EventPlayer>(p => p.SquadId == null && p.PlatoonId == null);
+        (await _f.RowAsync(inHq)).Should().Match<Api.Data.Entities.EventPlayer>(p => p.SquadId == null && p.PlatoonId == null);
+    }
+
+    [Fact]
+    public async Task Deleting_a_squad_frees_its_players_and_leaves_the_platoon()
+    {
+        (Guid platoonId, Guid squadId) = await _f.AddUnitsAsync(_planId, "1st Platoon", "1-1 Viper");
+        Guid row = await _f.AddRosterRowAsync(_planId, "a@test.com", "Kai Lund");
+        await _owner.Client.PutAsJsonAsync(P($"players/{row}/squad"), new { squadId });
+
+        (await _owner.Client.DeleteAsync(P($"squads/{squadId}"))).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        (await _f.DbAsync(db => db.Squads.AnyAsync(s => s.Id == squadId))).Should().BeFalse();
+        (await _f.DbAsync(db => db.Platoons.AnyAsync(p => p.Id == platoonId))).Should().BeTrue("deleting a squad does not touch its platoon");
+        (await _f.RowAsync(row)).SquadId.Should().BeNull("the player stays on the side without a squad");
+    }
+
+    [Fact]
+    public async Task Renaming_or_deleting_a_unit_of_another_plan_is_not_found()
+    {
+        HttpResponseMessage created = await _owner.Client.PostAsJsonAsync("api/plans", new { eventName = "OP: COLD STEEL", sideName = "Raven" });
+        Guid planB = (await created.JsonAsync()).GetProperty("id").GetGuid();
+        (Guid platoonB, Guid squadB) = await _f.AddUnitsAsync(planB, "B Platoon", "B Squad");
+
+        // The ids are real, but not in THIS plan, so the route answers 404 like they do not exist.
+        (await _owner.Client.PutAsJsonAsync(P($"platoons/{platoonB}"), new { name = "x" })).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await _owner.Client.PutAsJsonAsync(P($"squads/{squadB}"), new { name = "x" })).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await _owner.Client.DeleteAsync(P($"platoons/{platoonB}"))).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await _owner.Client.DeleteAsync(P($"squads/{squadB}"))).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        (await _f.DbAsync(db => db.Platoons.AnyAsync(p => p.Id == platoonB))).Should().BeTrue("nothing of plan B changed");
+        (await _f.DbAsync(db => db.Squads.AnyAsync(s => s.Id == squadB))).Should().BeTrue();
+    }
+
     // ── Reading units ────────────────────────────────────────────────────────
 
     [Fact]
