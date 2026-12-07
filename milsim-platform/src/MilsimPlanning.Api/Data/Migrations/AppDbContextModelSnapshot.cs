@@ -56,6 +56,24 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.ToTable("Accounts");
                 });
 
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.BriefingVisit", b =>
+                {
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("FactionPlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("SeenAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("AccountId", "FactionPlanId");
+
+                    b.HasIndex("FactionPlanId");
+
+                    b.ToTable("BriefingVisits");
+                });
+
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.EmailConfirmationCode", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1542,6 +1560,23 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.HasIndex("IssuedToAccountId", "UsedAt");
 
                     b.ToTable("UploadSlots");
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.BriefingVisit", b =>
+                {
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.FactionPlan", "FactionPlan")
+                        .WithMany()
+                        .HasForeignKey("FactionPlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("FactionPlan");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.EmailConfirmationCode", b =>

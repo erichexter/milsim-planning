@@ -39,7 +39,8 @@ import { MapPage } from '@/pages/MapPage'
 import { PlayerMapPage } from '@/pages/PlayerMapPage'
 import { SendPage } from '@/pages/SendPage'
 import { UnitsPage } from '@/pages/UnitsPage'
-import { BriefingEditorPage } from '@/pages/BriefingEditorPage'
+import { BriefingPage } from '@/pages/BriefingPage'
+import { BriefingRoute } from '@/pages/BriefingRoute'
 import { BriefingPrintPage } from '@/pages/BriefingPrintPage'
 
 export const makeQueryClient = () =>
@@ -128,8 +129,10 @@ export const routes: RouteObject[] = [
               /* H01 (#1020) for staff, H03 (#1021) for a unit leader. UnitsPage picks by role, so no guard: the
                * API refuses a leader's edit anyway. */
               { path: 'units', element: <UnitsPage /> },
-              /* B01, the briefing editor (#1023). Staff only: it writes the briefing. */
-              { path: 'briefing', element: <RequireStaff><BriefingEditorPage /></RequireStaff> },
+              /* B01, the briefing editor (#1023), for staff. A player who opens this path gets the reader (#1024), so the sidebar link is the same for everyone. */
+              { path: 'briefing', element: <BriefingRoute /> },
+              /* B02 and B03, the briefing as a player reads it (#1024). No guard: the API returns only what the reader may see. */
+              { path: 'briefing/read', element: <BriefingPage /> },
               /* B04, the briefing on A4 (#1025). Anyone on the side: the API filters sections and nets by role. */
               { path: 'briefing/print', element: <BriefingPrintPage /> },
             ],

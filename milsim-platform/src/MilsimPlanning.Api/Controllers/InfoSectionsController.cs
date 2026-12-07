@@ -19,6 +19,14 @@ public sealed class InfoSectionsController(ContentService content) : ControllerB
     public Task<List<InfoSectionDto>> List(Guid planId, [FromQuery] string? view, CancellationToken ct) =>
         content.ListAsync(planId, string.Equals(view, "published", StringComparison.OrdinalIgnoreCase), ct);
 
+    /// <summary>B02: when the caller last opened the briefing (their own row). Declared before the {sectionId} routes.</summary>
+    [HttpGet("visit")]
+    public Task<BriefingVisitDto> Visit(Guid planId, CancellationToken ct) => content.GetVisitAsync(planId, ct);
+
+    /// <summary>B02: the caller has read the briefing now. The page calls it after it has drawn the markers.</summary>
+    [HttpPost("visit")]
+    public Task<BriefingVisitDto> MarkSeen(Guid planId, CancellationToken ct) => content.MarkSeenAsync(planId, ct);
+
     [HttpPost]
     public async Task<IActionResult> Create(Guid planId, CreateInfoSectionRequest body, CancellationToken ct) =>
         StatusCode(StatusCodes.Status201Created, await content.CreateAsync(planId, body, ct));

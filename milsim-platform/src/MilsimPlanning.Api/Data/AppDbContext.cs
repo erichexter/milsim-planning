@@ -24,6 +24,7 @@ public class AppDbContext : DbContext
     public DbSet<EventPlayer> EventPlayers => Set<EventPlayer>();
     public DbSet<InfoSection> InfoSections => Set<InfoSection>();
     public DbSet<InfoSectionAttachment> InfoSectionAttachments => Set<InfoSectionAttachment>();
+    public DbSet<BriefingVisit> BriefingVisits => Set<BriefingVisit>();
     public DbSet<MapResource> MapResources => Set<MapResource>();
     public DbSet<UploadSlot> UploadSlots => Set<UploadSlot>();
     public DbSet<NotificationBlast> NotificationBlasts => Set<NotificationBlast>();
@@ -280,6 +281,14 @@ public class AppDbContext : DbContext
         {
             e.HasOne(s => s.FactionPlan).WithMany(f => f.InfoSections).HasForeignKey(s => s.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(s => new { s.FactionPlanId, s.Order });
+        });
+
+        builder.Entity<BriefingVisit>(e =>
+        {
+            e.HasKey(v => new { v.AccountId, v.FactionPlanId });
+            e.HasOne(v => v.FactionPlan).WithMany().HasForeignKey(v => v.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
+            // Deleting the account takes its visits with it (S01).
+            e.HasOne<Account>().WithMany().HasForeignKey(v => v.AccountId).OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<MapResource>(e =>

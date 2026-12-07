@@ -343,6 +343,33 @@ public class BriefingEditorTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
         Titles(await (await squadLeader.Client.GetAsync(P("?view=published"))).JsonAsync()).Should().Equal("Situation", "Leaders annex");
     }
 
+    /// <summary>
+    /// B02 (#1024): "changed since your last visit" needs each person's own last-opened moment. It is per
+    /// account (one reader's visit does not clear another's), it starts empty, and a stranger cannot touch it.
+    /// </summary>
+    [Fact]
+    public async Task Each_reader_has_their_own_last_visit_and_a_stranger_has_none()
+    {
+        (Person kai, _) = await _f.NewPlayerAsync(_planId, "Kai Lund");
+        (Person dana, _) = await _f.NewPlayerAsync(_planId, "Dana Ruiz");
+
+        (await kai.Client.GetFromJsonAsync<JsonElement>(P("/visit"))).GetProperty("lastSeenAt").ValueKind.Should().Be(JsonValueKind.Null);
+
+        HttpResponseMessage marked = await kai.Client.PostAsync(P("/visit"), null);
+        marked.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await kai.Client.GetFromJsonAsync<JsonElement>(P("/visit"))).GetProperty("lastSeenAt").ValueKind.Should().Be(JsonValueKind.String);
+        // The control: Dana never opened it, so Kai's visit must not show on Dana's row.
+        (await dana.Client.GetFromJsonAsync<JsonElement>(P("/visit"))).GetProperty("lastSeenAt").ValueKind.Should().Be(JsonValueKind.Null);
+
+        // A second mark moves the moment forward on the same row; it does not add a second one.
+        (await kai.Client.PostAsync(P("/visit"), null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await _f.DbAsync(db => db.BriefingVisits.CountAsync(v => v.FactionPlanId == _planId))).Should().Be(1);
+
+        (_, _, HttpClient stranger, _) = await _f.NewUserAsync();
+        (await stranger.GetAsync(P("/visit"))).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await stranger.PostAsync(P("/visit"), null)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
     private async Task<Guid> AttachAsync(Guid sectionId)
     {
         byte[] png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4];
