@@ -1177,6 +1177,124 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.ToTable("RosterChangeRequests");
                 });
 
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.SendJob", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid>("FactionPlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("FinishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("KnownGamesJson")
+                        .IsRequired()
+                        .HasMaxLength(8000)
+                        .HasColumnType("character varying(8000)");
+
+                    b.Property<Guid>("SenderAccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("SenderWireId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("State")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("TargetGameId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("TrackingEventId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FactionPlanId")
+                        .IsUnique()
+                        .HasFilter("\"State\" <> 3");
+
+                    b.HasIndex("FactionPlanId", "CreatedAt");
+
+                    b.ToTable("SendJobs");
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.SendLogEntry", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("SendJobId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SendJobId", "At");
+
+                    b.ToTable("SendLog");
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.SendStep", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Detail")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset?>("FinishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("SendJobId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("State")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SendJobId", "Key")
+                        .IsUnique();
+
+                    b.ToTable("SendSteps");
+                });
+
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.SenderToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1629,6 +1747,39 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Navigation("FactionPlan");
                 });
 
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.SendJob", b =>
+                {
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.FactionPlan", "FactionPlan")
+                        .WithMany()
+                        .HasForeignKey("FactionPlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("FactionPlan");
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.SendLogEntry", b =>
+                {
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.SendJob", "SendJob")
+                        .WithMany("Log")
+                        .HasForeignKey("SendJobId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("SendJob");
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.SendStep", b =>
+                {
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.SendJob", "SendJob")
+                        .WithMany("Steps")
+                        .HasForeignKey("SendJobId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("SendJob");
+                });
+
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.SenderToken", b =>
                 {
                     b.HasOne("MilsimPlanning.Api.Data.Entities.Account", "Account")
@@ -1724,6 +1875,13 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Navigation("Players");
 
                     b.Navigation("Squads");
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.SendJob", b =>
+                {
+                    b.Navigation("Log");
+
+                    b.Navigation("Steps");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.Squad", b =>

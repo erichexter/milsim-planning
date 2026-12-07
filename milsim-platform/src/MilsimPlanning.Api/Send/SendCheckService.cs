@@ -135,6 +135,11 @@ public sealed class SendCheckService(
                 "Sent as players with no role until they confirm.", "Remind", "roster", Names(unconfirmed)));
         if (places > 0)
             recommended.Add(new("places", "warn", $"{Count(places, "place")} not claimed", "Names with no email are not sent.", "Claims", "recruiting/places", []));
+        /* A zone for one platoon or squad cannot be sent: Tracking's zones have no audience, so it would show to everybody. */
+        int unitZones = await db.MapZones.CountAsync(z => z.FactionPlanId == planId && !z.LeadersOnly && z.AudienceScope != AudienceScope.Faction, ct);
+        if (unitZones > 0)
+            recommended.Add(new("unitZones", "warn", $"{Count(unitZones, "zone")} for one platoon or squad {(unitZones == 1 ? "is" : "are")} not sent",
+                "Tracking zones have no audience, so they would show to everyone. They stay in Planning.", "Open map", "map/edit", []));
         foreach (RadioConflict c in await radio.ConflictsForAsync(planId, ct))
             recommended.Add(c.Marshal
                 ? new($"radio:{c.ChannelLabel}", "warn", $"{string.Join(" and ", c.Nets)} {(c.Nets.Count == 1 ? "is" : "are")} on {c.ChannelLabel}, the event's marshal net",

@@ -1,0 +1,384 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace MilsimPlanning.Api.Tests.Send;
+
+/// <summary>How a fault injected into the fake Tracking behaves.</summary>
+public enum Fault
+{
+    /// <summary>Tracking answers 500 and has applied nothing.</summary>
+    Error500,
+
+    /// <summary>The connection drops before Tracking sees the request.</summary>
+    DropBefore,
+
+    /// <summary>
+    /// Tracking APPLIES the write and then the connection drops, so the answer is lost. This is the
+    /// case that makes a retry dangerous: the thing is there and the sender does not know it.
+    /// </summary>
+    DropAfter,
+}
+
+/// <summary>
+/// A Tracking game API with state (#1051), standing in for a Tracking test instance. It keeps games, units,
+/// members, points, zones, orders and the AO, and answers the routes the send job uses with the rules the
+/// real ones have (airsoft-app 10db35a): a game's owner is its first member; units are made from a roster
+/// row's "a/b" label and reused by (kind, parent, name) ignoring case; the roster is an upsert by email and
+/// one label over 32 characters fails the whole import with a 500; a point is listed only to a member of
+/// its audience; a zone has no audience; an order with a client id is made once.
+///
+/// <para>NOTHING HERE TOUCHES A NETWORK. It is the HTTP handler under the real client, so the client's own
+/// requests and parsing run, and no test can reach a real Tracking.</para>
+///
+/// <para><b>FAULTS</b> (<see cref="Inject"/>) make a route fail on its Nth call, so a test can stop a send
+/// at any write and then retry. <see cref="Counts"/> says how many of each thing exist, so "nothing was
+/// added twice" is a number.</para>
+/// </summary>
+public sealed class FakeTrackingGame
+{
+    private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
+    private readonly object _gate = new();
+    private readonly Dictionary<string, (int AfterCalls, Fault Kind, int Times)> _faults = [];
+    private readonly Dictionary<string, int> _calls = [];
+
+    private sealed class Member { public int Wire; public string Email = ""; public string Callsign = ""; public string? Unit; public int? UnitWire; public int Role; public bool Revoked; }
+    private sealed class Unit { public int Wire; public string Name = ""; public string Kind = ""; public int? Parent; }
+    private sealed class Poi { public int Wire; public JsonElement Body; public string Scope = ""; public int? UnitWire; }
+    private sealed class Game
+    {
+        public Guid Id = Guid.NewGuid(); public int Wire; public string Name = ""; public string? Location; public DateTimeOffset StartsAt; public string State = "Scheduled";
+        public string OwnerEmail = ""; public List<Member> Members = []; public List<Unit> Units = []; public List<Poi> Pois = []; public List<JsonElement> Zones = [];
+        public Dictionary<string, JsonElement> Orders = []; public JsonElement? Boundary; public JsonElement Grid = Default.Grid; public JsonElement? Basemap;
+    }
+    private static class Default
+    {
+        public static readonly JsonElement Grid = JsonDocument.Parse("""{"mode":"None","cellMeters":0,"originLatE7":null,"originLonE7":null,"labelPlacement":"Cell","labelSize":"Medium","lineWidthPx":2,"lineOpacityPct":55,"lineColor":"white"}""").RootElement.Clone();
+    }
+
+    private readonly List<Game> _games = [];
+
+    /// <summary>The address the token's owner has in Tracking. One sender in these tests.</summary>
+    public string OwnerEmail { get; set; } = "sender@example.com";
+
+    public static readonly string[] Roles = ["Soldier", "SquadLeader", "PlatoonLeader", "FactionLeader", "Marshal"];
+
+    /// <summary>Makes the <paramref name="afterCalls"/>+1-th call to <paramref name="route"/> ("POST pois") fail this way, <paramref name="times"/> times.</summary>
+    public void Inject(string route, int afterCalls, Fault kind, int times = 1)
+    {
+        lock (_gate) { _faults[route] = (afterCalls, kind, times); _calls[route] = 0; }
+    }
+
+    public void ClearFaults() { lock (_gate) { _faults.Clear(); } }
+
+    /// <summary>What exists, for "nothing was added twice".</summary>
+    public (int Games, int Units, int Members, int Pois, int Zones, int Orders) Counts(Guid? eventId = null)
+    {
+        lock (_gate)
+        {
+            IEnumerable<Game> g = eventId is null ? _games : _games.Where(x => x.Id == eventId);
+            return (g.Count(), g.Sum(x => x.Units.Count), g.Sum(x => x.Members.Count), g.Sum(x => x.Pois.Count), g.Sum(x => x.Zones.Count), g.Sum(x => x.Orders.Count));
+        }
+    }
+
+    public IReadOnlyList<Guid> GameIds() { lock (_gate) return _games.Select(g => g.Id).ToList(); }
+
+    /// <summary>Everything a member of this side can read about a game: its points' names, for a leak check.</summary>
+    public IReadOnlyList<string> PointNames(Guid eventId) { lock (_gate) return Find(eventId).Pois.Select(p => p.Body.TryGetProperty("name", out JsonElement n) ? n.GetString() ?? "" : "").ToList(); }
+    public IReadOnlyList<string> ZoneLabels(Guid eventId) { lock (_gate) return Find(eventId).Zones.Select(z => z.TryGetProperty("label", out JsonElement n) ? n.GetString() ?? "" : "").ToList(); }
+    public IReadOnlyList<(string Email, string Role, string? Unit)> Roster(Guid eventId) { lock (_gate) return Find(eventId).Members.Select(m => (m.Email, Roles[m.Role], m.Unit)).ToList(); }
+    public IReadOnlyList<string> UnitNames(Guid eventId) { lock (_gate) return Find(eventId).Units.Select(u => $"{u.Kind}:{u.Name}").ToList(); }
+
+    /// <summary>A game that already exists, owned by the sender, as if they had made it earlier in Tracking itself.</summary>
+    public Guid AddOwnedGame(string name, DateTimeOffset startsAt)
+    {
+        lock (_gate)
+        {
+            var g = NewGame(name, null, startsAt, OwnerEmail, "BARON");
+            return g.Id;
+        }
+    }
+
+    private Game Find(Guid id) => _games.Single(g => g.Id == id);
+
+    private Game NewGame(string name, string? location, DateTimeOffset startsAt, string ownerEmail, string callsign)
+    {
+        var g = new Game { Wire = _games.Count == 0 ? 1 : _games.Max(x => x.Wire) + 1, Name = name, Location = location, StartsAt = startsAt, OwnerEmail = ownerEmail };
+        g.Members.Add(new Member { Wire = 1, Email = ownerEmail, Callsign = callsign, Role = 3 });
+        _games.Add(g);
+        return g;
+    }
+
+    public bool Handles(string path) =>
+        path.StartsWith("/events", StringComparison.Ordinal);
+
+    public HttpResponseMessage Handle(string method, string path, string body)
+    {
+        string route = RouteKey(method, path);
+        lock (_gate)
+        {
+            Fault? fault = null;
+            if (_faults.TryGetValue(route, out var f))
+            {
+                int n = _calls[route]++;
+                if (n >= f.AfterCalls && f.Times > 0) { fault = f.Kind; _faults[route] = (f.AfterCalls, f.Kind, f.Times - 1); }
+            }
+            if (fault == Fault.DropBefore) throw new HttpRequestException("Connection dropped before Tracking saw it");
+            if (fault == Fault.Error500) return Json(500, new { error = "boom" });
+            HttpResponseMessage answer = Route(method, path, body);
+            if (fault == Fault.DropAfter) throw new HttpRequestException("Connection dropped after Tracking applied it");
+            return answer;
+        }
+    }
+
+    private static string RouteKey(string method, string path)
+    {
+        string p = path.Split('?')[0];
+        p = Regex.Replace(p, @"^/events/[0-9a-f-]{36}", "/events/{id}");
+        p = Regex.Replace(p, @"/(members|orders)/\d+", "/$1/{w}");
+        return $"{method} {p.TrimStart('/')}".Replace("events/{id}/", "");
+    }
+
+    private HttpResponseMessage Route(string method, string path, string body)
+    {
+        string p = path.Split('?')[0];
+        if (method == "POST" && p == "/events") return CreateEvent(body);
+        if (method == "GET" && p == "/events/mine") return Json(200, _games.Where(g => g.OwnerEmail == OwnerEmail).Select(Mine));
+
+        Match m = Regex.Match(p, @"^/events/(?<id>[0-9a-f-]{36})(?<rest>/.*)?$");
+        if (!m.Success) return new HttpResponseMessage(HttpStatusCode.NotFound);
+        Game? g = _games.FirstOrDefault(x => x.Id == Guid.Parse(m.Groups["id"].Value));
+        if (g is null) return new HttpResponseMessage(HttpStatusCode.NotFound);
+        string rest = m.Groups["rest"].Value;
+
+        return (method, rest) switch
+        {
+            ("GET", "") => Json(200, Detail(g)),
+            ("POST", "/units") => AddUnit(g, body),
+            ("GET", "/units") => Json(200, g.Units.Select(UnitJson)),
+            ("POST", "/roster") => Import(g, body),
+            ("GET", "/roster") => Json(200, g.Members.Select(MemberJson)),
+            ("PUT", "/boundary") => SetBoundary(g, body),
+            ("PUT", "/grid") => SetGrid(g, body),
+            ("PUT", "/basemap") => SetBasemap(g, body),
+            ("GET", "/ao-config") => Json(200, Ao(g)),
+            ("POST", "/pois") => AddPoi(g, body),
+            ("GET", "/pois") => ListPois(g, path),
+            ("POST", "/zones") => AddZone(g, body),
+            ("GET", "/zones") => Json(200, new { zones = g.Zones }),
+            ("POST", "/orders") => AddOrder(g, body),
+            _ => new HttpResponseMessage(HttpStatusCode.NotFound),
+        };
+    }
+
+    private HttpResponseMessage CreateEvent(string body)
+    {
+        using JsonDocument d = JsonDocument.Parse(body);
+        JsonElement r = d.RootElement;
+        string name = (r.GetProperty("name").GetString() ?? "").Trim();
+        if (name.Length == 0) return Json(400, new { error = "Give the game a name.", reason = "nameBlank" });
+        if (name.Length > 120) return Json(400, new { error = "A game name can be at most 120 characters.", reason = "nameTooLong" });
+        string? callsign = r.TryGetProperty("callsign", out JsonElement c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
+        Game g = NewGame(name, r.TryGetProperty("location", out JsonElement l) && l.ValueKind == JsonValueKind.String ? l.GetString() : null,
+            r.GetProperty("startsAt").GetDateTimeOffset(), OwnerEmail, callsign ?? "Player-1A2B");
+        return Json(201, new
+        {
+            id = g.Id, wireId = g.Wire, name = g.Name, location = g.Location, startsAt = g.StartsAt, state = g.State,
+            session = new { index = 0, count = 1, clockRunning = false }, memberCount = 0, myWireId = 1, myCallsign = g.Members[0].Callsign, center = (object?)null,
+        });
+    }
+
+    private object Mine(Game g) => new
+    {
+        id = g.Id, wireId = g.Wire, name = g.Name, location = g.Location, startsAt = g.StartsAt, state = g.State,
+        session = new { index = 0, count = 1, clockRunning = false }, myWireId = 1, role = "FactionLeader", revoked = false, revokedAt = (DateTimeOffset?)null,
+        myCallsign = g.Members[0].Callsign, memberCount = g.Members.Count, onMapCount = 0, phoneSetUp = false, center = (object?)null,
+        hasBoundary = g.Boundary is not null, leaderCallsign = g.Members[0].Callsign, ownerIsMe = true,
+    };
+
+    private object Detail(Game g) => new
+    {
+        id = g.Id, wireId = g.Wire, name = g.Name, location = g.Location, startsAt = g.StartsAt, state = g.State,
+        session = new { index = 0, count = 1, clockRunning = false }, members = g.Members.Select(MemberJson), boundary = g.Boundary, grid = g.Grid, basemap = g.Basemap,
+    };
+
+    private static object MemberJson(Member m) => new
+    {
+        wireId = m.Wire, email = m.Email, emailHidden = false, callsign = m.Callsign, unit = m.Unit, kind = "Player", unitWireId = m.UnitWire, role = Roles[m.Role],
+        platoonColor = (int?)null, keyed = false, revoked = m.Revoked, canSign = false, signedUp = false, checkedIn = false, keyIssuedAt = (DateTimeOffset?)null, invitedAt = (DateTimeOffset?)null,
+    };
+
+    private static object UnitJson(Unit u) => new { wireId = u.Wire, name = u.Name, kind = u.Kind, parentUnitWireId = u.Parent };
+
+    private HttpResponseMessage AddUnit(Game g, string body)
+    {
+        using JsonDocument d = JsonDocument.Parse(body);
+        string name = (d.RootElement.GetProperty("name").GetString() ?? "").Trim();
+        string kind = d.RootElement.GetProperty("kind").GetString()!;
+        int? parent = d.RootElement.TryGetProperty("parentUnitWireId", out JsonElement pe) && pe.ValueKind == JsonValueKind.Number ? pe.GetInt32() : null;
+        if (name.Length > 64) return Json(500, new { error = "database" });
+        var u = new Unit { Wire = g.Units.Count == 0 ? 1 : g.Units.Max(x => x.Wire) + 1, Name = name, Kind = char.ToUpper(kind[0]) + kind[1..].ToLowerInvariant(), Parent = parent };
+        g.Units.Add(u);   // no idempotency key: a second call makes a second unit, as in Tracking
+        return Json(201, UnitJson(u));
+    }
+
+    private Unit UnitFor(Game g, string name, string kind, int? parent)
+    {
+        Unit? found = g.Units.FirstOrDefault(u => u.Kind == kind && u.Parent == parent && string.Equals(u.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (found is not null) return found;
+        var u = new Unit { Wire = g.Units.Count == 0 ? 1 : g.Units.Max(x => x.Wire) + 1, Name = name, Kind = kind, Parent = parent };
+        g.Units.Add(u);
+        return u;
+    }
+
+    private HttpResponseMessage Import(Game g, string body)
+    {
+        using JsonDocument d = JsonDocument.Parse(body);
+        JsonElement[] rows = d.RootElement.GetProperty("rows").EnumerateArray().ToArray();
+        // ONE unit label over 32 characters fails the whole import, nothing applied (FieldCoordDb.cs:100).
+        if (rows.Any(r => r.TryGetProperty("unit", out JsonElement u) && u.ValueKind == JsonValueKind.String && u.GetString()!.Length > 32))
+            return Json(500, new { error = "22001" });
+
+        var errors = new List<object>();
+        int added = 0, updated = 0, unitsBefore = g.Units.Count;
+        foreach (JsonElement row in rows)
+        {
+            string email = row.GetProperty("email").GetString() ?? "";
+            string callsign = (row.GetProperty("callsign").GetString() ?? "").Trim();
+            string? unit = row.TryGetProperty("unit", out JsonElement ue) && ue.ValueKind == JsonValueKind.String ? ue.GetString() : null;
+            int role = Array.FindIndex(Roles, x => string.Equals(x, row.GetProperty("role").GetString(), StringComparison.OrdinalIgnoreCase));
+            if (!email.Contains('@')) { errors.Add(new { email, callsign, issue = "invalid email" }); continue; }
+            if (callsign.Length == 0) { errors.Add(new { email, callsign, issue = "missing callsign" }); continue; }
+            if (callsign.Length > 32) { errors.Add(new { email, callsign, issue = "callsign longer than 32 characters" }); continue; }
+            if (callsign.Contains('@')) { errors.Add(new { email, callsign, issue = "callsign cannot contain '@'" }); continue; }
+            if (role < 0) { errors.Add(new { email, callsign, issue = "unknown role" }); continue; }
+
+            int? unitWire = null;
+            if (!string.IsNullOrWhiteSpace(unit))
+            {
+                string[] parts = unit.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                Unit platoon = UnitFor(g, parts[0], "Platoon", null);
+                unitWire = parts.Length == 1 ? platoon.Wire : UnitFor(g, parts[1], "Squad", platoon.Wire).Wire;
+            }
+            Member? existing = g.Members.FirstOrDefault(x => string.Equals(x.Email, email, StringComparison.OrdinalIgnoreCase));
+            if (existing is null) { g.Members.Add(new Member { Wire = g.Members.Max(x => x.Wire) + 1, Email = email.Trim(), Callsign = callsign, Unit = unit, UnitWire = unitWire, Role = role }); added++; }
+            else
+            {
+                existing.Callsign = callsign; existing.Unit = unit; existing.UnitWire = unitWire;
+                // You cannot raise your own role by importing yourself (Program.cs:496); lowering works, which is why the job never sends the owner's row.
+                if (string.Equals(existing.Email, OwnerEmail, StringComparison.OrdinalIgnoreCase) && role > existing.Role)
+                    errors.Add(new { email, callsign, issue = "you cannot raise your own role" });
+                else existing.Role = role;
+                updated++;
+            }
+        }
+        return Json(200, new { added, updated, errors, total = g.Members.Count, unitsCreated = g.Units.Count - unitsBefore });
+    }
+
+    private object Ao(Game g) => new { boundary = g.Boundary, grid = g.Grid, basemap = g.Basemap };
+
+    private HttpResponseMessage SetBoundary(Game g, string body) { g.Boundary = JsonDocument.Parse(body).RootElement.Clone(); return Json(200, Ao(g)); }
+
+    private HttpResponseMessage SetGrid(Game g, string body)
+    {
+        using JsonDocument d = JsonDocument.Parse(body);
+        JsonElement r = d.RootElement;
+        string Get(string n, string dflt) => r.TryGetProperty(n, out JsonElement e) && e.ValueKind == JsonValueKind.String ? e.GetString()! : dflt;
+        int Int(string n, int dflt) => r.TryGetProperty(n, out JsonElement e) && e.ValueKind == JsonValueKind.Number ? e.GetInt32() : dflt;
+        g.Grid = JsonSerializer.SerializeToElement(new
+        {
+            mode = Get("mode", "None"), cellMeters = Int("cellMeters", 0), originLatE7 = (int?)null, originLonE7 = (int?)null,
+            labelPlacement = Get("labelPlacement", "Cell"), labelSize = Get("labelSize", "Medium"), lineWidthPx = Int("lineWidthPx", 2), lineOpacityPct = Int("lineOpacityPct", 55), lineColor = Get("lineColor", "white"),
+        });
+        return Json(200, Ao(g));
+    }
+
+    private HttpResponseMessage SetBasemap(Game g, string body)
+    {
+        if (string.IsNullOrWhiteSpace(body) || body.Trim() == "null") { g.Basemap = null; return Json(200, Ao(g)); }
+        using JsonDocument d = JsonDocument.Parse(body);
+        JsonElement r = d.RootElement;
+        if (!(r.TryGetProperty("attested", out JsonElement a) && a.ValueKind == JsonValueKind.True)) return Json(400, new { error = "attest", reason = "notAttested" });
+        g.Basemap = JsonSerializer.SerializeToElement(new
+        {
+            name = r.TryGetProperty("name", out JsonElement n) && n.ValueKind == JsonValueKind.String ? n.GetString() : "Event map", tileUrl = r.GetProperty("tileUrl").GetString(),
+            attribution = r.TryGetProperty("attribution", out JsonElement at) && at.ValueKind == JsonValueKind.String ? at.GetString() : "",
+            minZoom = r.TryGetProperty("minZoom", out JsonElement lo) && lo.ValueKind == JsonValueKind.Number ? lo.GetInt32() : 0,
+            maxZoom = r.TryGetProperty("maxZoom", out JsonElement hi) && hi.ValueKind == JsonValueKind.Number ? hi.GetInt32() : 18, attestedAt = DateTimeOffset.UtcNow,
+        });
+        return Json(200, Ao(g));
+    }
+
+    private HttpResponseMessage AddPoi(Game g, string body)
+    {
+        JsonElement r = JsonDocument.Parse(body).RootElement.Clone();
+        string scope = r.GetProperty("audienceScope").GetString()!;
+        int? unit = r.TryGetProperty("audienceUnitWireId", out JsonElement u) && u.ValueKind == JsonValueKind.Number ? u.GetInt32() : null;
+        if (scope != "Faction" && (unit is null || g.Units.All(x => x.Wire != unit))) return Json(400, new { error = "unit not found" });
+        var poi = new Poi { Wire = g.Pois.Count == 0 ? 1 : g.Pois.Max(x => x.Wire) + 1, Body = r, Scope = scope, UnitWire = unit };
+        g.Pois.Add(poi);   // no idempotency key
+        return Json(201, PoiJson(poi));
+    }
+
+    private static object PoiJson(Poi p)
+    {
+        JsonElement b = p.Body;
+        return new
+        {
+            wireId = p.Wire, icon = b.GetProperty("icon").GetString(), color = b.GetProperty("color").GetInt32(),
+            name = b.TryGetProperty("name", out JsonElement n) && n.ValueKind == JsonValueKind.String ? n.GetString() : null,
+            affiliation = b.TryGetProperty("affiliation", out JsonElement a) && a.ValueKind == JsonValueKind.String ? a.GetString() : "Unknown",
+            latE7 = b.GetProperty("latE7").GetInt32(), lonE7 = b.GetProperty("lonE7").GetInt32(), radiusM = b.GetProperty("radiusM").GetInt32(),
+            audience = new { scope = p.Scope, unitWireId = p.UnitWire }, objective = b.GetProperty("objective").GetBoolean(),
+            expireT = 0L, retracted = false, authorWireId = b.GetProperty("authorWireId").GetInt32(), createdAt = DateTimeOffset.UtcNow,
+        };
+    }
+
+    private HttpResponseMessage ListPois(Game g, string pathAndQuery)
+    {
+        int asMember = int.Parse(Regex.Match(pathAndQuery, @"asMember=(\d+)").Groups[1].Value);
+        Member? me = g.Members.FirstOrDefault(x => x.Wire == asMember);
+        if (me is null) return Json(400, new { error = $"asMember {asMember} is not on this event's roster" });
+        // A point reaches a member whose unit is the audience unit or below it.
+        bool Below(int? memberUnit, int audienceUnit)
+        {
+            for (int? u = memberUnit; u is not null; u = g.Units.FirstOrDefault(x => x.Wire == u)?.Parent)
+                if (u == audienceUnit) return true;
+            return false;
+        }
+        var visible = g.Pois.Where(p => p.Scope == "Faction" || (p.UnitWire is { } w && Below(me.UnitWire, w))).Select(PoiJson).ToList();
+        return Json(200, new { asMember, pois = visible });
+    }
+
+    private HttpResponseMessage AddZone(Game g, string body)
+    {
+        JsonElement r = JsonDocument.Parse(body).RootElement;
+        var zone = JsonSerializer.SerializeToElement(new
+        {
+            id = Guid.NewGuid(), type = r.GetProperty("type").GetString(), polygon = r.GetProperty("polygon"),
+            fillColorRgb = r.TryGetProperty("fillColorRgb", out JsonElement c) && c.ValueKind == JsonValueKind.Number ? c.GetInt32() : 0,
+            fillOpacityPct = r.TryGetProperty("fillOpacityPct", out JsonElement o) && o.ValueKind == JsonValueKind.Number ? o.GetInt32() : 25,
+            label = r.TryGetProperty("label", out JsonElement l) && l.ValueKind == JsonValueKind.String ? l.GetString() : null, createdAt = DateTimeOffset.UtcNow,
+        });
+        g.Zones.Add(zone);   // no idempotency key, and no audience
+        return Json(201, zone);
+    }
+
+    private HttpResponseMessage AddOrder(Game g, string body)
+    {
+        JsonElement r = JsonDocument.Parse(body).RootElement;
+        string? clientId = r.TryGetProperty("clientId", out JsonElement c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
+        if (clientId is not null && g.Orders.TryGetValue(clientId, out JsonElement already)) return Json(200, already);   // the idempotency key
+        var order = JsonSerializer.SerializeToElement(new
+        {
+            wireId = g.Orders.Count + 1, poiWireId = (int?)null, text = r.GetProperty("text").GetString(), audience = new { scope = r.GetProperty("audienceScope").GetString(), unitWireId = (int?)null },
+            expireT = 0L, retracted = false, authorWireId = r.GetProperty("authorWireId").GetInt32(), createdAt = DateTimeOffset.UtcNow, myAck = (string?)null,
+        });
+        g.Orders[clientId ?? Guid.NewGuid().ToString()] = order;
+        return Json(201, order);
+    }
+
+    private static HttpResponseMessage Json(int status, object body) =>
+        new((HttpStatusCode)status) { Content = new StringContent(JsonSerializer.Serialize(body, Web), Encoding.UTF8, "application/json") };
+}

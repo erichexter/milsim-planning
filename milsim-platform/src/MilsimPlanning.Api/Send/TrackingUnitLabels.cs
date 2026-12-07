@@ -23,9 +23,10 @@ public static class TrackingUnitLabels
     public static string Label(string platoon, string? squad) =>
         string.IsNullOrWhiteSpace(squad) ? platoon.Trim() : $"{platoon.Trim()}{Separator}{squad.Trim()}";
 
-    /// <summary>Every label of the side that Tracking would fail on, in the order given.</summary>
+    /// <summary>Every label of the side that Tracking would fail on, or merge, in the order given.</summary>
     public static IReadOnlyList<UnitLabelProblem> Problems(IEnumerable<(string Platoon, IReadOnlyList<string> Squads)> platoons)
     {
+        platoons = platoons.ToList();
         var found = new List<UnitLabelProblem>();
         foreach ((string platoon, IReadOnlyList<string> squads) in platoons)
         {
@@ -37,6 +38,13 @@ public static class TrackingUnitLabels
                 else if (!platoon.Contains('/') && Label(platoon, squad).Length > TrackingCaps.UnitLabelMax) found.Add(new(Label(platoon, squad), "tooLong"));
             }
         }
+        // Tracking reuses a unit by (kind, parent, name) ignoring case, so two siblings with one name would become one unit.
+        var list = platoons.ToList();
+        foreach (var g in list.GroupBy(p => p.Platoon.Trim(), StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
+            found.Add(new(g.Key, "duplicate"));
+        foreach ((string platoon, IReadOnlyList<string> squads) in list)
+            foreach (var g in squads.GroupBy(q => q.Trim(), StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
+                found.Add(new($"{platoon}/{g.Key}", "duplicate"));
         return found;
     }
 }
