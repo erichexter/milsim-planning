@@ -20,4 +20,8 @@ public sealed class SendCheckController(SendCheckService check) : ControllerBase
     /// <summary>The Tracking games this sender owns, for "send into a game you own". Session only; asks Tracking.</summary>
     [HttpGet("games")]
     public async Task<object> Games(Guid planId, CancellationToken ct) => new { games = await check.OwnedGamesAsync(planId, ct) };
+
+    /// <summary>What a send into this owned game does to its roster, before anything is sent. Session only.</summary>
+    [HttpGet("games/{gameId:guid}/merge")]
+    public Task<MergePreview> Merge(Guid planId, Guid gameId, CancellationToken ct) => check.MergePreviewAsync(planId, gameId, ct);
 }

@@ -90,4 +90,48 @@ public static class TrackingSendPlan
         IReadOnlyList<double> x = Numbers(a), y = Numbers(b);
         return x.Count == y.Count && x.Count > 0 && x.Zip(y).All(p => Math.Abs(p.First - p.Second) < 1e-9);
     }
+
+    // ── Merging the roster into a game that already has people (Q23) ─────────────────────────────
+
+    private static readonly string[] RoleRank = ["Soldier", "SquadLeader", "PlatoonLeader", "FactionLeader", "Marshal"];
+
+    private static int Rank(string role) => Math.Max(0, Array.FindIndex(RoleRank, x => string.Equals(x, role, StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>
+    /// What sending the side's rows into a game that already has a roster will do, by email (Tracking's key).
+    /// <see cref="ToSend"/> is exactly what the send job posts, so the preview's counts are the job's counts:
+    /// Tracking answers Added for <see cref="Added"/> and Updated for <see cref="Updated"/>.
+    ///
+    /// <para><b>NEVER LOWER A ROLE.</b> Tracking's import lowers a role without complaint. The owner's row is
+    /// never sent, found by Tracking's own wire id because the owner's Tracking email need not be the one on
+    /// the Planning roster. A person Tracking already has at a higher role than Planning gives keeps it.</para>
+    /// </summary>
+    public sealed record RosterMerge(IReadOnlyList<TrackingRosterRow> ToSend, IReadOnlyList<TrackingRosterRow> All,
+        int Added, int Updated, int Unchanged, int OwnerSkipped, int KeptHigherRole, int OnlyInTracking);
+
+    public static RosterMerge MergeRoster(IReadOnlyList<TrackingRosterRow> rows, IReadOnlyList<TrackingMember> members, uint? ownerWireId)
+    {
+        Dictionary<string, TrackingMember> byEmail = members.Where(m => !string.IsNullOrEmpty(m.Email))
+            .GroupBy(m => m.Email!.Trim().ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First());
+        var toSend = new List<TrackingRosterRow>();
+        var all = new List<TrackingRosterRow>();
+        int added = 0, updated = 0, same = 0, owner = 0, kept = 0;
+        var seen = new HashSet<string>();
+        foreach (TrackingRosterRow row in rows)
+        {
+            string key = row.Email.Trim().ToLowerInvariant();
+            seen.Add(key);
+            if (!byEmail.TryGetValue(key, out TrackingMember? m)) { toSend.Add(row); all.Add(row); added++; continue; }
+            if (ownerWireId is { } o && m.WireId == o) { owner++; continue; }
+            TrackingRosterRow final = Rank(m.Role) > Rank(row.Role) ? row with { Role = m.Role } : row;
+            if (!string.Equals(final.Role, row.Role, StringComparison.OrdinalIgnoreCase)) kept++;
+            all.Add(final);
+            bool same1 = string.Equals(m.Callsign, final.Callsign, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(m.Unit ?? "", final.Unit ?? "", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(m.Role, final.Role, StringComparison.OrdinalIgnoreCase);
+            if (same1) same++; else { toSend.Add(final); updated++; }
+        }
+        int onlyThere = byEmail.Count(kv => !seen.Contains(kv.Key) && !(ownerWireId is { } w && kv.Value.WireId == w));
+        return new RosterMerge(toSend, all, added, updated, same, owner, kept, onlyThere);
+    }
 }
