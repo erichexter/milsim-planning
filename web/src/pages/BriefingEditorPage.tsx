@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { useParams } from 'react-router'
+import { Link, useParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowDown, ArrowUp, Bold, File as FileIcon, Heading, Link2, List, Lock, Plus } from 'lucide-react'
+import { ArrowDown, ArrowUp, Bold, Eye, File as FileIcon, Heading, Link2, List, Lock, Plus } from 'lucide-react'
 import { Button, Card, Chip, Field, Input, Note } from '@/components/ui'
 import { LeaveDialog } from '@/components/UnsavedChanges'
 import { usePlan } from '@/hooks/usePlan'
@@ -268,7 +268,13 @@ export function BriefingEditorPage() {
 
   return frame(
     <>
-      <h1 className="text-[28px] font-bold leading-tight text-fg">Briefing</h1>
+      <div className="flex items-start justify-between gap-4">
+        <h1 className="text-[28px] font-bold leading-tight text-fg">Briefing</h1>
+        {/* B02 (#1024, #1246): staff reach the reader here, because the sidebar link opens this editor. */}
+        <Link to={`/plans/${planId}/briefing/read`} className="inline-flex items-center gap-2 rounded-lg border border-line px-3.5 py-2 text-[14px] font-semibold text-fg no-underline">
+          <Eye size={16} aria-hidden /> Read as a player
+        </Link>
+      </div>
       <p className="mt-1 max-w-[900px] text-[14.5px] text-muted">
         {side} reads this on the web before the event. Sections marked “In Tracking” are also in {side}&rsquo;s Event briefing in BLUFOR Tracking.
       </p>

@@ -8,6 +8,7 @@ import {
   QrCode,
   Layers,
   Map,
+  GitPullRequest,
   Megaphone,
   Radio,
   Settings,
@@ -32,7 +33,7 @@ import { cn } from '@/lib/utils'
  * (the API answers Player and above); editing routes guard themselves with {@link RequireStaff}.
  */
 
-type NavItem = { to: string; label: string; icon: LucideIcon; end?: boolean }
+type NavItem = { to: string; label: string; icon: LucideIcon; end?: boolean; badge?: (v: OverviewView) => number }
 
 /* M1a ships Overview, Recruiting and Roster. The later features (Change requests, Units, Briefing,
  * Map, Radio, Announcements, Send to Tracking) are drawn on the board but not built yet, so they are
@@ -42,18 +43,17 @@ const NAV: NavItem[] = [
   { to: '', label: 'Overview', icon: Home, end: true },
   { to: 'recruiting', label: 'Recruiting', icon: UserPlus },
   { to: 'roster', label: 'Roster', icon: Users },
+  /* R05 (#1038, #1246): the board draws "Change requests 3". The count is the one the overview already holds. */
+  { to: 'change-requests', label: 'Change requests', icon: GitPullRequest, badge: (v) => v.counts.changeRequestsWaiting },
   /* H01, the Units builder (#1020). Editing is staff only (RequireStaff on the route); the link shows
    * for everyone on the side because H03 (#1021) adds a read-only view for a unit leader. */
   { to: 'units', label: 'Units', icon: Layers },
   { to: 'map', label: 'Map', icon: Map },
   { to: 'send', label: 'Send to Tracking', icon: Send },
   { to: 'briefing', label: 'Briefing', icon: BookOpen },
-]
-
-/** Drawn greyed, not linked: it tells a leader the feature is coming without offering a dead link. */
-const SOON: { label: string; icon: LucideIcon }[] = [
-  { label: 'Radio', icon: Radio },
-  { label: 'Announcements', icon: Megaphone },
+  /* CM2 (#1032) and CM1 (#1034). Both pages are built, and the API filters them by role, so every role may open them (#1246). */
+  { to: 'radio', label: 'Radio', icon: Radio },
+  { to: 'announcements', label: 'Announcements', icon: Megaphone },
 ]
 
 export function PlanWorkspace() {
@@ -109,6 +109,17 @@ function statusChip(view: OverviewView) {
   }
 }
 
+/** The waiting count beside a nav label. Nothing is drawn for zero, so a quiet side shows no badge. The words are for a screen reader. */
+function NavBadge({ n }: { n?: number }) {
+  if (!n) return null
+  return (
+    <span data-testid="nav-badge" className="ml-auto rounded-full bg-warn px-1.5 text-[11.5px] font-bold leading-[18px] text-ink">
+      {n}
+      <span className="sr-only"> waiting</span>
+    </span>
+  )
+}
+
 function PlanSidebar({ planId, view }: { planId: string; view: OverviewView }) {
   const chip = statusChip(view)
   const link = (to: string) => (to ? `/plans/${planId}/${to}` : `/plans/${planId}`)
@@ -126,7 +137,7 @@ function PlanSidebar({ planId, view }: { planId: string; view: OverviewView }) {
         </span>
       </div>
 
-      {NAV.filter((n) => n.to !== 'send').map(({ to, label, icon: Icon, end }) => (
+      {NAV.filter((n) => n.to !== 'send').map(({ to, label, icon: Icon, end, badge }) => (
         <NavLink
           key={label}
           to={link(to)}
@@ -139,6 +150,7 @@ function PlanSidebar({ planId, view }: { planId: string; view: OverviewView }) {
           }
         >
           <Icon size={17} aria-hidden /> {label}
+          <NavBadge n={badge?.(view)} />
         </NavLink>
       ))}
 
@@ -156,16 +168,6 @@ function PlanSidebar({ planId, view }: { planId: string; view: OverviewView }) {
           <QrCode size={17} aria-hidden /> Game day
         </NavLink>
       )}
-
-      {SOON.map(({ label, icon: Icon }) => (
-        <span
-          key={label}
-          className="flex cursor-default items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-[14px] text-muted/45"
-          title="Coming soon"
-        >
-          <Icon size={17} aria-hidden /> {label}
-        </span>
-      ))}
 
       {/* The handoff gets its own place under the sections, as the board draws it (#1050). */}
       <NavLink
@@ -211,7 +213,7 @@ function PlanTabs({ planId, view }: { planId: string; view: OverviewView }) {
         </span>
       </div>
       <nav aria-label="Plan sections" className="mt-3 flex gap-5 overflow-x-auto">
-        {NAV.map(({ to, label, end }) => (
+        {NAV.map(({ to, label, end, badge }) => (
           <NavLink
             key={label}
             to={link(to)}
@@ -224,6 +226,7 @@ function PlanTabs({ planId, view }: { planId: string; view: OverviewView }) {
             }
           >
             {label}
+            <NavBadge n={badge?.(view)} />
           </NavLink>
         ))}
       </nav>
