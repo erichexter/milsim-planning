@@ -3,10 +3,60 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { makeQueryClient, routes } from '@/routes'
 
-/** Renders the real route table at `path`, like the browser does under /plan. */
-export function renderAt(path: string) {
+/**
+ * A default faction overview for the workspace shell (#1009). Every plan sub-page now renders inside
+ * PlanWorkspace, which loads this. A test that only cares about its own page would otherwise have to
+ * mock the overview endpoint, so renderAt seeds this into the cache. The reader is an owner, so the
+ * RequireStaff guard passes; a test that needs another role passes its own overview.
+ */
+export const DEFAULT_OVERVIEW = {
+  planId: 'p1',
+  myRole: 'owner',
+  myCallsign: null,
+  facts: {
+    eventName: 'OP: KESTREL RIDGE',
+    sideName: 'Task Force Raven',
+    shortName: 'Raven',
+    sideColor: '#2EC4B6',
+    status: 'Recruiting',
+    opforName: 'OPFOR',
+    startsOn: '2026-12-12',
+    endsOn: '2026-12-13',
+    fieldName: 'Kestrel Ranch',
+    eventSiteUrl: null,
+    joinSlug: 'raven-kestrel-ridge',
+    gateOpensAtTime: '06:30:00',
+    startsAtTime: '09:00:00',
+    endsAtTime: '13:00:00',
+    timeZone: 'America/Chicago',
+  },
+  counts: { signedUp: 164, cap: 200, inASquad: 138, notAssigned: 26, changeRequestsWaiting: 3, daysToEvent: 7 },
+  leaders: [{ accountId: '1', name: 'Chris Tan', callsign: 'BARON', roleLabel: 'Faction leader' }],
+  leaderTotal: 1,
+  activity: [],
+  readiness: [],
+  sendAvailable: false,
+}
+
+/**
+ * Renders the real route table at `path`, like the browser does under /plan.
+ *
+ * For a plan sub-route (`/plans/:id/...`) it seeds the plan's overview into the cache so the workspace
+ * shell renders without a mocked overview request. Pass `overview` to use another one (for a different
+ * role, counts, or the no-access card), or `overview: null` to leave the cache empty and mock the
+ * request the page makes itself.
+ */
+export function renderAt(path: string, opts: { overview?: object | null } = {}) {
   const router = createMemoryRouter(routes, { initialEntries: [path] })
   const client = makeQueryClient()
+
+  const planMatch = path.match(/^\/plans\/([^/]+)/)
+  if (planMatch && planMatch[1] !== 'new' && opts.overview !== null) {
+    const id = planMatch[1]
+    const overview = opts.overview ?? { ...DEFAULT_OVERVIEW, planId: id }
+    client.setQueryData(['overview', id], overview)
+  }
+
   const utils = render(
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />

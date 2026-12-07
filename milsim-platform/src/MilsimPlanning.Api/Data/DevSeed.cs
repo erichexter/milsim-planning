@@ -17,6 +17,7 @@ public static class DevSeed
      * because two files happened to agree. */
     public static Guid Baron => RavenFixture.Account("BARON").Id;
     public static Guid Atlas => RavenFixture.Account("ATLAS").Id;
+    public static Guid Viper => RavenFixture.Account("VIPER").Id;
     public static Guid RavenPlan => RavenFixture.Plan("RAVEN").Id;
     public static Guid ColdSteelPlan => RavenFixture.Plan("COLD_STEEL").Id;
 
@@ -33,10 +34,13 @@ public static class DevSeed
         DateTimeOffset now = DateTimeOffset.UtcNow;
         RavenFixture.FixtureAccount baron = RavenFixture.Account("BARON");
         RavenFixture.FixtureAccount atlas = RavenFixture.Account("ATLAS");
+        RavenFixture.FixtureAccount viper = RavenFixture.Account("VIPER");
         RavenFixture.FixturePlan ravenSide = RavenFixture.Plan("RAVEN");
         db.Accounts.AddRange(
             new Account { Id = baron.Id, Email = baron.Email, DisplayName = baron.DisplayName, EmailConfirmedAt = now, EmailConfirmedFor = baron.Email, CreatedAt = now.AddMonths(-8), LastSeenAt = now },
-            new Account { Id = atlas.Id, Email = atlas.Email, DisplayName = atlas.DisplayName, EmailConfirmedAt = now, EmailConfirmedFor = atlas.Email, CreatedAt = now.AddMonths(-3), LastSeenAt = now });
+            new Account { Id = atlas.Id, Email = atlas.Email, DisplayName = atlas.DisplayName, EmailConfirmedAt = now, EmailConfirmedFor = atlas.Email, CreatedAt = now.AddMonths(-3), LastSeenAt = now },
+            // A unit leader, not staff: VIPER signs in to shoot E03. The confirmed address binds the roster row.
+            new Account { Id = viper.Id, Email = viper.Email, DisplayName = viper.DisplayName, EmailConfirmedAt = now, EmailConfirmedFor = viper.Email, CreatedAt = now.AddMonths(-2), LastSeenAt = now });
 
         var raven = new FactionPlan
         {
@@ -104,7 +108,7 @@ public static class DevSeed
             Row(baron.DisplayName, baron.Email, baron.Callsign, command, role: baron.Role, accountId: baron.Id),
             Row(atlas.DisplayName, atlas.Email, atlas.Callsign, command, role: atlas.Role, accountId: atlas.Id),
             Row("Marcus Lee", "marcus.lee@example.com", "KNOX", hammer, unit: UnitRole.PlatoonLeader, role: "Platoon leader"),
-            Row("Dana Ruiz", "dana.ruiz@example.com", "VIPER", squad: viper, unit: UnitRole.SquadLeader, role: "Squad leader"),
+            Row("Dana Ruiz", "dana.ruiz@example.com", "VIPER", squad: viper, unit: UnitRole.SquadLeader, role: "Squad leader", accountId: Viper),
             Row("Ed Cole", "ed.cole@example.com", "SHADE", squad: viper),
             Row("Rae Lin", "rae.lin@example.com", "MAKO", squad: viper),
             Row("Al Diaz", "al.diaz@example.com", "WREN", squad: viper),

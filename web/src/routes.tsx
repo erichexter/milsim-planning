@@ -21,6 +21,8 @@ import { CoLeaderInvitePage } from '@/pages/CoLeaderInvitePage'
 import { FactionSettingsPage } from '@/pages/FactionSettingsPage'
 import { RecruitingPage } from '@/pages/RecruitingPage'
 import { RosterPage } from '@/pages/RosterPage'
+import { OverviewPage } from '@/pages/OverviewPage'
+import { PlanWorkspace, RequireStaff } from '@/components/PlanWorkspace'
 
 export const makeQueryClient = () =>
   new QueryClient({
@@ -64,14 +66,23 @@ export const routes: RouteObject[] = [
           { path: '/plans/new', element: <PlanStepEventPage /> },
           /* C02, step 2 (#994). This is where the plan is made: the API needs a side name. */
           { path: '/plans/new/side', element: <PlanStepSidePage /> },
-          /* S03 (#1010). The plan sidebar around it is #1009's. */
-          { path: '/plans/:planId/settings', element: <FactionSettingsPage /> },
-          /* Recruiting E04 (#1003). The plan sidebar around it is #1009's, so this is the panel
-           * on its own until that lands. */
-          { path: '/plans/:planId/recruiting', element: <RecruitingPage /> },
-          /* C03b (#1002). The plan sidebar around it is #1009's. */
-          { path: '/plans/:planId/recruiting/places', element: <PlacesToClaimPage /> },
-          { path: '/plans/:planId/roster', element: <RosterPage /> },
+          /* The faction workspace (#1009): the sidebar on a desktop, tabs on a phone, and the
+           * plan sub-page inside it. The overview (E01/E02) is the index. Edit routes guard
+           * themselves with RequireStaff, which shows E03 to a unit leader. */
+          {
+            path: '/plans/:planId',
+            element: <PlanWorkspace />,
+            children: [
+              { index: true, element: <OverviewPage /> },
+              /* Recruiting E04 (#1003) and C03b places (#1002): staff only (E03 for a unit leader). */
+              { path: 'recruiting', element: <RequireStaff><RecruitingPage /></RequireStaff> },
+              { path: 'recruiting/places', element: <RequireStaff><PlacesToClaimPage /></RequireStaff> },
+              /* Roster view (R01): anyone on the side may read it, so no guard. */
+              { path: 'roster', element: <RosterPage /> },
+              /* S03 (#1010): staff only. */
+              { path: 'settings', element: <RequireStaff><FactionSettingsPage /></RequireStaff> },
+            ],
+          },
           { path: '/confirm-email', element: <ConfirmEmailPage /> },
           { path: '/settings', element: <Navigate to="/settings/account" replace /> },
           { path: '/settings/account', element: <AccountSettingsPage /> },

@@ -46,3 +46,6 @@ export const BARON = account('BARON')
 
 /** Kept clear of the sign-in screens, so a test that deliberately locks an account strands nobody. */
 export const ATLAS = account('ATLAS')
+
+/** A unit leader (squad leader), not staff. Signs in to shoot E03: the no-access card on an edit route. */
+export const VIPER = account('VIPER')

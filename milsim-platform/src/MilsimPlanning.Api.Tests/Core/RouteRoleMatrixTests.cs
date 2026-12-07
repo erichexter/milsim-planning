@@ -237,6 +237,8 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
     private static readonly HashSet<string> PlayerMay = new(StringComparer.Ordinal)
     {
         "GET api/plans/{planId:guid}",
+        // A unit leader views the side's overview (E01/E02, #1009); editing stays staff only (E03).
+        "GET api/plans/{planId:guid}/overview",
         "GET api/plans/{planId:guid}/announcements",
         "GET api/plans/{planId:guid}/info-sections",
         "GET api/plans/{planId:guid}/map-resources",
