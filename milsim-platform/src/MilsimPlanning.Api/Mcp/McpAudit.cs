@@ -48,11 +48,32 @@ public static class McpAudit
             }
             finally
             {
-                if (services is not null) await WriteAsync(services, tool, ok);
+                if (services is not null) await WriteAsync(services, tool, ok, PlanOf(context.Params, services));
             }
         };
 
-    private static async Task WriteAsync(IServiceProvider services, string tool, bool ok)
+    /// <summary>Where a tool that MAKES a plan says which one it made, for its audit row.</summary>
+    public const string PlanItem = "mcp.planId";
+
+    /// <summary>
+    /// The plan a call was about (#1016), so the row shows in that plan's activity for its staff.
+    ///
+    /// <para>FROM THE ARGUMENTS, not from each tool: every plan-scoped tool takes <c>planId</c>, so the
+    /// filter can read it without any tool remembering to report it. That includes a REFUSED call
+    /// on somebody else's plan, which is the row that plan's staff most need to see. A tool that
+    /// makes a plan has no <c>planId</c> yet and names the new one through <see cref="PlanItem"/>.</para>
+    /// </summary>
+    private static Guid? PlanOf(CallToolRequestParams? call, IServiceProvider services)
+    {
+        if (services.GetService<IHttpContextAccessor>()?.HttpContext?.Items[PlanItem] is Guid made) return made;
+        if (call?.Arguments is { } args && args.TryGetValue("planId", out var value)
+            && value.ValueKind == System.Text.Json.JsonValueKind.String
+            && Guid.TryParse(value.GetString(), out Guid id))
+            return id;
+        return null;
+    }
+
+    private static async Task WriteAsync(IServiceProvider services, string tool, bool ok, Guid? planId)
     {
         try
         {
@@ -66,7 +87,7 @@ public static class McpAudit
             db.McpToolCalls.Add(new McpToolCall
             {
                 AccountId = me.AccountId,
-                FactionPlanId = null,   // M0's tools are not plan-scoped; M1's write tools will set it.
+                FactionPlanId = planId,
                 Tool = tool.Length > 100 ? tool[..100] : tool,
                 Via = me.Via,
                 Ok = ok,

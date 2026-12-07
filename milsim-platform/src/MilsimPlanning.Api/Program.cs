@@ -70,6 +70,8 @@ builder.Services.AddScoped<EmailConfirmationService>();
 
 // ── Plans ────────────────────────────────────────────────────────────────────
 builder.Services.AddScoped<IActivityLog, ActivityLog>();
+builder.Services.AddScoped<ActivityService>();
+builder.Services.AddScoped<McpConfirm>();
 builder.Services.AddScoped<FactionPlanService>();
 builder.Services.AddScoped<RosterService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Import.ImportService>();
