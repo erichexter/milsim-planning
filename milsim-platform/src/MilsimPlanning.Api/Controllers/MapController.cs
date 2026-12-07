@@ -14,8 +14,15 @@ namespace MilsimPlanning.Api.Controllers;
 [ApiController]
 [Route("api/plans/{planId:guid}/map")]
 [Authorize]
-public sealed class MapController(MapService map, MapPackService pack, TraceLayerService trace) : ControllerBase
+public sealed class MapController(MapService map, MapPackService pack, MapCheckService check, PlayerMapService playerMap, TraceLayerService trace) : ControllerBase
 {
+    /// <summary>
+    /// The player map view (MP3, #1030): anyone on the side. Points and zones are filtered by
+    /// audience in <see cref="PlayerMapService"/>, so a player never receives a leaders-only item.
+    /// </summary>
+    [HttpGet("player")]
+    public Task<PlayerMapView> Player(Guid planId, CancellationToken ct) => playerMap.ViewAsync(planId, ct);
+
     [HttpGet("ao-config")]
     public Task<AoConfigDto> AoConfig(Guid planId, CancellationToken ct) => map.AoConfigAsync(planId, ct);
 
@@ -45,6 +52,13 @@ public sealed class MapController(MapService map, MapPackService pack, TraceLaye
 
     [HttpPost("tile-test")]
     public Task<MapSummary> TileTest(Guid planId, CancellationToken ct) => pack.TileTestAsync(planId, ct);
+
+    /// <summary>
+    /// G01's map rows (#1031): the same <see cref="MapCheckService"/> the MCP tool validate_map reads.
+    /// It reports the last tile test and runs none; POST tile-test runs one.
+    /// </summary>
+    [HttpGet("check")]
+    public Task<MapCheck> Check(Guid planId, CancellationToken ct) => check.CheckAsync(planId, ct);
 
     // ── The PDF trace layer (#1029): Planning only, staff only, never sent ─────────────────────
 

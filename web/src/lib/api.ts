@@ -91,6 +91,21 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (res.status === 204 ? undefined : await res.json()) as T
 }
 
+/**
+ * A GET for a page that ANYBODY can open, signed in or not.
+ *
+ * `api` throws SessionExpiredError when there is no session, which is right for every screen
+ * inside the product and wrong for the join page. P01 is a link in a Facebook group: the person
+ * opening it has no account yet, and that is the whole point of the page.
+ *
+ * It sends no Authorization header at all, so a stale token cannot turn a public page into a 401.
+ */
+export async function publicGet<T>(path: string): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, { headers: { Accept: 'application/json' } })
+  if (!res.ok) throw await readProblem(res)
+  return (res.status === 204 ? undefined : await res.json()) as T
+}
+
 export const get = <T>(path: string) => api<T>(path)
 export const put = <T>(path: string, body: unknown) => api<T>(path, { method: 'PUT', body: JSON.stringify(body) })
 export const post = <T>(path: string, body?: unknown) =>
@@ -378,6 +393,26 @@ export interface PlacesView {
   open: number
   claimed: number
   needApproval: number
+}
+
+/** The public join page (#1005, board P01). Everything here is public. */
+export interface JoinPageView {
+  sideName: string
+  eventName: string
+  startsOn: string | null
+  endsOn: string | null
+  isOpen: boolean
+  placesLeft: number | null
+  waitlistWhenFull: boolean
+  shortName: string | null
+  invitedBy: string | null
+  about: string | null
+  fieldName: string | null
+  ticketUrl: string | null
+  cap: number | null
+  taken: number
+  closesAt: string | null
+  approveOffListJoins: boolean
 }
 
 /** The Recruiting page (#1003, board E04). */

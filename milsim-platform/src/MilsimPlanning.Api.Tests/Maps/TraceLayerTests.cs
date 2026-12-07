@@ -261,7 +261,7 @@ public class TraceLayerTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
          * and the five feature lists, which MapFeatureTests pins to Tracking's columns. So the claim
          * "the trace is not sent" is checked where it can be today: none of those carries it, and a
          * trace adds no row to any of their tables. */
-        string[] tracking = ["ao-config", "routes", "zones", "structures", "streets", "pois", "summary"];
+        string[] tracking = ["ao-config", "routes", "zones", "structures", "streets", "pois", "summary", "player"];
         foreach (string path in tracking)
         {
             string body = await _owner.Client.GetStringAsync($"api/plans/{_planId}/map/{path}");
@@ -273,6 +273,10 @@ public class TraceLayerTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
             + await db.MapStreetLabels.CountAsync(x => x.FactionPlanId == _planId)
             + (await db.FactionPlans.Where(p => p.Id == _planId).Select(p => p.AoBoundaryGeoJson).SingleAsync() is null ? 0 : 1)))
             .Should().Be(0);
+
+        // The send check lists it as not sent (#1031's map rows, which G01 reads).
+        JsonElement check = await _owner.Client.GetFromJsonAsync<JsonElement>($"api/plans/{_planId}/map/check");
+        check.GetProperty("notSent").EnumerateArray().Select(n => n.GetString()).Should().Contain("The trace layer: kestrel-field-map.png");
 
         // Planning only: a player is refused the layer, its image and its tiles. The owner is the control.
         (Person player, _) = await _f.NewPlayerAsync(_planId);

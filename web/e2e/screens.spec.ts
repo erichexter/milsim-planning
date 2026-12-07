@@ -69,10 +69,14 @@ const BOARDS: Record<string, string> = {
   R01: 'r01-roster-raven-desktop-1440',
   R02: 'r02-roster-empty-desktop-1440',
   R06: 'r06-roster-mobile-390',
+  P01: 'p01-join-task-force-raven-faction-link-desktop-1440',
+  P02A: 'p02a-join-raven-no-account-yet-mobile-390',
+  P02B: 'p02b-confirm-your-email-then-in-or-waiting-mobile-390',
   MP1: 'mp1-map-raven',
   P05: 'p05-my-assignment-player-home',
   P06: 'p06-my-assignment-player-home',
   MP2: 'mp2-map-editor-raven-s-ao-and-points',
+  MP3: 'mp3-map-player-view-raven-mobile-390',
   C06: 'c06-copy-from-a-past-raven-plan-dialog',
   R05: 'r05-change-requests',
   P08: 'p08-request-a-squad-change',
@@ -863,6 +867,49 @@ for (const { w, h } of WIDTHS) {
       await shot(page, 'MP1', w)
     })
 
+    /* MP3, the player map view (#1030). The seed draws no map, so the shot gives Raven an AO, a
+     * grid and two checkpoints when they are missing, so a second run adds nothing. */
+    test('MP3 player map view', async ({ page }) => {
+      test.skip(!wanted('MP3'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await page.goto('/plan/plans')
+      const planId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+        const res = await fetch('/plan/api/plans', { headers: h })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        const id = body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
+        if (!id) return null
+        const ao = (await (await fetch(`/plan/api/plans/${id}/map/ao-config`, { headers: h })).json()) as { boundary: { coordinates: number[][][] } | null }
+        let ring = ao.boundary?.coordinates[0]
+        if (!ring) {
+          ring = [[-97.7530, 30.2470], [-97.7440, 30.2462], [-97.7448, 30.2530], [-97.7538, 30.2537], [-97.7530, 30.2470]]
+          await fetch(`/plan/api/plans/${id}/map/boundary`, { method: 'PUT', headers: h, body: JSON.stringify({ type: 'Polygon', coordinates: [ring] }) })
+          await fetch(`/plan/api/plans/${id}/map/grid`, { method: 'PUT', headers: h, body: JSON.stringify({ mode: 'Simple', cellMeters: 100 }) })
+        }
+        /* The checkpoints go near the AO's center, so they land inside whichever AO is saved (MP1's
+         * shot may have drawn its own first). */
+        const pois = (await (await fetch(`/plan/api/plans/${id}/map/pois`, { headers: h })).json()) as { pois: { name: string | null }[] }
+        if (!pois.pois.some((p) => p.name === 'CP1')) {
+          const lons = ring.map((c) => c[0]), lats = ring.map((c) => c[1])
+          const lon = (Math.min(...lons) + Math.max(...lons)) / 2, lat = (Math.min(...lats) + Math.max(...lats)) / 2
+          const dLon = (Math.max(...lons) - Math.min(...lons)) / 5, dLat = (Math.max(...lats) - Math.min(...lats)) / 5
+          for (const [name, la, lo] of [['CP1', lat + dLat, lon + dLon], ['CP2', lat - dLat, lon - dLon]] as const)
+            await fetch(`/plan/api/plans/${id}/map/pois`, {
+              method: 'POST', headers: h,
+              body: JSON.stringify({ icon: 'Objective', color: 0xc0392b, latE7: Math.round(la * 1e7), lonE7: Math.round(lo * 1e7), radiusM: 0, objective: true, name, audience: { scope: 'Faction' } }),
+            })
+        }
+        return id
+      })
+      if (!planId) throw new Error('this account leads no side, so there is no map to shoot')
+      await page.goto(`/plan/plans/${planId}/map/player`)
+      await expect(page.getByTestId('player-map-canvas').locator('canvas')).toBeVisible({ timeout: 20_000 })
+      await expect(page.getByTestId('map-point').filter({ hasText: /^CP[12]$/ })).toHaveCount(2)
+      await page.waitForTimeout(1500)
+      await shot(page, 'MP3', w)
+    })
+
     test('R01 R02 R06 roster', async ({ page }) => {
       test.skip(!wanted('R01') && !wanted('R02') && !wanted('R06'), 'not in SHOTS_BOARDS')
       await signIn(page)
@@ -927,6 +974,83 @@ for (const { w, h } of WIDTHS) {
         await expect(page.getByText('No players yet')).toBeVisible()
         await shot(page, 'R02', w)
       }
+    })
+
+    test('P01 P02a the join page', async ({ page }) => {
+      test.skip(!wanted('P01') && !wanted('P02A'), 'not in SHOTS_BOARDS')
+
+      /* NOBODY IS SIGNED IN. That is the whole point of this page: it is a link in a Facebook
+         group, opened by somebody who has no account yet. Signing in first would shoot a screen
+         no new player ever sees. */
+      await page.context().clearCookies()
+      await page.goto('/plan/')
+      await page.evaluate(() => { window.localStorage.clear() })
+
+      const slug = 'raven-kestrel-ridge'
+      await page.goto(`/plan/join/${slug}`)
+      await expect(page.getByTestId('join-page')).toBeVisible()
+
+      /* COUNT WHAT IS ON IT. An empty hero and a missing form render the same chrome as a full
+         page, and a shot of that would pass every check here while showing none of the board. */
+      await expect(page.getByTestId('join-form-fields')).toBeVisible()
+      await expect(page.getByTestId('who-sees-what')).toBeVisible()
+
+      if (wanted('P01') && w > 600) await shot(page, 'P01', w)
+
+      if (wanted('P02A') && w <= 600) {
+        await shot(page, 'P02A', w)
+
+        /* 320 px, which the issue asks for by name. It is the narrowest phone still in use, and
+           a form that overflows there cannot be filled in at all. */
+        await page.setViewportSize({ width: 320, height: 844 })
+        await expect(page.getByTestId('join-form-fields')).toBeVisible()
+
+        const overflows = await page.evaluate(() =>
+          document.documentElement.scrollWidth > document.documentElement.clientWidth)
+        expect(overflows, 'the join page must not scroll sideways at 320 px').toBe(false)
+
+        await shot(page, 'P02A', 320)
+        await page.setViewportSize({ width: w, height: 844 })
+      }
+    })
+
+    test('P02b confirm your email, then in or waiting', async ({ page }) => {
+      test.skip(!wanted('P02B'), 'not in SHOTS_BOARDS')
+      test.skip(w > 600, 'P02b is the phone board')
+
+      /* A REAL ACCOUNT THAT HAS NOT CONFIRMED. The board's whole subject is the screen between
+         a person and a side, so an already-confirmed account would shoot the wrong screen. */
+      await page.goto('/plan/')
+      await page.evaluate(() => { window.localStorage.clear() })
+
+      const slug = 'raven-kestrel-ridge'
+      await page.goto(`/plan/join/${slug}`)
+      await expect(page.getByTestId('join-form-fields')).toBeVisible()
+
+      /* A FIXED ADDRESS THAT THE SEED DOES NOT USE.
+         
+         Fixed, so the shot is idempotent: this account is never confirmed, because the harness
+         never types a code, so a second run signs back in and lands on the same screen.
+         
+         NOT a seeded one. "dana.ruiz@example.com" is a real seeded player with her own
+         password, so signing up as her failed and the shot showed the join page instead. The
+         harness said "element not found" and nothing about why. */
+      await page.getByLabel('Email').fill('p02b.shot@example.com')
+      await page.getByLabel('Password').fill('a-long-enough-password')
+      await page.getByLabel('Name *').fill('Dana Ruiz')
+      await page.getByLabel('Callsign *').fill('VIPER')
+      await page.getByRole('button', { name: 'Continue: confirm my email' }).click()
+
+      /* THE OUTCOMES BLOCK IS THE BOARD. Without it this is the ordinary confirm screen, and a
+         shot of that would pass every check here while showing none of P02b. */
+      /* SAY WHERE IT WENT. "element not found" does not tell you whether the sign-up failed,
+         the join succeeded outright, or the route moved. */
+      const landed = page.url()
+      const body = (await page.locator('body').innerText()).slice(0, 160).replace(/\s+/g, ' ')
+      expect(page.getByTestId('join-outcomes'), `landed on ${landed} showing: ${body}`).toBeVisible()
+      await expect(page.getByText('waiting for approval')).toBeVisible()
+
+      await shot(page, 'P02B', w)
     })
   })
 }

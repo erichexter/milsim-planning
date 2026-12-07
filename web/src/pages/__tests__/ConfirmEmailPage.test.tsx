@@ -11,6 +11,60 @@ beforeEach(() => {
   saveTokens({ accessToken: 'tok', refreshToken: 'r', expiresIn: 3600 })
 })
 
+describe('P02b: arriving here from a join link (#1005)', () => {
+  const base = {
+    'GET /plan/api/account': () => json({ ...ACCOUNT, emailConfirmed: false }),
+    'GET /plan/api/account/email-confirmation': () => json(PENDING),
+    'POST /plan/api/account/email-confirmation': () => json({ ...PENDING, codeSentAt: 'now', codeExpiresAt: 'later' }),
+  }
+
+  it('says what happens next BEFORE the code is typed', async () => {
+    /* A player has just put their name into a link a stranger posted. Telling them "waiting
+     * for approval" only afterwards reads as a rejection. */
+    vi.spyOn(globalThis, 'fetch').mockImplementation(routeFetch({ ...base }))
+    renderAt('/confirm-email?join=raven-kestrel-ridge')
+
+    const outcomes = await screen.findByTestId('join-outcomes')
+    expect(outcomes).toHaveTextContent('you are in')
+    expect(outcomes).toHaveTextContent('waiting for approval')
+    expect(outcomes).toHaveTextContent('not the OPORD, the map or the nets')
+  })
+
+  it('shows none of that when the person did not come from a join link', async () => {
+    // The control. Without it, "always show the block" passes the test above.
+    vi.spyOn(globalThis, 'fetch').mockImplementation(routeFetch({ ...base }))
+    renderAt('/confirm-email')
+
+    await screen.findByText('Check your email')
+    expect(screen.queryByTestId('join-outcomes')).not.toBeInTheDocument()
+  })
+
+  it('finishes the join itself once the code is right', async () => {
+    /* They came from a link and confirmed their address. Making them go back and press join
+     * again is a step they will not know to take. */
+    const joined: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({
+        ...base,
+        'POST /plan/api/account/email-confirmation/verify': () => json({ ...PENDING, confirmed: true }),
+        'POST /plan/api/join/raven-kestrel-ridge': () => {
+          joined.push('yes')
+          return json({ planId: 'p1', status: 'OnTheSide', alreadyOnTheList: false })
+        },
+        'GET /plan/api/plans': () => json({ lead: [], helpPlan: [], playIn: [] }),
+      }),
+    )
+    renderAt('/confirm-email?join=raven-kestrel-ridge')
+
+    await screen.findByTestId('join-outcomes')
+    await userEvent.click(await screen.findByLabelText('Digit 1'))
+    await userEvent.paste('481205')
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+
+    await waitFor(() => { expect(joined).toHaveLength(1) })
+  })
+})
+
 describe('Q18 confirm your email with a 6-digit code', () => {
   it('sends a code on open, accepts a pasted code and confirms', async () => {
     const sent: string[] = []
