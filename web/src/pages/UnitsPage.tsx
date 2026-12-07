@@ -397,6 +397,7 @@ function PlayerRow(props: {
       <PlayerLabel player={player} />
       {isSquadLeader && <span className="ml-auto rounded bg-ok/15 px-1 text-[10px] font-bold uppercase text-ok">SL</span>}
       {isPlatoonLeader && <span className="ml-auto rounded bg-ok/15 px-1 text-[10px] font-bold uppercase text-ok">PL</span>}
+      {/* Desktop only: at 390 this select sat under the centre of the row and swallowed the tap that opens the move sheet (H02). On a phone the role is set in the sheet. */}
       {props.onUnitRole && (
         <select
           data-testid={`unit-role-${player.id}`}
@@ -404,7 +405,7 @@ function PlayerRow(props: {
           value={player.unitRole === 'SquadLeader' ? 'squadLeader' : player.unitRole === 'PlatoonLeader' ? 'platoonLeader' : 'player'}
           onClick={(e) => { e.stopPropagation() }}
           onChange={(e) => { void props.onUnitRole?.(player.id, e.target.value as UnitRoleChoice) }}
-          className={cn('rounded border border-line bg-bg px-1 py-0.5 text-[11px] text-link', !isSquadLeader && !isPlatoonLeader && 'ml-auto')}
+          className={cn('hidden rounded border border-line bg-bg px-1 py-0.5 text-[11px] text-link md:block', !isSquadLeader && !isPlatoonLeader && 'ml-auto')}
         >
           <option value="player">Player</option>
           <option value="squadLeader">Squad leader</option>
@@ -425,6 +426,7 @@ function PlayerRow(props: {
           tree={props.tree}
           player={player}
           count={props.selectionSize}
+          onUnitRole={props.onUnitRole}
           onPick={(dest) => { void props.onMove(props.idsFor(player.id), dest) }}
           onClose={() => { props.onMenu(null) }}
         />
@@ -522,6 +524,7 @@ function MoveSheet(props: {
   tree: UnitsHierarchy
   player: UnitPlayer
   count: number
+  onUnitRole?: (id: string, unitRole: UnitRoleChoice) => void | Promise<void>
   onPick: (dest: Dest) => void
   onClose: () => void
 }) {
@@ -562,12 +565,28 @@ function MoveSheet(props: {
           </p>
         )}
 
+        {props.onUnitRole && props.count === 1 && (
+          <label className="mt-4 block text-[13px] text-muted">
+            Unit role
+            <select
+              data-testid="sheet-unit-role"
+              value={player.unitRole === 'SquadLeader' ? 'squadLeader' : player.unitRole === 'PlatoonLeader' ? 'platoonLeader' : 'player'}
+              onChange={(e) => { void props.onUnitRole?.(player.id, e.target.value as UnitRoleChoice) }}
+              className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-3 text-[14px] text-fg"
+            >
+              <option value="player">Player</option>
+              <option value="squadLeader">Squad leader</option>
+              <option value="platoonLeader">Platoon leader</option>
+            </select>
+          </label>
+        )}
+
         <select
           aria-label="Platoon"
           data-testid="sheet-platoon"
           value={platoonId}
           onChange={(e) => { setPlatoonId(e.target.value); setChoice(null) }}
-          className="mt-4 w-full rounded-lg border border-line bg-bg px-3 py-3 text-[14px] text-fg"
+          className="mt-3 w-full rounded-lg border border-line bg-bg px-3 py-3 text-[14px] text-fg"
         >
           {tree.platoons.map((p) => (
             <option key={p.id} value={p.id}>

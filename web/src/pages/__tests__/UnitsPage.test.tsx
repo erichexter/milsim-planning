@@ -221,6 +221,15 @@ describe('Units builder H01 (#1020)', () => {
       expect(sheet).toHaveTextContent('Kai Lund · not assigned · Bravo-6')
     })
 
+    it('sets the unit role from the sheet, because the row select is desktop only (#1247)', async () => {
+      const user = userEvent.setup()
+      const { calls } = mount()
+      const sheet = await openSheet(user, 'duke')
+      expect(within(sheet).getByTestId('sheet-unit-role')).toHaveValue('squadLeader')
+      await user.selectOptions(within(sheet).getByTestId('sheet-unit-role'), 'platoonLeader')
+      expect(calls.find((c) => c.key === `PATCH ${B}/players/duke/unit-role`)?.body).toEqual({ unitRole: 'platoonLeader' })
+    })
+
     it('shows each squad count, the club-mates it holds, and the word "full"', async () => {
       const user = userEvent.setup()
       mount()
