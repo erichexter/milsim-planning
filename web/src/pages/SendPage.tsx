@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Check, Circle, Clock, Flag, Hourglass, Info, ListOrdered, Map as MapIcon, Minus, QrCode, RotateCw, Shield, Smartphone, Users, X, XCircle, type LucideIcon } from 'lucide-react'
 import { Button, Card, Note } from '@/components/ui'
+import { MarkTracker } from '@/components/MarkTracker'
 import { ApiError, del, get, post, put, type MergePreview, type OwnedGame, type SendCheck, type SendCheckRow, type SendJobView, type SendScheduleView, type SendStepView, type TrackingRunnersSetting, type TrackingRunnersView } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
@@ -358,6 +359,11 @@ function RunnersSetting({ planId, side }: { planId: string; side: string }) {
   const qc = useQueryClient()
   const [error, setError] = useState<string | null>(null)
   const runners = useQuery({ queryKey: ['send-runners', planId], queryFn: () => get<TrackingRunnersView>(`/plans/${planId}/send/tracking-runners`), enabled: !!planId })
+  const mark = useMutation({
+    mutationFn: (a: { id: string; isTracker: boolean }) => put<TrackingRunnersView>(`/plans/${planId}/send/trackers/${a.id}`, { isTracker: a.isTracker }),
+    onSuccess: async (view) => { setError(null); qc.setQueryData(['send-runners', planId], view); await qc.invalidateQueries({ queryKey: ['send-check', planId] }) },
+    onError: (e) => setError(e instanceof ApiError ? e.message : 'The mark did not save. Try again.'),
+  })
   async function choose(setting: TrackingRunnersSetting) {
     setError(null)
     try {
@@ -379,6 +385,21 @@ function RunnersSetting({ planId, side }: { planId: string; side: string }) {
         ))
       ) : (
         <div className="h-16" aria-busy="true" aria-label="Loading the setting" />
+      )}
+      {/* Before the send: the send mails each tracker the app links, so this is the time to name them (M1c review M8). */}
+      {runners.data?.coverage && runners.data.coverage.squads.some((q) => !q.covered) && (
+        <div className="mt-3" data-testid="runners-squads">
+          <p className="m-0 mb-1 text-[13px] text-muted">Squads with no tracker yet. Mark a player, and the send mails them the app links.</p>
+          <ul className="m-0 list-none p-0 text-[14px]">
+            {runners.data.coverage.squads.filter((q) => !q.covered).map((q) => (
+              <li key={q.squadId} className="flex flex-wrap items-center gap-2 border-l-[3px] border-warn py-1 pl-3">
+                <span className="font-semibold">{q.squad}</span>
+                <span className="text-muted">· {q.platoon}</span>
+                <MarkTracker q={q} busy={mark.isPending} onMark={(id, isTracker) => mark.mutate({ id, isTracker })} />
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {error && <p role="alert" className="mt-1 text-[13px] text-err" data-testid="runners-error">{error}</p>}
     </div>

@@ -180,7 +180,7 @@ public sealed class SendCheckService(
         List<Player> unconfirmed = sent.Where(p => !Confirmed(p)).ToList();
         if (unconfirmed.Count > 0)
             recommended.Add(new("unconfirmed", "warn", $"{Count(unconfirmed.Count, "email")} not confirmed",
-                "Sent as players with no role until they confirm.", "Remind", "roster", Names(unconfirmed)));
+                "Sent as players with no role, and we send them no email, until they confirm.", "Remind", "roster", Names(unconfirmed)));
         if (await TrackersRowAsync(plan, sent, ct) is { } trackers) recommended.Add(trackers);
         if (places > 0)
             recommended.Add(new("places", "warn", $"{Count(places, "place")} not claimed", "Names with no email are not sent.", "Claims", "recruiting/places", []));

@@ -37,6 +37,7 @@ function show(view: Partial<TrackingStatusView> = {}, status = 200) {
       'GET /plan/api/account': () => json(ACCOUNT),
       'GET /plan/api/plans/p1/send/tracking': () => json({ ...VIEW, ...view }, status),
       'PUT /plan/api/plans/p1/send/trackers/kai': () => { calls.push('mark kai'); return json({ setting: 'onePerSquad', marked: [] }) },
+      'POST /plan/api/plans/p1/send/emails/kai/resend': () => { calls.push('resend kai'); return json({ playerId: 'kai', state: 'sent' }) },
       'POST /plan/api/plans/p1/send/emails/pl1/resend': () => { calls.push('resend pl1'); return json({ playerId: 'pl1', state: 'sent' }) },
     }),
   )
@@ -191,6 +192,13 @@ describe('G03: the side in Tracking (#1056)', () => {
     // Control: a covered squad and a squad with nobody to mark offer no control.
     expect(screen.queryByLabelText('Mark a tracker in 1-1 Viper')).toBeNull()
     expect(screen.queryByLabelText('Mark a tracker in 1-3 Mamba')).toBeNull()
+
+    // M1c review M8: Kai already got the event mail, so the page offers the app mail. No mail goes until the leader asks.
+    expect(await screen.findByTestId('mail-offer')).toHaveTextContent('Marked Kai Lund')
+    expect(calls).toEqual(['mark kai'])
+    await userEvent.click(screen.getByRole('button', { name: 'Mail Kai Lund the app links' }))
+    await vi.waitFor(() => expect(calls).toEqual(['mark kai', 'resend kai']))
+    expect(await screen.findByText('The app email went out.')).toBeInTheDocument()
   })
 
   it('says so when the mark does not save (#1219)', async () => {

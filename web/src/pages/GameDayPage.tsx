@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { MoreHorizontal, Search } from 'lucide-react'
 import { Card, Note } from '@/components/ui'
-import { MarkTracker } from '@/components/MarkTracker'
+import { MailOffer, MarkTracker, memberName } from '@/components/MarkTracker'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiError, api, get, type GameDayRow, type GameDayView, type SquadCoverageRow } from '@/lib/api'
 
@@ -37,6 +37,7 @@ export function GameDayPage() {
   const [unit, setUnit] = useState('')
   const [menu, setMenu] = useState<string | null>(null)
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
+  const [offer, setOffer] = useState<{ id: string; name: string } | null>(null)
 
   const qc = useQueryClient()
   const view = useQuery({
@@ -53,7 +54,7 @@ export function GameDayPage() {
 
   const mark = useMutation({
     mutationFn: (a: { id: string; isTracker: boolean }) => api(`/plans/${planId}/send/trackers/${a.id}`, { method: 'PUT', body: JSON.stringify({ isTracker: a.isTracker }) }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['game-day', planId] }),
+    onSuccess: (_d, a) => { setOffer(a.isTracker ? { id: a.id, name: memberName(v?.coverage?.squads ?? [], a.id) } : null); qc.invalidateQueries({ queryKey: ['game-day', planId] }) },
     onError: (e) => setResult({ ok: false, text: e instanceof ApiError ? e.message : 'The mark did not save. Try again in a minute.' }),
   })
 
@@ -128,6 +129,7 @@ export function GameDayPage() {
               ))}
             </ul>
           </Card>
+          <MailOffer planId={planId} offer={offer} onDone={() => setOffer(null)} />
           {result && <p role={result.ok ? 'status' : 'alert'} className={`mt-2 text-[13px] ${result.ok ? 'text-ok' : 'text-err'}`} data-testid="resend-result">{result.text}</p>}
           <p className="mt-3 text-[13px] text-muted">
             {v.runners === 'leadersOnly' ? 'This side runs Tracking with squad leaders only.' : 'This side needs at least one tracker in each squad.'} A squad counts when its tracker is in the game in Tracking.
