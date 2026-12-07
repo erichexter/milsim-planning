@@ -180,4 +180,64 @@ describe('S03: taking the side over (#1011)', () => {
     await screen.findByTestId('takeover-open')
     expect(screen.queryByRole('button', { name: 'Withdraw my request' })).not.toBeInTheDocument()
   })
+
+  describe('M8: the per-leader menu (#1231)', () => {
+    const calls: string[] = []
+    const track = (name: string) => () => { calls.push(name); return new Response(null, { status: 204 }) }
+    beforeEach(() => { calls.length = 0 })
+
+    it('removes a co-leader only after a yes', async () => {
+      mount(VIEW, { 'DELETE /plan/api/plans/p1/staff/a2': track('remove') })
+      await userEvent.click(await screen.findByRole('button', { name: 'Actions for Jo Park' }))
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Remove' }))
+
+      expect(calls).toEqual([])   // asking is not doing
+      const ask = screen.getByTestId('staff-confirm')
+      await userEvent.click(within(ask).getByRole('button', { name: 'Remove' }))
+      await vi.waitFor(() => expect(calls).toEqual(['remove']))
+    })
+
+    it('Cancel sends nothing', async () => {
+      mount(VIEW, { 'DELETE /plan/api/plans/p1/staff/a2': track('remove') })
+      await userEvent.click(await screen.findByRole('button', { name: 'Actions for Jo Park' }))
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Remove' }))
+      await userEvent.click(within(screen.getByTestId('staff-confirm')).getByRole('button', { name: 'Cancel' }))
+
+      expect(screen.queryByTestId('staff-confirm')).toBeNull()
+      expect(calls).toEqual([])
+    })
+
+    it('hands the side over, for the owner', async () => {
+      mount(VIEW, { 'POST /plan/api/plans/p1/staff/a2/ownership': track('transfer') })
+      await userEvent.click(await screen.findByRole('button', { name: 'Actions for Jo Park' }))
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Make faction leader' }))
+      await userEvent.click(within(screen.getByTestId('staff-confirm')).getByRole('button', { name: 'Hand over' }))
+      await vi.waitFor(() => expect(calls).toEqual(['transfer']))
+    })
+
+    it('offers no hand-over to a co-leader, and no menu on the owner row', async () => {
+      // Signed in as Jo: the control for "owner sees it" above.
+      vi.spyOn(globalThis, 'fetch').mockImplementation(routeFetch({
+        'GET /plan/api/account': () => json({ ...ACCOUNT, email: 'jo.park@example.com' }),
+        [API]: () => json(VIEW),
+      }))
+      renderAt(ROUTE)
+      await userEvent.click(await screen.findByRole('button', { name: 'Actions for Jo Park' }))
+
+      expect(screen.getByRole('menuitem', { name: 'Remove' })).toBeInTheDocument()
+      expect(screen.queryByRole('menuitem', { name: 'Make faction leader' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Actions for Chris Tan' })).toBeNull()
+    })
+
+    it('shows the server refusal', async () => {
+      mount(VIEW, {
+        'DELETE /plan/api/plans/p1/staff/a2': () =>
+          json({ title: 'x', detail: 'Nope, refused.', code: 'cannotRemoveOwner' }, 409),
+      })
+      await userEvent.click(await screen.findByRole('button', { name: 'Actions for Jo Park' }))
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Remove' }))
+      await userEvent.click(within(screen.getByTestId('staff-confirm')).getByRole('button', { name: 'Remove' }))
+      expect(await screen.findByText(/refused/i)).toBeInTheDocument()
+    })
+  })
 })
