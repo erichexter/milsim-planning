@@ -1,5 +1,6 @@
 import { Navigate, type RouteObject } from 'react-router'
 import { JoinPage } from '@/pages/JoinPage'
+import { ClaimPage } from '@/pages/ClaimPage'
 import { QueryClient } from '@tanstack/react-query'
 import { AppShell } from '@/components/AppShell'
 import { HomeOrLanding, Root, SessionOnly } from '@/components/RouteShells'
@@ -80,6 +81,8 @@ export const routes: RouteObject[] = [
        * yet, and the page tells them which address to sign in as. */
       { path: '/join/:slug', element: <JoinPage /> },
       { path: '/staff-invite/:token', element: <CoLeaderInvitePage /> },
+      /* A personal claim link (#1228). Outside the shell like the join page: the person is not on the side yet. */
+      { path: '/claim/:token', element: <ClaimPage /> },
       { element: <SessionOnly />, children: [{ path: '/welcome', element: <WelcomePage /> }] },
       {
         element: <AppShell />,

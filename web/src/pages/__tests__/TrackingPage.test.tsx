@@ -36,6 +36,7 @@ function show(view: Partial<TrackingStatusView> = {}, status = 200) {
     routeFetch({
       'GET /plan/api/account': () => json(ACCOUNT),
       'GET /plan/api/plans/p1/send/tracking': () => json({ ...VIEW, ...view }, status),
+      'PUT /plan/api/plans/p1/send/trackers/kai': () => { calls.push('mark kai'); return json({ setting: 'onePerSquad', marked: [] }) },
       'POST /plan/api/plans/p1/send/emails/pl1/resend': () => { calls.push('resend pl1'); return json({ playerId: 'pl1', state: 'sent' }) },
     }),
   )
@@ -168,5 +169,45 @@ describe('G03: the side in Tracking (#1056)', () => {
     show()
     await screen.findByTestId('players')
     expect(screen.queryByTestId('squads')).not.toBeInTheDocument()
+  })
+
+  it('marks a tracker in a squad with none, on G03 as on G05 (#1219)', async () => {
+    const calls = show({
+      runners: 'onePerSquad',
+      coverage: {
+        setting: 'onePerSquad', basis: 'tracking', covered: 1, total: 3,
+        squads: [
+          { squadId: 's1', squad: '1-1 Viper', platoon: '1st Platoon', covered: true, trackers: 1, leader: 'VIPER', leaderPlayerId: null,
+            members: [{ playerId: 'amy', name: 'Amy Hale', isTracker: false, isLeader: false }] },
+          { squadId: 's2', squad: '1-2 Cobra', platoon: '1st Platoon', covered: false, trackers: 0, leader: 'COBRA 6', leaderPlayerId: null,
+            members: [{ playerId: 'kai', name: 'Kai Lund', isTracker: false, isLeader: false }] },
+          { squadId: 's3', squad: '1-3 Mamba', platoon: '1st Platoon', covered: false, trackers: 0, leader: null, leaderPlayerId: null, members: [] },
+        ],
+      },
+    })
+    await userEvent.selectOptions(await screen.findByLabelText('Mark a tracker in 1-2 Cobra'), 'kai')
+    await userEvent.click(screen.getByRole('button', { name: 'Mark' }))
+    await vi.waitFor(() => expect(calls).toEqual(['mark kai']))
+    // Control: a covered squad and a squad with nobody to mark offer no control.
+    expect(screen.queryByLabelText('Mark a tracker in 1-1 Viper')).toBeNull()
+    expect(screen.queryByLabelText('Mark a tracker in 1-3 Mamba')).toBeNull()
+  })
+
+  it('says so when the mark does not save (#1219)', async () => {
+    vi.restoreAllMocks()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({
+        'GET /plan/api/account': () => json(ACCOUNT),
+        'GET /plan/api/plans/p1/send/tracking': () => json({ ...VIEW, runners: 'onePerSquad', coverage: {
+          setting: 'onePerSquad', basis: 'tracking', covered: 0, total: 1,
+          squads: [{ squadId: 's2', squad: '1-2 Cobra', platoon: '1st Platoon', covered: false, trackers: 0, leader: null, leaderPlayerId: null,
+            members: [{ playerId: 'kai', name: 'Kai Lund', isTracker: false, isLeader: false }] }] } }),
+        'PUT /plan/api/plans/p1/send/trackers/kai': () => json({ title: 'Not found' }, 404),
+      }),
+    )
+    renderAt('/plans/p1/tracking')
+    await userEvent.selectOptions(await screen.findByLabelText('Mark a tracker in 1-2 Cobra'), 'kai')
+    await userEvent.click(screen.getByRole('button', { name: 'Mark' }))
+    expect(await screen.findByTestId('squads-error')).toBeInTheDocument()
   })
 })

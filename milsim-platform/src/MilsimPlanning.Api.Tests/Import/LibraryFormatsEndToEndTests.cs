@@ -24,7 +24,7 @@ public class LibraryFormatsEndToEndTests(PostgreSqlFixture pg) : IClassFixture<P
     public async Task InitializeAsync()
     {
         _f = new PlanningApiFactory(pg.ConnectionString);
-        (_owner, _planId) = await _f.NewPlanAsync(confirmOwner: true);
+        (_owner, _planId) = await _f.NewPlanAsync(confirmOwner: true, shortName: "BLUFOR");
     }
 
     public async Task DisposeAsync() => await _f.DisposeAsync();

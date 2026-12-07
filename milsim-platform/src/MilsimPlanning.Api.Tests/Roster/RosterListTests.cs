@@ -68,15 +68,76 @@ public class RosterListTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
         page.GetProperty("players").GetArrayLength().Should().BeGreaterThan(0, "they still see who is on the side");
     }
 
-    [Fact]
-    public async Task A_squad_leader_does_see_the_addresses()
+    /// <summary>Two squads, a squad leader in the first, and one member in each squad.</summary>
+    private async Task<(Person Leader, string Mine, string Theirs)> TwoSquadsAsync(UnitRole leaderRole = UnitRole.SquadLeader)
     {
-        // The board says co-leaders AND unit leaders. A squad leader emails their own squad.
-        await AddAsync("dana@example.com", "Dana Ruiz");
-        (Person sl, _) = await _f.NewPlayerAsync(_planId, name: "Squad leader", unit: UnitRole.SquadLeader);
+        (Guid platoonId, Guid squadA) = await _f.AddUnitsAsync(_planId, "1st Platoon", "1-1 Viper");
+        Guid squadB = await _f.DbAsync(async db =>
+        {
+            var s = new Squad { PlatoonId = platoonId, Name = "1-2 Cobra", Order = 2 };
+            db.Squads.Add(s);
+            await db.SaveChangesAsync();
+            return s.Id;
+        });
+        (Person leader, Guid leaderRow) = await _f.NewPlayerAsync(_planId, name: "Squad leader", unit: leaderRole);
+        Guid mine = await _f.AddRosterRowAsync(_planId, "mine@example.com", "Mina Same");
+        Guid theirs = await _f.AddRosterRowAsync(_planId, "theirs@example.com", "Theo Other");
+        await _f.DbAsync(async db =>
+        {
+            foreach ((Guid id, Guid squad) in new[] { (leaderRow, squadA), (mine, squadA), (theirs, squadB) })
+            {
+                EventPlayer r = await db.EventPlayers.FirstAsync(p => p.Id == id);
+                r.SquadId = squad;
+                r.PlatoonId = platoonId;
+            }
+            return await db.SaveChangesAsync();
+        });
+        return (leader, "mine@example.com", "theirs@example.com");
+    }
+
+    [Fact]
+    public async Task A_squad_leader_sees_the_addresses_of_their_own_squad_only()
+    {
+        // M5 (#1226): the board says "own unit, email only". Another squad's address stays hidden.
+        (Person sl, string mine, string theirs) = await TwoSquadsAsync();
 
         JsonElement page = await ListAsync(sl);
+
         page.GetProperty("showsEmails").GetBoolean().Should().BeTrue();
+        page.GetRawText().Should().Contain(mine, "the control: their own squad is shown");
+        page.GetRawText().Should().NotContain(theirs, "another squad's address is not theirs to read");
+        page.GetRawText().Should().Contain("Theo Other", "the name is on the side roster like any player's view");
+    }
+
+    [Fact]
+    public async Task A_squad_leader_cannot_search_for_another_squads_address()
+    {
+        (Person sl, string mine, string theirs) = await TwoSquadsAsync();
+
+        (await ListAsync(sl, $"?search={theirs}")).GetProperty("matching").GetInt32().Should().Be(0);
+        (await ListAsync(sl, $"?search={mine}")).GetProperty("matching").GetInt32().Should().Be(1, "the control");
+    }
+
+    [Fact]
+    public async Task A_platoon_leader_sees_the_addresses_of_their_platoon()
+    {
+        (Person pl, string mine, string theirs) = await TwoSquadsAsync(UnitRole.PlatoonLeader);
+        // A second platoon whose member the platoon leader must not read.
+        (_, Guid otherSquad) = await _f.AddUnitsAsync(_planId, "2nd Platoon", "2-1 Wolf");
+        Guid far = await _f.AddRosterRowAsync(_planId, "far@example.com", "Fay Away");
+        await _f.DbAsync(async db =>
+        {
+            EventPlayer r = await db.EventPlayers.FirstAsync(p => p.Id == far);
+            Squad s = await db.Squads.FirstAsync(q => q.Id == otherSquad);
+            r.SquadId = s.Id;
+            r.PlatoonId = s.PlatoonId;
+            return await db.SaveChangesAsync();
+        });
+
+        string raw = (await ListAsync(pl)).GetRawText();
+
+        raw.Should().Contain(mine).And.Contain(theirs, "both squads are in their platoon");
+        raw.Should().NotContain("far@example.com");
     }
 
     [Fact]
@@ -92,6 +153,45 @@ public class RosterListTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
 
         JsonElement asLeader = await ListAsync(_owner, "?search=dana@example.com");
         asLeader.GetProperty("matching").GetInt32().Should().Be(1, "the control: a leader can");
+    }
+
+    [Fact]
+    public async Task A_player_sees_only_rows_that_hold_a_place_and_no_status_or_account_id()
+    {
+        /* M4 (#1226): a roster reply to a plain player carried the people a leader turned away and
+         * the people still waiting, plus every account id. Each status gets its own assertion. */
+        await AddAsync("ok@example.com", "On Side Olga");
+        await AddAsync("wait@example.com", "Waiting Wes", RosterStatus.WaitingForApproval);
+        await AddAsync("list@example.com", "Wait Listed", RosterStatus.Waitlisted);
+        await AddAsync("lapsed@example.com", "Declined Dee", RosterStatus.Lapsed);
+        await AddAsync("offered@example.com", "Offered Ola", RosterStatus.Offered);
+        (Person player, _) = await _f.NewPlayerAsync(_planId, name: "Player");
+
+        JsonElement page = await ListAsync(player);
+        string raw = page.GetRawText();
+
+        raw.Should().Contain("On Side Olga", "the control: a placed person is shown");
+        foreach (string hidden in new[] { "Waiting Wes", "Wait Listed", "Declined Dee", "Offered Ola" })
+            raw.Should().NotContain(hidden);
+        raw.ToLowerInvariant().Should().NotContain("waitingforapproval")
+            .And.NotContain("lapsed");
+        page.GetProperty("counts").GetProperty("waitingApproval").GetInt32().Should().Be(0);
+        page.GetProperty("counts").GetProperty("waitlisted").GetInt32().Should().Be(0);
+        foreach (JsonElement row in page.GetProperty("players").EnumerateArray())
+        {
+            row.TryGetProperty("accountIdForRole", out JsonElement id).Should().BeTrue();
+            id.ValueKind.Should().Be(JsonValueKind.Null);
+        }
+    }
+
+    [Fact]
+    public async Task A_player_cannot_open_the_waiting_tab()
+    {
+        await AddAsync("wait@example.com", "Waiting Wes", RosterStatus.WaitingForApproval);
+        (Person player, _) = await _f.NewPlayerAsync(_planId, name: "Player");
+
+        (await ListAsync(player, "?tab=waitingApproval")).GetRawText().Should().NotContain("Waiting Wes");
+        (await ListAsync(_owner, "?tab=waitingApproval")).GetRawText().Should().Contain("Waiting Wes", "the control");
     }
 
     [Fact]
