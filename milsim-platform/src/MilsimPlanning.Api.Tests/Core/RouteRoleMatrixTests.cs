@@ -70,7 +70,9 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         /// <summary>A co-leader who really is on this plan, for the {accountId} routes (#1010).</summary>
         Guid CoLeaderAccountId,
         /// <summary>A sent announcement, for the per-recipient results route (#1034).</summary>
-        Guid BlastId);
+        Guid BlastId,
+        /// <summary>A radio net, for the {netId} routes (#1032).</summary>
+        Guid NetId);
 
     private List<Route> PlanRoutes()
     {
@@ -143,8 +145,17 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
             return b.Id;
         });
 
+        // A radio net, straight in, for the {netId} routes (#1032).
+        Guid netId = await _f.DbAsync(async db =>
+        {
+            var n = new RadioNet { FactionPlanId = planId, Name = "Seed", PrimaryChannel = "FRS1", CreatedAt = DateTimeOffset.UtcNow };
+            db.RadioNets.Add(n);
+            await db.SaveChangesAsync();
+            return n.Id;
+        });
+
         return new Seed(planId, owner, sectionId, attachmentId, mapId, changeRequestId,
-                        platoonId, squadId, rowId, player, coLeader.Id, blastId);
+                        platoonId, squadId, rowId, player, coLeader.Id, blastId, netId);
     }
 
     /// <summary>
@@ -155,6 +166,10 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
     {
         ["PUT api/plans/{planId:guid}"] = _ => new { eventName = "OP: KESTREL RIDGE II", sideName = "Task Force Raven" },
         ["POST api/plans/{planId:guid}/copy"] = _ => new { copyInfoSectionIds = Array.Empty<Guid>() },
+        // Radio nets (#1032): legal channels, so a 400 cannot pass as a refusal.
+        ["POST api/plans/{planId:guid}/radio/nets"] = _ => new { name = "Matrix", primaryChannel = "FRS9" },
+        ["PUT api/plans/{planId:guid}/radio/nets/{netId:guid}"] = _ => new { name = "Seed", primaryChannel = "FRS10" },
+        ["PUT api/plans/{planId:guid}/radio/settings"] = _ => new { region = "US" },
         ["POST api/plans/{planId:guid}/announcements"] = _ => new { subject = "Stand to", body = "Brief at 0600." },
         ["POST api/plans/{planId:guid}/info-sections"] = _ => new { title = "Orders", bodyMarkdown = "Move out." },
         ["PUT api/plans/{planId:guid}/info-sections/{sectionId:guid}"] = _ => new { title = "Orders", bodyMarkdown = "Hold." },
@@ -210,6 +225,7 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         // Recruiting (#1003). The link routes take no body; the settings route takes the two switches.
         ["POST api/plans/{planId:guid}/recruiting/link"] = _ => null,
         ["DELETE api/plans/{planId:guid}/recruiting/link"] = _ => null,
+        ["DELETE api/plans/{planId:guid}/radio/nets/{netId:guid}"] = _ => null,
         ["PATCH api/plans/{planId:guid}/recruiting/settings"] = _ => new { cap = 200 },
         ["POST api/plans/{planId:guid}/recruiting/approvals/{rowId:guid}"] = _ => null,
         ["DELETE api/plans/{planId:guid}/recruiting/approvals/{rowId:guid}"] = _ => null,
@@ -254,6 +270,11 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         "GET api/plans/{planId:guid}/my-assignment",
         "GET api/plans/{planId:guid}/units",
 
+        /* CM2 (#1032): "players see their own nets". The service filters the nets to the side's
+         * and the player's own unit's, and RadioNetTests checks what each reader gets. */
+        "GET api/plans/{planId:guid}/radio",
+        "GET api/plans/{planId:guid}/radio/chirp.csv",
+
         /* S03's table: a player may "view roster" (#1007). The list itself is theirs to read; the
          * ADDRESSES are not, and RosterListTests covers that. The CSV export is staff only and
          * stays out of this list. */
@@ -296,6 +317,7 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
          * everybody" reads as a refusal while proving nothing about the caller's role (#1003). */
         url = Replace(url, "rowId", s.PlayerRowId);
         url = Replace(url, "blastId", s.BlastId);
+        url = Replace(url, "netId", s.NetId);
         url = Replace(url, "resourceId", s.MapId);
         url = Replace(url, "uploadId", Guid.NewGuid());
         // `{id:guid}` means whatever the controller's own resource is: a map under map-resources,
@@ -456,7 +478,7 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         (Person owner, Guid planId) = await _f.NewPlanAsync();
         Person coLeader = await _f.NewCoLeaderAsync(planId);
         Seed s = new(planId, owner, Guid.Empty, Guid.Empty, Guid.Empty, Guid.Empty,
-                     Guid.Empty, Guid.Empty, Guid.Empty, owner, coLeader.Id, Guid.Empty);
+                     Guid.Empty, Guid.Empty, Guid.Empty, owner, coLeader.Id, Guid.Empty, Guid.Empty);
 
         (await coLeader.Client.PutAsJsonAsync($"api/plans/{s.PlanId}",
             new { eventName = "OP: KESTREL RIDGE II", sideName = "Task Force Raven" }))

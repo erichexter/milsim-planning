@@ -24,6 +24,9 @@ import { RecruitingPage } from '@/pages/RecruitingPage'
 import { RosterPage } from '@/pages/RosterPage'
 import { RosterImportPage } from '@/pages/RosterImportPage'
 import { PlanStepPeoplePage } from '@/pages/PlanStepPeoplePage'
+import { ChangeRequestsPage } from '@/pages/ChangeRequestsPage'
+import { RequestChangePage } from '@/pages/RequestChangePage'
+import { RadioPage } from '@/pages/RadioPage'
 import { AnnouncementsPage } from '@/pages/AnnouncementsPage'
 
 export const makeQueryClient = () =>
@@ -84,6 +87,12 @@ export const routes: RouteObject[] = [
            * who lands on /plans/new/people after the draft was cleared matches here with the id
            * "new" and is sent back to step 1 rather than shown a broken screen. */
           { path: '/plans/:planId/people', element: <PlanStepPeoplePage /> },
+          /* R05 (#1038). The plan sidebar around it is #1009's. */
+          { path: '/plans/:planId/change-requests', element: <ChangeRequestsPage /> },
+          /* The player's "Ask to change squad" (#1038, P08). The player home that links here is #1037's. */
+          { path: '/plans/:planId/request-change', element: <RequestChangePage /> },
+          /* CM2 (#1032). The plan sidebar around it is #1009's. */
+          { path: '/plans/:planId/radio', element: <RadioPage /> },
           /* CM1 (#1034). The plan sidebar around it is #1009's. */
           { path: '/plans/:planId/announcements', element: <AnnouncementsPage /> },
           { path: '/confirm-email', element: <ConfirmEmailPage /> },

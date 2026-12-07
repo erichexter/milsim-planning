@@ -100,6 +100,8 @@ public static class DevSeed
             Platoon = squad?.Platoon ?? platoon, Squad = squad, UnitRole = unit, Role = role, AccountId = accountId,
         };
 
+        EventPlayer wren = Row("Al Diaz", "al.diaz@example.com", "WREN", squad: viper);
+        EventPlayer kai = Row("Kai Lund", "kai.lund@example.com", null);
         db.EventPlayers.AddRange(
             Row(baron.DisplayName, baron.Email, baron.Callsign, command, role: baron.Role, accountId: baron.Id),
             Row(atlas.DisplayName, atlas.Email, atlas.Callsign, command, role: atlas.Role, accountId: atlas.Id),
@@ -107,12 +109,26 @@ public static class DevSeed
             Row("Dana Ruiz", "dana.ruiz@example.com", "VIPER", squad: viper, unit: UnitRole.SquadLeader, role: "Squad leader"),
             Row("Ed Cole", "ed.cole@example.com", "SHADE", squad: viper),
             Row("Rae Lin", "rae.lin@example.com", "MAKO", squad: viper),
-            Row("Al Diaz", "al.diaz@example.com", "WREN", squad: viper),
+            wren,
             Row("Sam Patel", "sam.patel@example.com", "DUKE", squad: dagger, unit: UnitRole.SquadLeader, role: "Squad leader"),
             Row("Ivy Fox", "ivy.fox@example.com", "KITE", squad: dagger),
             Row("Mia Cruz", "mia.cruz@example.com", "JUNO", squad: saber, unit: UnitRole.SquadLeader, role: "Squad leader"),
             Row("Ray Wu", "ray.wu@example.com", "ORCA", squad: saber),
-            Row("Kai Lund", "kai.lund@example.com", null));
+            kai);
+
+        /* Two waiting change requests, so R05 has something to show (#1038): WREN asks to join his
+         * team in 1-2, and an unassigned player asks for any squad. */
+        db.RosterChangeRequests.AddRange(
+            new RosterChangeRequest
+            {
+                FactionPlanId = RavenPlan, EventPlayer = wren, Kind = "squad", TargetSquadId = dagger.Id,
+                Note = "Please put me with my team Bravo-6 in 1-2.", CreatedAt = DateTime.UtcNow.AddMinutes(-12),
+            },
+            new RosterChangeRequest
+            {
+                FactionPlanId = RavenPlan, EventPlayer = kai, Kind = "other",
+                Note = "I can only make Saturday. Any squad that leaves late is fine.", CreatedAt = DateTime.UtcNow.AddHours(-3),
+            });
         await db.SaveChangesAsync();
     }
 }

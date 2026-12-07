@@ -83,6 +83,7 @@ builder.Services.AddScoped<MilsimPlanning.Api.Roster.RosterListService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Share.ShareService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Recruiting.RecruitingService>();
 builder.Services.AddScoped<HierarchyService>();
+builder.Services.AddScoped<MilsimPlanning.Api.Radio.RadioService>();
 builder.Services.AddScoped<ContentService>();
 builder.Services.AddScoped<MapResourceService>();
 builder.Services.AddScoped<AnnouncementService>();
