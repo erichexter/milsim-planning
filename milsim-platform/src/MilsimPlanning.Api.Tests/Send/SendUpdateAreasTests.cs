@@ -176,6 +176,43 @@ public class SendUpdateAreasTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         Puts("/pois").Should().Be(0);
     }
 
+    [Fact]
+    public async Task A_new_point_does_not_send_a_greyed_moved_point_again_and_the_baseline_keeps_it()
+    {
+        await StartAsync();
+        // "Rally point" is moved in Planning: greyed, because Tracking cannot edit a point.
+        await _f.DbAsync(async db => { (await db.MapPois.FirstAsync(x => x.FactionPlanId == _planId && x.Name == "Rally point")).LatE7 += 100_000; await db.SaveChangesAsync(); return 0; });
+        (await _owner.Client.PostAsJsonAsync($"api/plans/{_planId}/map/pois",
+            new { icon = "Rally", color = 0x22c55e, latE7 = 302_600_000, lonE7 = -977_600_000, radiusM = 0, objective = false, name = "Water point", audience = new { scope = "Faction" } })).EnsureSuccessStatusCode();
+        Guid water = await _f.DbAsync(async db => (await db.MapPois.SingleAsync(x => x.FactionPlanId == _planId && x.Name == "Water point")).Id);
+        Guid rally = await _f.DbAsync(async db => (await db.MapPois.FirstAsync(x => x.FactionPlanId == _planId && x.Name == "Rally point")).Id);
+        int pois = _game.Counts(_eventId).Pois;
+
+        (await UpdateAsync($"point:{water}")).Should().Be("done");
+
+        _game.Counts(_eventId).Pois.Should().Be(pois + 1, "only the new point is created; the moved one is not created again");
+        _game.PointNames(_eventId).Count(n => n == "Rally point").Should().Be(1, "no second Rally point");
+        string[] keys = await KeysAsync();
+        keys.Should().Contain($"point:{rally}", "the greyed row is the promise 'stays in Planning': it is still on the list");
+        keys.Should().NotContain($"point:{water}");
+    }
+
+    [Fact]
+    public async Task A_removed_point_stays_on_the_list_after_a_new_point_is_sent()
+    {
+        await StartAsync();
+        Guid rally = await _f.DbAsync(async db => (await db.MapPois.FirstAsync(x => x.FactionPlanId == _planId && x.Name == "Rally point")).Id);
+        await _f.DbAsync(async db => { db.MapPois.Remove(await db.MapPois.SingleAsync(x => x.Id == rally)); await db.SaveChangesAsync(); return 0; });
+        (await _owner.Client.PostAsJsonAsync($"api/plans/{_planId}/map/pois",
+            new { icon = "Rally", color = 0x22c55e, latE7 = 302_600_000, lonE7 = -977_600_000, radiusM = 0, objective = false, name = "Water point", audience = new { scope = "Faction" } })).EnsureSuccessStatusCode();
+        Guid water = await _f.DbAsync(async db => (await db.MapPois.SingleAsync(x => x.FactionPlanId == _planId && x.Name == "Water point")).Id);
+
+        (await UpdateAsync($"point:{water}")).Should().Be("done");
+
+        _game.PointNames(_eventId).Should().Contain("Rally point", "Tracking cannot remove it, so it stays there");
+        (await KeysAsync()).Should().Contain($"point:{rally}", "the removal is still listed, greyed, with its reason");
+    }
+
     // ── Unit rename ─────────────────────────────────────────────────────────────────────────────
 
     [Fact]
