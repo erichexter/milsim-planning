@@ -67,7 +67,12 @@ public sealed record OverviewView(
     /// so M1a shows the readiness rows without a send button rather than a button that does nothing
     /// (BUILD-PLAN 5: "do not show placeholder data a leader could plan around").
     /// </summary>
-    bool SendAvailable);
+    bool SendAvailable,
+    /// <summary>
+    /// "sending" or "stopped" while a send of this side is live (#1052), else null. G04 draws "SENDING
+    /// STOPPED" under the side's name, so the leader sees it from every page.
+    /// </summary>
+    string? SendState = null);
 
 /// <summary>
 /// The faction overview (E01/E02, #1009): the workspace home a leader lands on. It gathers the facts,
@@ -146,7 +151,15 @@ public sealed class OverviewService(AppDbContext db, ICurrentUser me, IPlanAcces
 
         return new OverviewView(
             planId, FactionPlanService.RoleName(role), myCallsign, Facts(plan), counts, leaders, leaderTotal, activity, readiness,
-            SendAvailable: false);
+            SendAvailable: false,
+            SendState: await SendStateAsync(planId, ct));
+    }
+
+    private async Task<string?> SendStateAsync(Guid planId, CancellationToken ct)
+    {
+        SendJobState? live = await db.SendJobs.AsNoTracking().Where(j => j.FactionPlanId == planId && j.State != SendJobState.Done)
+            .Select(j => (SendJobState?)j.State).FirstOrDefaultAsync(ct);
+        return live switch { SendJobState.Stopped => "stopped", null => null, _ => "sending" };
     }
 
     private static OverviewFacts Facts(FactionPlan p) => new(

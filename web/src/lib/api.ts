@@ -543,6 +543,8 @@ export interface OverviewView {
   readiness: ReadinessRow[]
   /** False until Send to Tracking (a later milestone) exists, so the panel shows no live send button. */
   sendAvailable: boolean
+  /** "sending" or "stopped" while a send of this side is live (#1052); G04 draws it under the side's name. */
+  sendState?: 'sending' | 'stopped' | null
 }
 
 /** The staff table on Faction settings, S03 (#1010). */
@@ -626,4 +628,28 @@ export interface PendingInvitations {
   items: PendingInvitation[]
   total: number
   shown: number
+}
+
+/** One part of a send, G04's rows. */
+export interface SendStepView {
+  key: string
+  title: string
+  state: 'pending' | 'running' | 'done' | 'skipped' | 'failed'
+  detail: string | null
+  error: string | null
+}
+
+/** A send of a side to Tracking, as G04 shows it (#1051, #1052). */
+export interface SendJobView {
+  id: string
+  state: 'queued' | 'running' | 'stopped' | 'done'
+  /** The caller started it. Only the sender may retry: the send runs as them. */
+  mine: boolean
+  canRetry: boolean
+  senderName: string
+  error: string | null
+  steps: SendStepView[]
+  log: { at: string; text: string }[]
+  createdAt: string
+  finishedAt: string | null
 }

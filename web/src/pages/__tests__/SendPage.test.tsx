@@ -3,7 +3,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ACCOUNT, DEFAULT_OVERVIEW, json, renderAt, routeFetch } from '@/test/render'
 import { saveTokens } from '@/lib/session'
-import type { SendCheck, SendCheckRow } from '@/lib/api'
+import type { SendCheck, SendCheckRow, SendJobView } from '@/lib/api'
 
 const row = (key: string, state: SendCheckRow['state'], title: string, detail: string, extra: Partial<SendCheckRow> = {}): SendCheckRow =>
   ({ key, state, title, detail, actionLabel: null, actionPath: null, items: [], ...extra })
@@ -34,6 +34,7 @@ function show(check: SendCheck, games: unknown = { games: [] }, gamesStatus = 20
   vi.spyOn(globalThis, 'fetch').mockImplementation(
     routeFetch({
       'GET /plan/api/account': () => json(ACCOUNT),
+      'GET /plan/api/plans/p1/send': () => new Response(null, { status: 204 }),
       'GET /plan/api/plans/p1/send/check': () => json(check),
       'GET /plan/api/plans/p1/send/games': () => json(games, gamesStatus),
     }),
@@ -145,5 +146,99 @@ describe('G01: the send check and preview (#1050)', () => {
     renderAt('/plans/p1/send')
     // A server fault is retried once, a second later, before the page gives up.
     expect(await screen.findByRole('alert', {}, { timeout: 4000 })).toHaveTextContent('The check could not be loaded. Try again in a moment.')
+  })
+})
+
+const JOB: SendJobView = {
+  id: 'j1', state: 'stopped', mine: true, canRetry: true, senderName: 'BARON', error: 'Timed out.',
+  steps: [
+    { key: 'game', title: 'Game and co-leaders', state: 'done', detail: 'OP: KESTREL RIDGE · Raven; you and ATLAS added', error: null },
+    { key: 'units', title: 'Units and roster', state: 'done', detail: '5 platoons, 14 squads · 164 players', error: null },
+    { key: 'map', title: 'AO boundary, grid, base layer', state: 'done', detail: "From your map, set in Raven's game", error: null },
+    { key: 'points', title: 'Points and zones', state: 'failed', detail: null, error: 'Timed out after 7 of 11. Before retrying we read the points back from Tracking and match by name, so none is added twice.' },
+    { key: 'briefing', title: 'Event briefing', state: 'pending', detail: null, error: null },
+    { key: 'firstOrder', title: 'First order and our email', state: 'pending', detail: null, error: null },
+  ],
+  log: [
+    { at: '2026-12-07T18:00:02Z', text: 'Raven game created' },
+    { at: '2026-12-07T18:00:39Z', text: 'points timeout' },
+    { at: '2026-12-07T18:00:40Z', text: 'stopped before event briefing' },
+  ],
+  createdAt: '2026-12-07T18:00:00Z', finishedAt: null,
+}
+
+function showJob(job: SendJobView, extra: Record<string, (init?: RequestInit) => Response> = {}) {
+  const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+    routeFetch({
+      'GET /plan/api/account': () => json(ACCOUNT),
+      'GET /plan/api/plans/p1/send': () => json(job),
+      'GET /plan/api/plans/p1/send/check': () => json(CHECK),
+      ...extra,
+    }),
+  )
+  renderAt('/plans/p1/send')
+  return spy
+}
+
+describe('G04: a send that did not finish (#1052)', () => {
+  it('says what did not arrive, in the board words, and lists the parts in order', async () => {
+    showJob(JOB)
+    expect(await screen.findByTestId('send-heading')).toHaveTextContent('1 part did not arrive. Players have not been told yet.')
+    expect(screen.getByTestId('send-sub')).toHaveTextContent('Retry the failed part. The invites and the first order go out when every part is in; no game is created twice.')
+    expect(screen.getAllByTestId(/^part-/).map((r) => r.getAttribute('data-state'))).toEqual(['done', 'done', 'done', 'failed', 'pending', 'pending'])
+    expect(screen.getByTestId('part-points')).toHaveTextContent('Timed out after 7 of 11. Before retrying we read the points back from Tracking and match by name, so none is added twice.')
+    expect(screen.getByTestId('part-firstOrder')).toHaveTextContent('Waiting: sent after the parts above')
+    expect(screen.getByTestId('part-units')).toHaveTextContent('5 platoons, 14 squads · 164 players')
+    expect(screen.queryByText('Sending stopped')).not.toBeInTheDocument()
+  })
+
+  it('shows the sending log with the times', async () => {
+    showJob(JOB)
+    const log = await screen.findByTestId('send-log')
+    expect(within(log).getAllByRole('listitem').map((l) => l.textContent?.replace(/^\d\d:\d\d:\d\d/, ''))).toEqual(['Raven game created', 'points timeout', 'stopped before event briefing'])
+    expect(within(log).getAllByText(/^\d\d:\d\d:\d\d$/)).toHaveLength(3)
+  })
+
+  it('retries the failed part and shows the send running again', async () => {
+    const spy = showJob(JOB, {
+      'POST /plan/api/plans/p1/send/retry': () =>
+        json({ ...JOB, state: 'queued', canRetry: false, error: null, steps: JOB.steps.map((s) => (s.state === 'failed' ? { ...s, state: 'pending', error: null } : s)) }, 202),
+    })
+    await userEvent.click(await screen.findByRole('button', { name: 'Retry the failed part' }))
+    expect(await screen.findByText('Sending Raven to BLUFOR Tracking…')).toBeInTheDocument()
+    expect(spy.mock.calls.some(([u, init]) => String(u).endsWith('/send/retry') && init?.method === 'POST')).toBe(true)
+    expect(screen.queryByRole('button', { name: 'Retry the failed part' })).not.toBeInTheDocument()
+  })
+
+  it('says why a retry was refused', async () => {
+    showJob(JOB, { 'POST /plan/api/plans/p1/send/retry': () => json({ error: 'BLUFOR cannot keep the send token safely yet.', reason: 'keysNotPersisted' }, 503) })
+    await userEvent.click(await screen.findByRole('button', { name: 'Retry the failed part' }))
+    expect(await screen.findByRole('alert', {}, { timeout: 4000 })).toHaveTextContent('BLUFOR cannot keep the send token safely yet.')
+  })
+
+  it('tells another staff member whose send it is, and offers no retry', async () => {
+    showJob({ ...JOB, mine: false, canRetry: false })
+    expect(await screen.findByTestId('send-sub')).toHaveTextContent("BARON's send stopped on a part that did not arrive. BARON can retry it.")
+    expect(screen.queryByRole('button', { name: 'Retry the failed part' })).not.toBeInTheDocument()
+    expect(screen.getByText('Only the person who started the send can retry it, because it runs as them.')).toBeInTheDocument()
+  })
+
+  it('says a send is under way, and that all arrived when it is done', async () => {
+    showJob({ ...JOB, state: 'running', canRetry: false, steps: JOB.steps.map((s, i) => (i === 3 ? { ...s, state: 'running' as const, error: null } : i > 3 ? s : s)) })
+    expect(await screen.findByTestId('send-heading')).toHaveTextContent('Sending Raven to BLUFOR Tracking…')
+    expect(within(screen.getByTestId('part-points')).getByLabelText('Sending')).toBeInTheDocument()
+  })
+
+  it('says the side is in Tracking when the send is done', async () => {
+    showJob({ ...JOB, state: 'done', canRetry: false, finishedAt: '2026-12-07T18:05:00Z', steps: JOB.steps.map((s) => ({ ...s, state: 'done' as const, error: null, detail: 'ok' })) })
+    expect(await screen.findByTestId('send-heading')).toHaveTextContent('Raven is in BLUFOR Tracking.')
+    expect(screen.queryByTestId('retry')).not.toBeInTheDocument()
+  })
+
+  it('draws a part that had nothing to send as such', async () => {
+    showJob({ ...JOB, state: 'done', canRetry: false, steps: JOB.steps.map((s) => (s.key === 'briefing' ? { ...s, state: 'skipped' as const, detail: 'No sections are marked for Tracking yet.' } : { ...s, state: 'done' as const, error: null })) })
+    const row = await screen.findByTestId('part-briefing')
+    expect(within(row).getByLabelText('Nothing to send')).toBeInTheDocument()
+    expect(row).toHaveTextContent('No sections are marked for Tracking yet.')
   })
 })
