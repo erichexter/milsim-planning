@@ -33,6 +33,7 @@ import { RadioPage } from '@/pages/RadioPage'
 import { AnnouncementsPage } from '@/pages/AnnouncementsPage'
 import { PlayerHomePage } from '@/pages/PlayerHomePage'
 import { MapEditorPage } from '@/pages/MapEditorPage'
+import { MapPage } from '@/pages/MapPage'
 
 export const makeQueryClient = () =>
   new QueryClient({
@@ -106,6 +107,8 @@ export const routes: RouteObject[] = [
               { path: 'home', element: <PlayerHomePage /> },
               /* MP2, the map editor (#1028): Tracking's editor, vendored, saving to Planning. Staff only. */
               { path: 'map/edit', element: <RequireStaff><MapEditorPage /></RequireStaff> },
+              /* MP1, the map at a glance (#1027). Staff only, like the editor. */
+              { path: 'map', element: <RequireStaff><MapPage /></RequireStaff> },
             ],
           },
           /* C03 and C03c (#1001), step 3 of Plan my side. It is a WIZARD step, not a

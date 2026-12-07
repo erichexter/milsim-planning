@@ -188,7 +188,7 @@ public class MapFeatureTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
 
         JsonElement cleared = await OkAsync(await _owner.Client.PutAsync(P("boundary"), JsonContent.Create<object?>(null)));
         cleared.GetProperty("boundary").ValueKind.Should().Be(JsonValueKind.Null);
-        (await _f.DbAsync(db => db.PlanActivities.CountAsync(a => a.FactionPlanId == _planId && a.Action.StartsWith("map.")))).Should().Be(4);
+        (await _f.DbAsync(db => db.PlanActivities.CountAsync(a => a.FactionPlanId == _planId && a.Action.StartsWith("map.") && a.Action != "map.tileTest"))).Should().Be(4);
     }
 
     [Fact]

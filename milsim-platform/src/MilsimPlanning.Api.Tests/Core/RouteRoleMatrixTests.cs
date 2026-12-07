@@ -196,6 +196,8 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         ["PUT api/plans/{planId:guid}/map/boundary"] = _ => new { type = "Polygon", coordinates = new[] { new[] { new[] { -97.8, 30.2 }, new[] { -97.7, 30.2 }, new[] { -97.7, 30.3 }, new[] { -97.8, 30.2 } } } },
         ["PUT api/plans/{planId:guid}/map/grid"] = _ => new { mode = "Military", cellMeters = 100 },
         ["PUT api/plans/{planId:guid}/map/basemap"] = _ => new { tileUrl = "https://tiles.example.invalid/{z}/{x}/{y}.png", attested = true },
+        ["PUT api/plans/{planId:guid}/map/pack-range"] = _ => new { minZoom = 13, maxZoom = 16 },
+        ["POST api/plans/{planId:guid}/map/tile-test"] = _ => new { },
         ["POST api/plans/{planId:guid}/map/routes"] = _ => new { label = "Axis 2", color = 0xff0000, points = new[] { new { latE7 = 302_000_000, lonE7 = -977_000_000 }, new { latE7 = 302_100_000, lonE7 = -977_100_000 } } },
         ["PUT api/plans/{planId:guid}/map/routes/{wireId:long}"] = _ => new { label = "Axis renamed" },
         ["DELETE api/plans/{planId:guid}/map/routes/{wireId:long}"] = _ => null,
