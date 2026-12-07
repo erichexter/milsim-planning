@@ -565,7 +565,8 @@ export interface OverviewCounts {
 }
 
 export interface OverviewLeader {
-  accountId: string
+  /** Absent in the player shell (#1245): a plain player does not get account ids. */
+  accountId?: string
   name: string
   callsign: string | null
   roleLabel: string

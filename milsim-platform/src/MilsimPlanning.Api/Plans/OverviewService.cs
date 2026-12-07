@@ -35,8 +35,13 @@ public sealed record OverviewCounts(
     /// <summary>Whole days from today to the start date, or null when no start date is set yet.</summary>
     int? DaysToEvent);
 
-/// <summary>A leader row in the "Leaders" panel (E01). The staff list, trimmed to the top of it.</summary>
-public sealed record OverviewLeader(Guid AccountId, string Name, string? Callsign, string RoleLabel);
+/// <summary>
+/// A leader row in the "Leaders" panel (E01). The staff list, trimmed to the top of it. AccountId is
+/// null, and left out of the JSON, in the player shell (#1245): an account id is not for a plain player.
+/// </summary>
+public sealed record OverviewLeader(
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    Guid? AccountId, string Name, string? Callsign, string RoleLabel);
 
 /// <summary>One line in "Recent activity" (E01). Rendered on the server so the web and an assistant read it the same.</summary>
 public sealed record OverviewActivity(string Text, string Icon, DateTimeOffset At, string Via);
@@ -179,7 +184,7 @@ public sealed class OverviewService(AppDbContext db, ICurrentUser me, IPlanAcces
             .Select(p => p.Callsign).FirstOrDefaultAsync(ct);
         List<OverviewLeader> leaders = owner is null
             ? []
-            : [new OverviewLeader(owner.AccountId, owner.DisplayName ?? "Faction leader", ownerCallsign, "Faction leader")];
+            : [new OverviewLeader(null, owner.DisplayName ?? "Faction leader", ownerCallsign, "Faction leader")];
 
         string? myCallsign = await db.EventPlayers.AsNoTracking()
             .Where(p => p.FactionPlanId == planId && p.AccountId == me.AccountId && p.Callsign != null)

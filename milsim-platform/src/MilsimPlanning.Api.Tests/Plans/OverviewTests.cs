@@ -156,6 +156,7 @@ public class OverviewTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtu
         root.GetProperty("activity").GetArrayLength().Should().Be(0);
         root.GetProperty("readiness").GetArrayLength().Should().Be(0);
         root.GetProperty("counts").GetProperty("changeRequestsWaiting").GetInt32().Should().Be(0);
+        body.Should().NotContain("accountId", "an account id is not for a plain player (M4, #1236)");
         body.Should().NotContain(owner.Email, "R01 keeps addresses to co-leaders and unit leaders");
 
         // The owner reads the same route (the shell is for everyone on the side), and a stranger does not.
