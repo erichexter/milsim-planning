@@ -77,6 +77,10 @@ public class PostgreSqlFixture : IAsyncLifetime
         ConnectionString = new NpgsqlConnectionStringBuilder(server.GetConnectionString())
         {
             Database = _database,
+            // 60 s, not Npgsql's 15 s. The CI runners share wolf-prime with airsoft-app's Android Gradle builds;
+            // at load ~21 on 20 cores (2026-12-07) whole runs failed with hundreds of NpgsqlTimeout opens and
+            // passed on a re-run with no change. A slow open is not a bug this suite tests for.
+            Timeout = 60,
         }.ConnectionString;
     }
 

@@ -117,12 +117,13 @@ public sealed class ClaimService(AppDbContext db, ConfirmedEmailGate gate, TimeP
         bool alreadyOnPlan = await db.EventPlayers
             .AnyAsync(p => p.FactionPlanId == plan.Id && p.Email == account.Email, ct);
 
+        /* CHANGE NOTHING. The place list is public, so every place id is known. The first version
+         * revoked the place for any caller already on the plan, which let one joined account close
+         * every open place in a loop (#1226, M2). Only a person holding the place's own claim link
+         * proves the place is theirs, and that path closes its own token. A request here proves
+         * nothing about the place, so it must never change it. */
         if (alreadyOnPlan)
-        {
-            place.ClaimRevokedAt = now;
-            await db.SaveChangesAsync(ct);
             return new ClaimOutcome(plan.Id, AlreadyOnPlan: true);
-        }
 
         place.Email = account.Email;
         place.AccountId = account.Id;

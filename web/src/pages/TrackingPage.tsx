@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, Info, Mail, RefreshCw } from 'lucide-react'
 import { SendChangesDialog } from './SendChangesDialog'
 import { Button, Card, Note } from '@/components/ui'
+import { MarkTracker } from '@/components/MarkTracker'
 import { ApiError, api, get, type TrackingStatusView } from '@/lib/api'
 
 const KIND_WORD: Record<TrackingStatusView['pending'][number]['kind'], string> = {
@@ -116,7 +117,7 @@ export function TrackingPage() {
         <WalkUp s={s} />
         <Players s={s} planId={planId} />
       </div>
-      {s.coverage && <Squads c={s.coverage} />}
+      {s.coverage && <Squads c={s.coverage} planId={planId} />}
     </main>
   )
 }
@@ -126,7 +127,15 @@ export function TrackingPage() {
  * squads have somebody running Tracking", not "which players signed in". A squad with none shows its leader,
  * who is the person to ask.
  */
-function Squads({ c }: { c: NonNullable<TrackingStatusView['coverage']> }) {
+function Squads({ c, planId }: { c: NonNullable<TrackingStatusView['coverage']>; planId: string }) {
+  const qc = useQueryClient()
+  const [error, setError] = useState('')
+  // The same call as G05. The server decides who may mark (leaders only): anyone else gets 404 and never sees this page.
+  const mark = useMutation({
+    mutationFn: (a: { id: string; isTracker: boolean }) => api(`/plans/${planId}/send/trackers/${a.id}`, { method: 'PUT', body: JSON.stringify({ isTracker: a.isTracker }) }),
+    onSuccess: () => { setError(''); qc.invalidateQueries({ queryKey: ['send-tracking', planId] }) },
+    onError: (e) => setError(e instanceof ApiError ? e.message : 'The mark did not save. Try again in a minute.'),
+  })
   const none = c.squads.filter((q) => !q.covered)
   return (
     <Card className="mt-5 p-5 md:p-6" data-testid="squads">
@@ -144,10 +153,14 @@ function Squads({ c }: { c: NonNullable<TrackingStatusView['coverage']> }) {
             <li key={q.squadId} className="border-l-[3px] border-warn py-1 pl-3">
               <span className="font-semibold">{q.squad}</span>
               <span className="text-muted"> · {q.platoon} · {q.leader ? `ask ${q.leader}` : 'no squad leader yet'}</span>
+              <div className="mt-1 flex flex-wrap items-center gap-2 empty:hidden">
+                <MarkTracker q={q} busy={mark.isPending} onMark={(id, isTracker) => mark.mutate({ id, isTracker })} />
+              </div>
             </li>
           ))}
         </ul>
       )}
+      {error && <p role="alert" className="mt-2 text-[13px] text-err" data-testid="squads-error">{error}</p>}
     </Card>
   )
 }
