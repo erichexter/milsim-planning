@@ -108,6 +108,30 @@ export interface Account {
   via: string
 }
 
+/** One side the account leads, and what happens to it on delete (S01). */
+export interface OwnedPlanFate {
+  planId: string
+  /** The short side label, e.g. "Raven". */
+  side: string
+  eventName: string
+  isDraft: boolean
+  /** The co-leader the side goes to, e.g. "ATLAS (Jo Park)". Null means the side is deleted. */
+  goesTo: string | null
+}
+
+/** What the S01 delete-account card lists (#1012). */
+export interface AccountDeletionPreview {
+  ownedPlans: OwnedPlanFate[]
+}
+
+/** S02's "This year" tiles: real counts from the person's own sides (#1012). */
+export interface AccountBillingView {
+  sidesPlanned: number
+  largestSidePlayers: number
+  largestSideName: string | null
+  filesStoredBytes: number
+}
+
 /** A personal access token for an AI assistant (#1015). The list never carries the token itself. */
 export interface AccessToken {
   id: string
