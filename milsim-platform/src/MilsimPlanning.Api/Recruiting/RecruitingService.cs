@@ -3,6 +3,7 @@ using MilsimPlanning.Api.Auth;
 using MilsimPlanning.Api.Data;
 using MilsimPlanning.Api.Data.Entities;
 using MilsimPlanning.Api.Infrastructure;
+using MilsimPlanning.Api.Notifications;
 using MilsimPlanning.Api.Plans;
 
 namespace MilsimPlanning.Api.Recruiting;
@@ -16,7 +17,7 @@ namespace MilsimPlanning.Api.Recruiting;
 /// </summary>
 public sealed class RecruitingService(
     AppDbContext db, IPlanAccess access, ConfirmedEmailGate gate, ICurrentUser me,
-    IActivityLog activity, TimeProvider clock)
+    IActivityLog activity, TimeProvider clock, INotificationQueue notifications, IConfiguration config)
 {
     /// <summary>
     /// How long a held place lasts. The board: "An offer lasts 48 hours, or until the link closes
@@ -70,7 +71,8 @@ public sealed class RecruitingService(
             WaitlistWhenFull: plan.WaitlistWhenFull,
             ApproveOffListJoins: plan.ApproveOffListJoins,
             EventName: plan.EventName,
-            StartsOn: plan.StartsOn);
+            StartsOn: plan.StartsOn,
+            ClosesFollowsEvent: plan.JoinLinkClosesAt is not null && plan.JoinLinkClosesAt == DefaultCloseFor(plan));
     }
 
     /// <summary>Make the link, or return the one that exists. Idempotent on purpose.</summary>
@@ -318,6 +320,7 @@ public sealed class RecruitingService(
                 throw new ApiProblemException(409, "sideFull", "The side filled up while they were waiting.");
             row.Status = RosterStatus.Waitlisted;
             await db.SaveChangesAsync(ct);
+            await TellAsync(plan, row, "waitlisted", ct);
             return;
         }
 
@@ -325,12 +328,14 @@ public sealed class RecruitingService(
         row.ApprovedAt = clock.GetUtcNow();
         row.ApprovedByAccountId = me.AccountId;
         await db.SaveChangesAsync(ct);
+        await TellAsync(plan, row, "approved", ct);
     }
 
     /// <summary>Turn an off-list joiner away.</summary>
     public async Task DeclineAsync(Guid planId, Guid rowId, CancellationToken ct)
     {
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        FactionPlan plan = await PlanAsync(planId, ct);
 
         EventPlayer row = await db.EventPlayers
             .FirstOrDefaultAsync(p => p.Id == rowId && p.FactionPlanId == planId, ct)
@@ -341,6 +346,26 @@ public sealed class RecruitingService(
 
         row.Status = RosterStatus.Lapsed;
         await db.SaveChangesAsync(ct);
+        await TellAsync(plan, row, "declined", ct);
+    }
+
+    /// <summary>
+    /// The email that the join screens promise (#1232, M9). Queued after the save, so a failed save
+    /// never tells somebody something that did not happen. A row with no address (an unclaimed
+    /// place) has nobody to tell, and is skipped.
+    /// </summary>
+    private async Task TellAsync(FactionPlan plan, EventPlayer row, string kind, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(row.Email)) return;
+
+        string? baseUrl = config["Planning:PublicBaseUrl"]?.TrimEnd('/');
+        string? url = string.IsNullOrWhiteSpace(baseUrl) || plan.JoinSlug is null
+            ? null
+            : $"{baseUrl}/plan/join/{plan.JoinSlug}";
+
+        await notifications.EnqueueAsync(new JoinDecisionJob(
+            row.Email, row.Name, plan.ShortName ?? plan.SideName, plan.EventName,
+            kind, kind == "offered" ? row.OfferExpiresAt : null, url), ct);
     }
 
     // ── Offers ────────────────────────────────────────────────────────────────────────────────
@@ -375,6 +400,7 @@ public sealed class RecruitingService(
                 o.OfferExpiresAt = null;
             }
 
+        List<EventPlayer> newlyOffered = [];
         if (plan.WaitlistWhenFull && plan.Cap is { } cap && !recruitingOver)
         {
             int held = await db.EventPlayers.CountAsync(
@@ -397,6 +423,7 @@ public sealed class RecruitingService(
                 foreach (EventPlayer person in next)
                 {
                     person.Status = RosterStatus.Offered;
+                    newlyOffered.Add(person);
 
                     /* The soonest of the three the board names: 48 hours, the link closing, or the
                      * side going to Tracking. The third has no date, so it is handled above by
@@ -409,6 +436,11 @@ public sealed class RecruitingService(
         }
 
         await db.SaveChangesAsync(ct);
+
+        /* TELL EACH PERSON ONCE. Settling runs on every read of the leader's page, but a person is
+         * only in this list the one time their status flips to Offered. A repeat read finds them
+         * already Offered and queues nothing. */
+        foreach (EventPlayer person in newlyOffered) await TellAsync(plan, person, "offered", ct);
     }
 
     /// <summary>Take an offered place.</summary>
@@ -571,8 +603,9 @@ public sealed class RecruitingService(
         && plan.Status != PlanStatus.Ended;
 
     /// <summary>
-    /// The link closes the night before the event starts, in the plan's own zone. The board shows
-    /// "link closes Thu Dec 10, 23:59" for an event on Dec 12, so this moves when the event does.
+    /// The link closes at 23:59 two days before the event starts, in the plan's own zone. The board
+    /// shows "link closes Thu Dec 10, 23:59" for an event on Dec 12. FactionPlanService moves the
+    /// close time with the event when the leader has not set it by hand (#1232).
     /// </summary>
     public static DateTimeOffset? DefaultCloseFor(FactionPlan plan)
     {
@@ -610,7 +643,8 @@ public sealed record RecruitingView(
     int? Cap, bool WaitlistWhenFull, bool ApproveOffListJoins,
     /* C04's ready-to-paste post names the event and the date, because a Facebook group sees a
      * dozen posts a day and "we are recruiting" tells nobody which game. */
-    string? EventName = null, DateOnly? StartsOn = null);
+    string? EventName = null, DateOnly? StartsOn = null,
+    bool ClosesFollowsEvent = false);
 
 /// <summary>
 /// The public join page, P01 (#1005).

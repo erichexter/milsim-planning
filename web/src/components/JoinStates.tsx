@@ -82,7 +82,7 @@ function Joined({ state, side, leader }: { state: MyJoinState; side: string; lea
           <span className="block text-muted">
             {state.sentToTracking
               ? `${side} is open in BLUFOR Tracking now.`
-              : `${side} opens in BLUFOR Tracking; we email you.`}
+              : `${side} opens in BLUFOR Tracking when it is sent.`}
           </span>
         </li>
       </ul>

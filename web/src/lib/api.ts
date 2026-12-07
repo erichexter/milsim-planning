@@ -532,6 +532,8 @@ export interface RecruitingView {
      a day, and "we are recruiting" tells nobody which game. */
   eventName: string | null
   startsOn: string | null
+  /** True when the close time comes from the event dates, so it moves when they move. */
+  closesFollowsEvent?: boolean
 }
 
 // ── Faction overview (E01/E02, #1009) ──────────────────────────────────────────
