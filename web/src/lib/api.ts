@@ -124,6 +124,14 @@ export interface AccountDeletionPreview {
   ownedPlans: OwnedPlanFate[]
 }
 
+/** S02's "This year" tiles: real counts from the person's own sides (#1012). */
+export interface AccountBillingView {
+  sidesPlanned: number
+  largestSidePlayers: number
+  largestSideName: string | null
+  filesStoredBytes: number
+}
+
 /** A personal access token for an AI assistant (#1015). The list never carries the token itself. */
 export interface AccessToken {
   id: string
