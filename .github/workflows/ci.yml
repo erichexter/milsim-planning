@@ -147,6 +147,16 @@ jobs:
         working-directory: .
         run: node tools/copy-check.mjs
 
+      # Every Playwright spec must LOAD (#1008 follow-up, Wolf 2026-12-07). On 2026-12-07 one spec
+      # imported a name twice, Playwright refused the whole file, and this workflow stayed green:
+      # the smoke job runs only smoke.spec.ts and the screenshot step is non-failing on purpose, so
+      # nothing on a pull request ever opened it. `--list` loads every file and runs no test, so it
+      # needs no browser or stack and takes seconds. It fails on a spec that will not load, on zero
+      # tests, and on a spec file that is missing from the listing.
+      - name: Every Playwright spec loads
+        working-directory: .
+        run: node tools/spec-load-check.mjs
+
       - run: $PNPM test
       - run: $PNPM build
       # BUILD-PLAN risk 3: one XSS exposes both products, so known-vulnerable runtime dependencies fail CI.

@@ -18,6 +18,11 @@ public sealed class SendJobController(SendJobService sends) : ControllerBase
     public async Task<IActionResult> Start(Guid planId, StartSendRequest body, CancellationToken ct) =>
         StatusCode(StatusCodes.Status202Accepted, await sends.StartAsync(planId, body, ct));
 
+    /// <summary>Retries the part that did not arrive. Only the sender may: the send runs as them.</summary>
+    [HttpPost("retry")]
+    public async Task<IActionResult> Retry(Guid planId, CancellationToken ct) =>
+        StatusCode(StatusCodes.Status202Accepted, await sends.RetryAsync(planId, ct));
+
     /// <summary>The live send, or the last one. 204 when the side has never been sent.</summary>
     [HttpGet]
     public async Task<IActionResult> Status(Guid planId, CancellationToken ct) =>

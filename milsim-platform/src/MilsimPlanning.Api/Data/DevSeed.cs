@@ -26,6 +26,7 @@ public static class DevSeed
         var db = services.GetRequiredService<AppDbContext>();
         if (!await db.FactionPlans.AnyAsync(p => p.Id == RavenPlan)) await SeedPlansAsync(db);
         if (!await db.Platoons.AnyAsync(p => p.FactionPlanId == RavenPlan)) await SeedRavenUnitsAsync(db);
+        if (!await db.SendJobs.AnyAsync(j => j.FactionPlanId == ColdSteelPlan)) await SeedStoppedSendAsync(db);
     }
 
     private static async Task SeedPlansAsync(AppDbContext db)
@@ -80,6 +81,34 @@ public static class DevSeed
         coldSteel.Staff.Add(new FactionStaff { AccountId = Baron, Role = StaffRole.Owner, AddedAt = now.AddDays(-2), AddedByAccountId = Baron });
 
         db.FactionPlans.AddRange(raven, coldSteel);
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// A send that stopped on its points part (board G04), on the second plan, so the G04 screens have a real
+    /// job to draw. DEV ONLY (<c>Dev__Seed</c>): it holds no Tracking id and no token, and nothing runs it.
+    /// </summary>
+    private static async Task SeedStoppedSendAsync(AppDbContext db)
+    {
+        DateTimeOffset t = new(2026, 12, 7, 18, 0, 0, TimeSpan.Zero);
+        var job = new SendJob { FactionPlanId = ColdSteelPlan, SenderAccountId = Baron, State = SendJobState.Stopped, CreatedAt = t,
+            Error = "Timed out after 7 of 11. Before retrying we read the points back from Tracking and match by name, so none is added twice." };
+        (string Key, SendStepState State, string? Detail, string? Error)[] steps =
+        [
+            ("game", SendStepState.Done, "OP: COLD STEEL \u00B7 Raven; you and ATLAS added", null),
+            ("units", SendStepState.Done, "5 platoons, 14 squads \u00B7 164 players", null),
+            ("map", SendStepState.Done, "From your map, set in Raven's game", null),
+            ("points", SendStepState.Failed, null, job.Error),
+            ("briefing", SendStepState.Pending, null, null),
+            ("firstOrder", SendStepState.Pending, null, null),
+        ];
+        int n = 0;
+        foreach (var (key, state, detail, error) in steps)
+            job.Steps.Add(new SendStep { Key = key, Order = ++n, State = state, Detail = detail, Error = error, Attempts = 1 });
+        string[] log = ["Raven game created", "co-leaders added", "units, 164 members", "boundary, grid, basemap", "points 7/11", "points timeout", "stopped before event briefing"];
+        for (int i = 0; i < log.Length; i++)
+            job.Log.Add(new SendLogEntry { At = t.AddSeconds(i * 2), Text = log[i] });
+        db.SendJobs.Add(job);
         await db.SaveChangesAsync();
     }
 
