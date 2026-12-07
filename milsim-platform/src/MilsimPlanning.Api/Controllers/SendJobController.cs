@@ -36,6 +36,14 @@ public sealed class SendJobController(SendJobService sends, TrackingStatusServic
         return NoContent();
     }
 
+    /// <summary>Drops a stopped update so the lock is free. The sender or the faction leader. Nothing is lost.</summary>
+    [HttpDelete("update")]
+    public async Task<IActionResult> DropUpdate(Guid planId, CancellationToken ct)
+    {
+        await sends.DropStoppedUpdateAsync(planId, ct);
+        return NoContent();
+    }
+
     /// <summary>G02b "Send now": starts a scheduled send at once. Only the sender.</summary>
     [HttpPost("schedule/send-now")]
     public async Task<IActionResult> SendNow(Guid planId, CancellationToken ct) =>

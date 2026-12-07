@@ -253,4 +253,84 @@ public class SendUpdateTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
             .StatusCode.Should().Be(HttpStatusCode.BadRequest, "a choice belongs to a move");
         _game.MemberOf(_eventId, "larry@example.com")!.Value.Callsign.Should().Be("LARRY");
     }
+
+    // ── A stopped or failing update (#1290: M8, M9, M10) ───────────────────────────────────────
+
+    /// <summary>Stops an update on its roster part, run by <paramref name="who"/>, and returns once it has stopped.</summary>
+    private async Task<JsonElement> StopAnUpdateAsync(Person who)
+    {
+        await PlanningAsync("larry@example.com", p => p.Callsign = "LARRY2");
+        _game.Inject("POST roster", 0, Fault.Error500, times: 99);
+        (await UpdateAsync(["callsign:larry@example.com"], who: who)).Should().Be("stopped");
+        return await (await who.Client.GetAsync($"api/plans/{_planId}/send")).JsonAsync();
+    }
+
+    [Fact]
+    public async Task A_stopped_update_says_it_is_an_update_so_the_page_does_not_use_first_send_words()
+    {
+        JsonElement job = await StopAnUpdateAsync(_owner);
+        job.GetProperty("kind").GetString().Should().Be("update");
+
+        // Control: the first send of a side is still a send.
+        using var other = new PlanningApiFactory(pg.ConnectionString, new Dictionary<string, string?> { ["Send:Enabled"] = "true" });
+        var game = new FakeTrackingGame();
+        other.TrackingApi.Game = game;
+        (Person owner2, Guid plan2) = await other.NewPlanAsync();
+        game.OwnerEmail = owner2.Email.ToLowerInvariant();
+        await SendFixture.ReadyAsync(other, owner2, plan2);
+        game.Inject("POST units", 0, Fault.Error500, times: 99);
+        (await owner2.Client.PostAsJsonAsync($"api/plans/{plan2}/send", new { })).StatusCode.Should().Be(HttpStatusCode.Accepted);
+        JsonElement first = default;
+        for (int i = 0; i < 300; i++)
+        {
+            first = await (await owner2.Client.GetAsync($"api/plans/{plan2}/send")).JsonAsync();
+            if (first.GetProperty("state").GetString() == "stopped") break;
+            await Task.Delay(100);
+        }
+        first.GetProperty("kind").GetString().Should().Be("send");
+        first.GetProperty("canDrop").GetBoolean().Should().BeFalse("a first send is not dropped here");
+    }
+
+    [Fact]
+    public async Task A_stopped_update_can_be_dropped_by_its_sender_or_the_owner_and_the_lock_is_free_after()
+    {
+        JsonElement job = await StopAnUpdateAsync(_side.Atlas);
+        job.GetProperty("canDrop").GetBoolean().Should().BeTrue("the sender may drop it");
+        (await (await _owner.Client.GetAsync($"api/plans/{_planId}/send")).JsonAsync()).GetProperty("canDrop").GetBoolean().Should().BeTrue("the owner may drop it");
+
+        // Control: another co-leader may neither see the button nor use the route, and the lock holds.
+        Person other = await _f.NewCoLeaderAsync(_planId);
+        (await (await other.Client.GetAsync($"api/plans/{_planId}/send")).JsonAsync()).GetProperty("canDrop").GetBoolean().Should().BeFalse();
+        (await other.Client.DeleteAsync(Api("update"))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await _f.DbAsync(db => db.SendJobs.CountAsync(j => j.FactionPlanId == _planId && j.State == SendJobState.Stopped))).Should().Be(1);
+
+        // A plain player and a stranger get nothing.
+        (Person player, _) = await _f.NewPlayerAsync(_planId, "Pat", "PAT");
+        (await player.Client.DeleteAsync(Api("update"))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        (await _owner.Client.DeleteAsync(Api("update"))).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await _f.DbAsync(db => db.SendJobs.CountAsync(j => j.FactionPlanId == _planId && j.Kind == SendJobKinds.Update))).Should().Be(0);
+        (await _owner.Client.DeleteAsync(Api("update"))).StatusCode.Should().Be(HttpStatusCode.Conflict, "nothing is left to drop");
+
+        // The lock is free, and the change is still on the list, because the baseline did not move.
+        (await KeysAsync()).Should().Contain("callsign:larry@example.com");
+        _game.ClearFaults();
+        (await UpdateAsync(["callsign:larry@example.com"])).Should().Be("done");
+        _game.MemberOf(_eventId, "larry@example.com")!.Value.Callsign.Should().Be("LARRY2");
+    }
+
+    [Fact]
+    public async Task The_review_answers_with_a_note_when_Tracking_cannot_be_read_not_a_503()
+    {
+        await PlanningAsync("kai@example.com", p => { p.SquadId = null; p.PlatoonId = _side.SecondPlatoon; });
+        // Control: with Tracking up there is a review.
+        (await _owner.Client.GetAsync(Api("changes/review"))).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        _game.Inject("GET roster", 0, Fault.Error500, times: 99);   // a 5xx is TrackingUnavailableException, not a refusal
+        HttpResponseMessage res = await _owner.Client.GetAsync(Api("changes/review"));
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        JsonElement review = await res.JsonAsync();
+        review.GetProperty("available").GetBoolean().Should().BeFalse();
+        review.GetProperty("reason").GetString().Should().Contain("Tracking did not answer");
+    }
 }
