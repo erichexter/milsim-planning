@@ -103,6 +103,10 @@ public class McpTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture>, 
             ["draft_announcement"] = false,
             ["set_map"] = false,
             ["validate_map"] = false,
+            ["get_send_readiness"] = true,
+            ["get_units"] = true,
+            ["move_player"] = false,
+            ["set_units"] = false,
         });
     }
 

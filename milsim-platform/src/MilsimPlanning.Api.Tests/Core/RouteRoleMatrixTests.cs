@@ -98,6 +98,8 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
     /// </summary>
     private async Task<Seed> SeedAsync()
     {
+        // The owner's own Tracking games (#1050): send/games asks Tracking for them, so Tracking must answer.
+        _f.TrackingApi.On("GET events/mine", 200, "[]");
         (Person owner, Guid planId) = await _f.NewPlanAsync(confirmOwner: true);
 
         Guid sectionId = (await (await owner.Client.PostAsJsonAsync($"api/plans/{planId}/info-sections",
@@ -237,6 +239,13 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
             new { x = 0.0, y = 1000.0, latE7 = 302_400_000, lonE7 = -977_600_000 } } },
         ["PUT api/plans/{planId:guid}/map/trace/opacity"] = _ => new { opacityPct = 40 },
         ["DELETE api/plans/{planId:guid}/map/trace"] = _ => null,
+        /* The sender's Tracking token (#1049). No body: the plan is the route and the sender is the
+         * caller. A stranger and a player are refused before any call to Tracking is made. */
+        /* Start a send (#1051). A stranger and a player are refused before anything else is asked, and
+         * Send:Enabled is off in this host, so even the owner cannot reach Tracking from here. */
+        ["POST api/plans/{planId:guid}/send"] = _ => new { },
+        ["POST api/plans/{planId:guid}/send/token"] = _ => null,
+        ["DELETE api/plans/{planId:guid}/send/token"] = _ => null,
         // C06 (#1039): from the owner's other plan, briefing only (the seed plan already has units).
         ["POST api/plans/{planId:guid}/copy-from"] = s => new { sourcePlanId = s.CopySourceId, units = false, briefing = true, radioNets = false },
         // Radio nets (#1032): legal channels, so a 400 cannot pass as a refusal.
@@ -315,6 +324,10 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
          * the same as every other plan route, so the matrix can check it the same way. */
         ["POST api/join/offers/{planId:guid}/accept"] = _ => null,
 
+        /* Saying no to an offer, or leaving the waitlist (#1006). Same shape as accept: the
+         * caller is a person who was offered a place or is waiting for one, not staff. */
+        ["POST api/join/offers/{planId:guid}/leave"] = _ => null,
+
         /* A commit takes a preview back. The shape matters more than the content here: the matrix
          * asks whether the route REFUSES the wrong caller, and a body the model binder rejects
          * would answer 400 for everyone and look like a refusal. */
@@ -374,6 +387,12 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
          * wrong rule. Somebody with no offer gets 409, and somebody not on the plan at all gets
          * 404, identical to a plan that does not exist. */
         "POST api/join/offers/{planId:guid}/accept",
+
+        /* "No thanks", and "Leave the waitlist" (#1006). FOR a player, like accept: a person
+         * telling the side they are not coming. Somebody on the side is refused with 409, which
+         * LeaveAsync holds on purpose, because losing your place by mis-tapping is a different
+         * and much worse screen. */
+        "POST api/join/offers/{planId:guid}/leave",
 
         /* Found by the matrix rather than assumed, and each one is a real player permission backed
          * by RequireAsync(planId, PlanRole.Player) in the service:

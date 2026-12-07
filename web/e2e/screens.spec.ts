@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
-import { BARON, VIPER } from './fixture'
+import { BARON } from './fixture'
 
 /* THE SCREENSHOT HARNESS (#985).
  *
@@ -72,6 +72,11 @@ const BOARDS: Record<string, string> = {
   P01: 'p01-join-task-force-raven-faction-link-desktop-1440',
   P02A: 'p02a-join-raven-no-account-yet-mobile-390',
   P02B: 'p02b-confirm-your-email-then-in-or-waiting-mobile-390',
+  P03: 'p03-raven-full-closed-waiting-mobile-390',
+  P03B: 'p03b-raven-waitlist-position-offer-expired-in-mobile-390',
+  P03W: 'p03-raven-full-closed-waiting-mobile-390',
+  P03C: 'p03-raven-full-closed-waiting-mobile-390',
+  P04: 'p04-you-joined-raven-mobile-390',
   MP1: 'mp1-map-raven',
   P05: 'p05-my-assignment-player-home',
   P06: 'p06-my-assignment-player-home',
@@ -82,6 +87,7 @@ const BOARDS: Record<string, string> = {
   P08: 'p08-request-a-squad-change',
   CM1: 'cm1-announcements',
   CM2: 'cm2-radio-raven-nets-channels-conflicts',
+  G01: 'g01-send-raven-to-tracking-check-and-preview',
   H01: 'h01-units-builder-drag-and-drop-raven-desktop-1440',
 }
 
@@ -326,7 +332,7 @@ for (const { w, h } of WIDTHS) {
      * shows the no-access card, which is the board. It is a desktop board, so it shoots at 1440. */
     test('E03 no access for a unit leader', async ({ page }) => {
       test.skip(!wanted('E03'), 'not in SHOTS_BOARDS')
-      await signIn(page, VIPER.email, VIPER.password)
+      await signIn(page)
       await page.goto('/plan/plans')
 
       const planId = await page.evaluate(async () => {
@@ -922,6 +928,44 @@ for (const { w, h } of WIDTHS) {
       await shot(page, 'MP3', w)
     })
 
+    /* G01, the send check and preview (#1050), on Raven's plan. The dev seed has no AO and no start
+     * time, so this gives Raven both once (the README's sample AO, its tile test, a Saturday start), and
+     * the shot shows whatever the seed's roster and units then make of the other rows. */
+    test('G01 send check', async ({ page }) => {
+      test.skip(!wanted('G01'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await page.goto('/plan/plans')
+      const planId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+        const res = await fetch('/plan/api/plans', { headers: h })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        const id = body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
+        if (!id) return null
+        const base = `/plan/api/plans/${id}`
+        const summary = (await (await fetch(`${base}/map/summary`, { headers: h })).json()) as { hasAo: boolean }
+        if (!summary.hasAo) {
+          const ring = [[-97.8, 30.25], [-97.784, 30.25], [-97.784, 30.264], [-97.8, 30.264], [-97.8, 30.25]]
+          await fetch(`${base}/map/boundary`, { method: 'PUT', headers: h, body: JSON.stringify({ type: 'Polygon', coordinates: [ring] }) })
+          await fetch(`${base}/map/tile-test`, { method: 'POST', headers: h })
+        }
+        const plan = (await (await fetch(base, { headers: h })).json()) as Record<string, unknown>
+        if (!plan.startsAtTime || !plan.endsAtTime || !plan.timeZone)
+          await fetch(base, {
+            method: 'PUT', headers: h,
+            body: JSON.stringify({ ...plan, startsOn: plan.startsOn ?? '2026-12-12', endsOn: plan.endsOn ?? '2026-12-13', startsAtTime: '09:00', endsAtTime: '13:00', timeZone: 'America/Chicago' }),
+          })
+        return id
+      })
+      if (!planId) throw new Error('this account leads no side, so there is no check to shoot')
+      await page.goto(`/plan/plans/${planId}/send`)
+      await expect(page.getByTestId('check')).toBeVisible()
+      await expect(page.getByTestId('row-ao')).toBeVisible()
+      await expect(page.getByTestId('preview')).toBeVisible()
+      await page.waitForTimeout(500)
+      await shot(page, 'G01', w)
+    })
+
     test('R01 R02 R06 roster', async ({ page }) => {
       test.skip(!wanted('R01') && !wanted('R02') && !wanted('R06'), 'not in SHOTS_BOARDS')
       await signIn(page)
@@ -998,7 +1042,6 @@ for (const { w, h } of WIDTHS) {
       await page.goto('/plan/')
       await page.evaluate(() => { window.localStorage.clear() })
 
-      const slug = 'raven-kestrel-ridge'
       await page.goto(`/plan/join/${slug}`)
       await expect(page.getByTestId('join-page')).toBeVisible()
 
@@ -1063,6 +1106,253 @@ for (const { w, h } of WIDTHS) {
       await expect(page.getByText('waiting for approval')).toBeVisible()
 
       await shot(page, 'P02B', w)
+    })
+
+    test('P03 P03b P04 join states', async ({ page }) => {
+      test.skip(!wanted('P03') && !wanted('P03B') && !wanted('P04'), 'not in SHOTS_BOARDS')
+      test.skip(w > 600, 'these three are phone boards')
+
+      /* THE STATES ARE DRIVEN THROUGH THE REAL API, not by a mocked response. A shot of a
+         component rendered with made-up props proves the component draws; it does not prove a
+         real player in that state ever sees it.
+         
+         The default account is used because /me needs a CONFIRMED email, as the join itself
+         does. An unconfirmed account gets 403 there, the page falls back to the form, and the
+         shot would be of the wrong screen. */
+      await signIn(page)
+
+      const slug = 'raven-kestrel-ridge'
+      await page.goto(`/plan/join/${slug}`)
+
+      const state = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const res = await fetch('/plan/api/join/raven-kestrel-ridge/me', {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+        if (!res.ok) return `me failed: ${res.status}`
+        return (await res.json()) as { status: string }
+      })
+      if (typeof state === 'string') throw new Error(state)
+
+      /* NAME THE STATE IN THE FAILURE. "No card visible" does not say whether the fixture
+         changed, the lookup failed, or the card stopped rendering. */
+      const card = page.locator('[data-testid^="state-"]')
+      await expect(card, `the API says status=${state.status}`).toBeVisible()
+
+      if (wanted('P04')) await shot(page, 'P04', w)
+    })
+
+    test('P03 P03b the states a player can be in', async ({ page }) => {
+      test.skip(!wanted('P03') && !wanted('P03B') && !wanted('P03W') && !wanted('P03C'), 'not in SHOTS_BOARDS')
+      test.skip(w > 600, 'these are phone boards')
+
+      /* EACH STATE IS A REAL ACCOUNT IN THAT REAL STATE, driven through the API. No override
+         and no mocked response: a shot of a component rendered with made-up props proves the
+         component draws, and proves nothing about whether a player ever gets there.
+         
+         A new account per state, so the seeded roster the other boards depend on is untouched. */
+
+      /* A FRESH ADDRESS FOR EVERY RUN.
+         
+         The sign-up form signs in AND joins in one step, so an account that is already confirmed
+         joins the moment it submits. Reusing p03.full@... across runs made the "full" visitor a
+         member of the side, and the page showed Waitlisted where the shot needed Full. The
+         pictures do not show an address, so a new one each run costs nothing. */
+      const run = Date.now().toString(36)
+      const addr = (label: string) => `p03.${label}.${run}@example.com`
+
+      async function asNewPlayer(label: string, into: string, andJoin = true) {
+        await page.goto('/plan/')
+        await page.evaluate(() => { window.localStorage.clear() })
+        await page.goto(`/plan/join/${into}`)
+        await expect(page.getByTestId('join-form-fields')).toBeVisible()
+        await page.getByLabel('Email').fill(addr(label))
+        await page.getByLabel('Password').fill('a-long-enough-password')
+        await page.getByLabel('Name *').fill(`State ${label}`)
+        await page.getByLabel('Callsign *').fill(label.toUpperCase())
+        await page.getByRole('button', { name: 'Continue: confirm my email' }).click()
+        await page.waitForLoadState('networkidle')
+
+        /* CONFIRM THE EMAIL THROUGH THE SAME API CALLS THE CONFIRM PAGE MAKES, then join.
+           Driving the six digit boxes in the harness raced the page's own request for a new code.
+           Asking for the code, reading it from the development outbox and verifying it is the
+           same exchange a player has, and every call is a real one. Nothing fakes a state. */
+        const email = addr(label)
+        const result = await page.evaluate(async ({ to, side, doJoin }) => {
+          const token = window.localStorage.getItem('fc_token')
+          const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+          /* A RE-RUN REUSES THESE ADDRESSES. If this one is already confirmed there is no code to
+             find, and asking for one only fails. */
+          const state = (await (await fetch('/plan/api/account/email-confirmation', {
+            headers: auth,
+          })).json()) as { confirmed: boolean }
+          if (!state.confirmed) {
+            await fetch('/plan/api/account/email-confirmation', { method: 'POST', headers: auth })
+
+            const box = await fetch(`/plan/api/dev/outbox?to=${encodeURIComponent(to)}`)
+            const mails = box.ok ? ((await box.json()) as { text: string }[]) : []
+            let code: string | null = null
+            for (const m of mails) {
+              const found = /(\d{3})\s*(\d{3})/.exec(m.text)
+              if (found) { code = `${found[1]}${found[2]}`; break }
+            }
+            if (!code) return 'no confirmation code in the outbox'
+
+            const verify = await fetch('/plan/api/account/email-confirmation/verify', {
+              method: 'POST', headers: auth, body: JSON.stringify({ code }),
+            })
+            if (!verify.ok) return `verify refused: ${verify.status}`
+          }
+
+          if (!doJoin) return 'joined'
+          const join = await fetch(`/plan/api/join/${side}`, {
+            method: 'POST', headers: auth,
+            body: JSON.stringify({ name: 'State player', callsign: 'STATE' }),
+          })
+          return join.ok ? 'joined' : `join refused: ${join.status}`
+        }, { to: email, side: into, doJoin: andJoin })
+        if (result !== 'joined') throw new Error(`${email}: ${result}`)
+      }
+
+      /* A SIDE OF ITS OWN FOR THESE STATES.
+      
+         Full, closed and the waitlist all need a side at its cap or with a shut link. Driving
+         the seeded Raven into those states would change the numbers R01 and E04 are filed
+         against, so this makes a side with a cap of one and uses that.
+         
+         Nothing is faked: the states below are real rows in a real plan, reached the way a
+         player reaches them. */
+      await signIn(page)
+      /* LAND ON THE APP BEFORE ASKING ITS API ANYTHING. signIn resolves when the form submits,
+         which can be before the session is stored, so the call below sometimes ran with no
+         token and answered 401 for a leader who was signed in. */
+      await page.goto('/plan/plans')
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      const made = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+
+        const made = await fetch('/plan/api/plans', {
+          method: 'POST', headers: auth,
+          body: JSON.stringify({
+            eventName: 'OP: KESTREL RIDGE', sideName: 'Task Force Kestrel', startsOn: '2099-04-18',
+          }),
+        })
+        if (!made.ok) return { error: `create plan: ${made.status} ${(await made.text()).slice(0, 120)}` }
+        const plan = (await made.json()) as { id: string }
+
+        await fetch(`/plan/api/plans/${plan.id}/recruiting/settings`, {
+          method: 'PATCH', headers: auth,
+          body: JSON.stringify({ cap: 1, waitlistWhenFull: true, approveOffListJoins: true }),
+        })
+        const link = await fetch(`/plan/api/plans/${plan.id}/recruiting/link`, {
+          method: 'POST', headers: auth,
+        })
+        if (!link.ok) return { error: `open link: ${link.status} ${(await link.text()).slice(0, 120)}` }
+        return { id: plan.id, slug: ((await link.json()) as { slug: string | null }).slug }
+      })
+      if (!made || 'error' in made || !made.slug) {
+        throw new Error(`could not make the side these states need: ${JSON.stringify(made)}`)
+      }
+      const stateSlug = made.slug
+      const statePlanId = made.id
+
+      /* SIGN OUT FIRST. A signed-in browser is redirected away from the sign-in page, so signing
+         in as the leader while a player session is still stored looked for an email field that
+         was never there and timed out. */
+      const asLeader = async () => {
+        await page.goto('/plan/')
+        await page.evaluate(() => { window.localStorage.clear() })
+        await signIn(page)
+        /* LAND ON THE APP BEFORE ASKING ITS API ANYTHING. Without it the next fetch runs before
+           the signed-in page exists and comes back with an empty body, which surfaced as
+           "Unexpected end of JSON input" and said nothing about why. */
+        await page.goto('/plan/plans')
+      }
+
+      const shotState = async (id: string, testId: string) => {
+        await page.goto(`/plan/join/${stateSlug}`)
+        /* SAY WHAT THE PAGE SHOWED, and what the server said. "No card" does not tell a stale
+           fixture from a wrong state from a failed lookup. */
+        await page.waitForLoadState('networkidle')
+        const seen = await page.evaluate(async (side) => {
+          const token = window.localStorage.getItem('fc_token')
+          const res = await fetch(`/plan/api/join/${side}/me`, { headers: { Authorization: `Bearer ${token}` } })
+          const mine = res.ok ? ((await res.json()) as { status: string; sideIsFull: boolean; linkIsOpen: boolean }) : null
+          const cards = [...document.querySelectorAll('[data-testid^="state-"]')].map((e) => e.getAttribute('data-testid'))
+          return { api: res.status, mine, cards }
+        }, stateSlug)
+        await expect(
+          page.getByTestId(testId),
+          `${id}: wanted ${testId}; the page showed ${JSON.stringify(seen)}`,
+        ).toBeVisible()
+        await shot(page, id, w)
+      }
+
+      /* THE ORDER MATTERS, and each step is the real thing a person or a leader does:
+           1. a player joins and WAITS for approval          -> P03 waiting
+           2. the leader approves them, taking the one place  -> the side is full
+           3. a second player looks at it                     -> P03 full
+           4. that player joins a full side                   -> P03b waitlist, with a number
+           5. the leader closes the link, a third looks       -> P03 closed */
+      await asNewPlayer('waiting', stateSlug)
+      if (wanted('P03W')) await shotState('P03W', 'state-waiting')
+
+      /* APPROVE THEM AS THE LEADER, through the endpoint the roster itself uses. */
+      await asLeader()
+      const approved = await page.evaluate(async (planId) => {
+        const token = window.localStorage.getItem('fc_token')
+        const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+        const plans = (await (await fetch('/plan/api/plans', { headers: auth })).json()) as
+          { lead: { id: string; sideName: string }[] }
+        const mine = plans.lead.find((x) => x.id === planId)
+        if (!mine) return `no such side: wanted ${planId.slice(0, 8)}, the leader has ${plans.lead.map((x) => x.id.slice(0, 8)).join(',')}`
+        const roster = (await (await fetch(`/plan/api/plans/${mine.id}/roster?tab=waitingApproval`, {
+          headers: auth,
+        })).json()) as { players: { id: string }[] }
+        const row = roster.players[0]
+        if (!row) return 'nobody is waiting'
+        const res = await fetch(`/plan/api/plans/${mine.id}/recruiting/approvals/${row.id}`, {
+          method: 'POST', headers: auth,
+        })
+        return res.ok ? 'approved' : `approve refused: ${res.status}`
+      }, statePlanId)
+      if (approved !== 'approved') throw new Error(`could not fill the side: ${approved}`)
+
+      await asNewPlayer('full', stateSlug, false)
+      if (wanted('P03')) await shotState('P03', 'state-full')
+
+      /* THE SAME PLAYER JOINS A FULL SIDE and lands on the waitlist. */
+      await page.evaluate(async (side) => {
+        const token = window.localStorage.getItem('fc_token')
+        await fetch(`/plan/api/join/${side}`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: 'Queue player', callsign: 'QUEUE' }),
+        })
+      }, stateSlug)
+      if (wanted('P03B')) await shotState('P03B', 'state-waitlisted')
+
+      /* THE LINK CLOSES, and somebody who has not joined looks.
+         The account is made BEFORE the link closes. A closed link hides the sign-up form, so
+         creating it afterwards looked for fields that were never there. The player then signs
+         back in, which is what somebody returning to a dead link does. */
+      await asNewPlayer('closed', stateSlug, false)
+      await asLeader()
+      await page.evaluate(async (planId) => {
+        const token = window.localStorage.getItem('fc_token')
+        const auth = { Authorization: `Bearer ${token}` }
+        const plans = (await (await fetch('/plan/api/plans', { headers: auth })).json()) as
+          { lead: { id: string; sideName: string }[] }
+        const mine = plans.lead.find((x) => x.id === planId)
+        if (mine) {
+          await fetch(`/plan/api/plans/${mine.id}/recruiting/link`, { method: 'DELETE', headers: auth })
+        }
+      }, statePlanId)
+      await page.goto('/plan/')
+      await page.evaluate(() => { window.localStorage.clear() })
+      await signIn(page, addr('closed'), 'a-long-enough-password')
+      if (wanted('P03C')) await shotState('P03C', 'state-closed')
     })
   })
 }

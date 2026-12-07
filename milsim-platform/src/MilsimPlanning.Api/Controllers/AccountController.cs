@@ -27,10 +27,21 @@ public sealed record VerifyCodeRequest(string? Code, Guid? PlanId = null);
 [ApiController]
 [Route("api/account")]
 [Authorize]
-public sealed class AccountController(AppDbContext db, ICurrentUser me, EmailConfirmationService confirmations, AccountDeletionService deletion, AccountBillingService billing) : ControllerBase
+public sealed class AccountController(AppDbContext db, ICurrentUser me, EmailConfirmationService confirmations, AccountDeletionService deletion, AccountBillingService billing, MilsimPlanning.Api.Send.SenderTokenService senderTokens) : ControllerBase
 {
+    /// <summary>
+    /// The account, and the moment Planning learns the person has opened it: their next interactive
+    /// sign-in. That is when a Tracking send token waiting to be revoked (the game ended, the side changed
+    /// hands) is revoked for real, because only now does Planning hold their session, which is what
+    /// Tracking demands (#1049). It is best effort and quiet: it never changes this answer.
+    /// </summary>
     [HttpGet]
-    public async Task<AccountDto> Get(CancellationToken ct) => ToDto(await db.Accounts.AsNoTracking().FirstAsync(a => a.Id == me.AccountId, ct));
+    public async Task<AccountDto> Get(CancellationToken ct)
+    {
+        try { await senderTokens.RevokePendingAsync(ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { /* the page that asked must not fail for this; the token stays queued */ }
+        return ToDto(await db.Accounts.AsNoTracking().FirstAsync(a => a.Id == me.AccountId, ct));
+    }
 
     /// <summary>
     /// S01's delete-account card: every side this account leads, and what happens to it on delete. A

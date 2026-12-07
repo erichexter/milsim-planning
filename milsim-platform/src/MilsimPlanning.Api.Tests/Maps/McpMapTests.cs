@@ -191,7 +191,7 @@ public class McpMapTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture
         Row(rows, "tileTest").GetProperty("state").GetString().Should().Be("fail");
         Row(rows, "tileTest").GetProperty("detail").GetString().Should().StartWith("Zoom 16 failed");
         Row(rows, "names").GetProperty("state").GetString().Should().Be("fail");
-        Row(rows, "names").GetProperty("detail").GetString().Should().Be("1 unit name longer than 32 characters: Second squad of the first platoon, north. Shorten them.");
+        Row(rows, "names").GetProperty("detail").GetString().Should().Be("1 unit label longer than 32 characters: 1st Platoon/Second squad of the first platoon, north. Shorten the unit names.");
         // Control: the AO row is still fine, so the fails are about these two things.
         Row(rows, "ao").GetProperty("state").GetString().Should().Be("ok");
     }

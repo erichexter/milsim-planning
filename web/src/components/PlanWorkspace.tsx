@@ -45,6 +45,7 @@ const NAV: NavItem[] = [
    * for everyone on the side because H03 (#1021) adds a read-only view for a unit leader. */
   { to: 'units', label: 'Units', icon: Layers },
   { to: 'map', label: 'Map', icon: Map },
+  { to: 'send', label: 'Send to Tracking', icon: Send },
 ]
 
 /** Drawn greyed, not linked: it tells a leader the feature is coming without offering a dead link. */
@@ -120,7 +121,7 @@ function PlanSidebar({ planId, view }: { planId: string; view: OverviewView }) {
         </span>
       </div>
 
-      {NAV.map(({ to, label, icon: Icon, end }) => (
+      {NAV.filter((n) => n.to !== 'send').map(({ to, label, icon: Icon, end }) => (
         <NavLink
           key={label}
           to={link(to)}
@@ -146,12 +147,18 @@ function PlanSidebar({ planId, view }: { planId: string; view: OverviewView }) {
         </span>
       ))}
 
-      <span
-        className="mt-1 flex cursor-default items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-[14px] font-semibold text-muted/45"
-        title="Coming soon"
+      {/* The handoff gets its own place under the sections, as the board draws it (#1050). */}
+      <NavLink
+        to={link('send')}
+        className={({ isActive }) =>
+          cn(
+            'mt-1 flex items-center gap-2.5 rounded-[8px] border px-2.5 py-2 text-[14px] font-semibold no-underline',
+            isActive ? 'border-ok bg-ok-bg text-ok' : 'border-transparent text-ok hover:bg-ok-bg',
+          )
+        }
       >
         <Send size={17} aria-hidden /> Send to Tracking
-      </span>
+      </NavLink>
 
       <div className="mt-auto border-t border-line pt-2">
         <NavLink

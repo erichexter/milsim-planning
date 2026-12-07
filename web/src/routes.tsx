@@ -36,6 +36,7 @@ import { PlayerHomePage } from '@/pages/PlayerHomePage'
 import { MapEditorPage } from '@/pages/MapEditorPage'
 import { MapPage } from '@/pages/MapPage'
 import { PlayerMapPage } from '@/pages/PlayerMapPage'
+import { SendPage } from '@/pages/SendPage'
 import { UnitsPage } from '@/pages/UnitsPage'
 
 export const makeQueryClient = () =>
@@ -116,6 +117,8 @@ export const routes: RouteObject[] = [
               /* MP3, the player map view (#1030): anyone on the side; the API filters points and zones
                * by audience, so no guard. */
               { path: 'map/player', element: <PlayerMapPage /> },
+              /* G01 (#1050): the send check and preview. Staff only: the API refuses a unit leader, and E03 shows. */
+              { path: 'send', element: <RequireStaff><SendPage /></RequireStaff> },
               /* H01, the Units builder (#1020). Staff only: it edits the structure. The view-only
                * unit-leader screen (H03) is #1021. */
               { path: 'units', element: <RequireStaff><UnitsPage /></RequireStaff> },
