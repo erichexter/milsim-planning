@@ -100,6 +100,7 @@ public static class TrackingSendPlan
     /// <summary>
     /// What sending the side's rows into a game that already has a roster will do, by email (Tracking's key).
     /// <see cref="ToSend"/> is exactly what the send job posts, so the preview's counts are the job's counts:
+    /// A member revoked in Tracking is never sent: the import would bring them back (#1065).
     /// Tracking answers Added for <see cref="Added"/> and Updated for <see cref="Updated"/>.
     ///
     /// <para><b>NEVER LOWER A ROLE.</b> Tracking's import lowers a role without complaint. The owner's row is
@@ -107,7 +108,7 @@ public static class TrackingSendPlan
     /// the Planning roster. A person Tracking already has at a higher role than Planning gives keeps it.</para>
     /// </summary>
     public sealed record RosterMerge(IReadOnlyList<TrackingRosterRow> ToSend, IReadOnlyList<TrackingRosterRow> All,
-        int Added, int Updated, int Unchanged, int OwnerSkipped, int KeptHigherRole, int OnlyInTracking);
+        int Added, int Updated, int Unchanged, int OwnerSkipped, int KeptHigherRole, int OnlyInTracking, int RevokedSkipped = 0);
 
     public static RosterMerge MergeRoster(IReadOnlyList<TrackingRosterRow> rows, IReadOnlyList<TrackingMember> members, uint? ownerWireId)
     {
@@ -115,7 +116,7 @@ public static class TrackingSendPlan
             .GroupBy(m => m.Email!.Trim().ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First());
         var toSend = new List<TrackingRosterRow>();
         var all = new List<TrackingRosterRow>();
-        int added = 0, updated = 0, same = 0, owner = 0, kept = 0;
+        int added = 0, updated = 0, same = 0, owner = 0, kept = 0, revoked = 0;
         var seen = new HashSet<string>();
         foreach (TrackingRosterRow row in rows)
         {
@@ -123,6 +124,7 @@ public static class TrackingSendPlan
             seen.Add(key);
             if (!byEmail.TryGetValue(key, out TrackingMember? m)) { toSend.Add(row); all.Add(row); added++; continue; }
             if (ownerWireId is { } o && m.WireId == o) { owner++; continue; }
+            if (m.Revoked) { revoked++; continue; }   // never un-revoke: the import would put them back
             TrackingRosterRow final = Rank(m.Role) > Rank(row.Role) ? row with { Role = m.Role } : row;
             if (!string.Equals(final.Role, row.Role, StringComparison.OrdinalIgnoreCase)) kept++;
             all.Add(final);
@@ -132,6 +134,6 @@ public static class TrackingSendPlan
             if (same1) same++; else { toSend.Add(final); updated++; }
         }
         int onlyThere = byEmail.Count(kv => !seen.Contains(kv.Key) && !(ownerWireId is { } w && kv.Value.WireId == w));
-        return new RosterMerge(toSend, all, added, updated, same, owner, kept, onlyThere);
+        return new RosterMerge(toSend, all, added, updated, same, owner, kept, onlyThere, revoked);
     }
 }

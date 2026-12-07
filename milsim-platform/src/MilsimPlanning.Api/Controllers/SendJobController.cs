@@ -11,7 +11,7 @@ namespace MilsimPlanning.Api.Controllers;
 [ApiController]
 [Route("api/plans/{planId:guid}/send")]
 [Authorize]
-public sealed class SendJobController(SendJobService sends, TrackingStatusService status, SendChangesService changes) : ControllerBase
+public sealed class SendJobController(SendJobService sends, TrackingStatusService status, SendChangesService changes, SendUpdateService updates) : ControllerBase
 {
     /// <summary>Starts the send and answers 202 with its first state. The work runs on the server.</summary>
     [HttpPost]
@@ -64,4 +64,14 @@ public sealed class SendJobController(SendJobService sends, TrackingStatusServic
     [HttpGet]
     public async Task<IActionResult> Status(Guid planId, CancellationToken ct) =>
         await sends.StatusAsync(planId, ct) is { } view ? Ok(view) : NoContent();
+
+    /// <summary>G06 (#1065): the moves Tracking holds back for a choice. Reads Tracking's roster. Co-leaders and above.</summary>
+    [HttpGet("changes/review")]
+    public async Task<IActionResult> Review(Guid planId, CancellationToken ct) =>
+        Ok(await updates.ReviewAsync(planId, ct));
+
+    /// <summary>G06 (#1065): sends the ticked changes to players. It is a send job, so it takes the send lock.</summary>
+    [HttpPost("update")]
+    public async Task<IActionResult> Update(Guid planId, StartUpdateRequest body, CancellationToken ct) =>
+        StatusCode(StatusCodes.Status202Accepted, await updates.StartAsync(planId, body, ct));
 }

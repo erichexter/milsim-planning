@@ -17,6 +17,12 @@ public enum SendJobState
     Scheduled = 4,
 }
 
+public static class SendJobKinds
+{
+    public const string Send = "send";
+    public const string Update = "update";
+}
+
 public enum SendStepState { Pending = 0, Running = 1, Done = 2, Skipped = 3, Failed = 4 }
 
 /// <summary>
@@ -101,6 +107,15 @@ public class SendJob
     /// that finished before this existed, and for one that has not finished.
     /// </summary>
     public string? SentSnapshotJson { get; set; }
+
+    /// <summary>
+    /// "send" for the first send of a side, "update" for the roster changes sent after it (#1065). An update is
+    /// a job like any other, so it takes the same one-live-job lock and has the same log, retry and read-back.
+    /// </summary>
+    public string Kind { get; set; } = SendJobKinds.Send;
+
+    /// <summary>For an update: the changes the leader ticked and how they settled each conflict (JSON of <c>UpdateRequest</c>).</summary>
+    public string? UpdateJson { get; set; }
 
     /// <summary>What stopped it, in words for the sender.</summary>
     public string? Error { get; set; }

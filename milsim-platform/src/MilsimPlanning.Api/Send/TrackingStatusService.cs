@@ -63,7 +63,7 @@ public sealed class TrackingStatusService(
         string side = plan.ShortName ?? plan.SideName;
 
         // The send that put the side in Tracking: the latest one that finished.
-        SendJob? job = await db.SendJobs.AsNoTracking().Where(j => j.FactionPlanId == planId && j.State == SendJobState.Done)
+        SendJob? job = await db.SendJobs.AsNoTracking().Where(j => j.FactionPlanId == planId && j.State == SendJobState.Done && j.Kind == SendJobKinds.Send)
             .OrderByDescending(j => j.FinishedAt).FirstOrDefaultAsync(ct);
         if (job is null || job.TrackingEventId is null)
             return new TrackingStatusView(false, null, null, side, null, null, null, plan.TimeZone, null, "ok", null, null, 0, 0, null, null, [], []);

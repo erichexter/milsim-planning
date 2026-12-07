@@ -134,6 +134,7 @@ builder.Services.AddScoped<MilsimPlanning.Api.Send.SendJobService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Send.TrackingStatusService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Send.SendChangesService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Send.SendJobExecutor>();
+builder.Services.AddScoped<MilsimPlanning.Api.Send.SendUpdateService>();
 builder.Services.AddSingleton<MilsimPlanning.Api.Send.SendJobQueue>();
 builder.Services.AddHostedService<MilsimPlanning.Api.Send.SendJobRunner>();
 builder.Services.AddScoped<MilsimPlanning.Api.Send.SendScheduler>();

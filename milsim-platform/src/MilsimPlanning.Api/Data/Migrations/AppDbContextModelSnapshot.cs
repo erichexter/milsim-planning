@@ -1313,6 +1313,13 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Property<int?>("JoinCodeUses")
                         .HasColumnType("integer");
 
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasDefaultValue("send");
+
                     b.Property<string>("KnownGamesJson")
                         .IsRequired()
                         .HasMaxLength(8000)
@@ -1344,6 +1351,9 @@ namespace MilsimPlanning.Api.Data.Migrations
 
                     b.Property<Guid?>("TrackingEventId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("UpdateJson")
+                        .HasColumnType("text");
 
                     b.HasKey("Id");
 

@@ -1,0 +1,190 @@
+namespace MilsimPlanning.Api.Send;
+
+/// <summary>What a leader asked an update to send (#1065): the ticked change keys, and how each conflict was settled.</summary>
+/// <param name="Keys">The ticked <see cref="SendChange.Key"/> values.</param>
+/// <param name="Choices">A move key to "tracking" (keep the field move) or "planning" (put the player where Planning has them).</param>
+/// <param name="DoneKeys">Filled in by the job when the roster part ends: the keys the game now agrees with, so the saved baseline moves only for them.</param>
+public sealed record UpdateRequest(List<string> Keys, Dictionary<string, string> Choices, List<string>? DoneKeys = null);
+
+/// <summary>
+/// A move Planning wants to make for a player who was moved in Tracking since the last send (board G06's amber row).
+/// <c>Key</c> is the move's change key. It stays held until a leader picks a side.
+/// </summary>
+public sealed record RosterConflict(string Key, string Email, string Callsign, string PlanningUnit, string TrackingUnit, string Title, string Detail);
+
+/// <summary>What an update does to the roster, worked out before anything is written.</summary>
+public sealed record UpdateActions(
+    IReadOnlyList<TrackingRosterRow> Rows, IReadOnlyList<(uint Wire, string Callsign)> Revokes,
+    IReadOnlyList<RosterConflict> Held, IReadOnlySet<string> Done, IReadOnlyList<string> Notes);
+
+/// <summary>
+/// How an update changes the roster of a game that is already running (#1065, review 2 M8, README Q5), as plain
+/// functions with no database and no network, so every rule has its own test.
+///
+/// <para><b>TRACKING'S ROSTER IS READ FIRST, AND A FIELD MOVE WINS.</b> Tracking's import overwrites a member's unit
+/// and callsign with whatever the row says. So an update never sends Planning's idea of a unit unless the leader
+/// asked for that move. A role change is sent with the unit and callsign Tracking has NOW, so it cannot undo a
+/// move a marshal made in the field. A move for a player who was moved in Tracking since the last send is a
+/// conflict. It is held, not sent, until a leader chooses "Keep Tracking" or "Use Planning".</para>
+///
+/// <para><b>REMOVAL IS REVOKE, AND NOTHING UN-REVOKES.</b> Tracking's import is an upsert, so a removed player
+/// cannot be taken out with it. A removal goes through the revoke route. A member who is revoked in Tracking is
+/// never sent in a row, because the import would bring them back; that holds for adds and role changes too.</para>
+///
+/// <para>The owner's row is never written: an import cannot raise it, and it would lower it.</para>
+/// </summary>
+public static class SendUpdatePlan
+{
+    public static readonly string[] RosterKinds = ["add", "move", "role", "callsign", "remove"];
+
+    /// <summary>True for a change this update can send. Map, briefing, point and start changes are #1066.</summary>
+    public static bool IsRosterKey(string key) => RosterKinds.Contains(Split(key).Kind);
+
+    public static (string Kind, string Who) Split(string key)
+    {
+        int i = key.IndexOf(':');
+        return i < 0 ? (key, "") : (key[..i], key[(i + 1)..]);
+    }
+
+    private static readonly string[] RoleRank = ["Soldier", "SquadLeader", "PlatoonLeader", "FactionLeader", "Marshal"];
+    private static int Rank(string role) => Math.Max(0, Array.FindIndex(RoleRank, x => string.Equals(x, role, StringComparison.OrdinalIgnoreCase)));
+    private static bool Same(string? a, string? b) => string.Equals((a ?? "").Trim(), (b ?? "").Trim(), StringComparison.OrdinalIgnoreCase);
+    private static string Short(string? label) => string.IsNullOrWhiteSpace(label) ? "no unit" : label[(label.LastIndexOf('/') + 1)..];
+
+    private static Dictionary<string, TrackingMember> ByEmail(IReadOnlyList<TrackingMember> roster) =>
+        roster.Where(m => !string.IsNullOrWhiteSpace(m.Email)).GroupBy(m => m.Email!.Trim().ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First());
+
+    /// <summary>
+    /// Every move that Planning wants and that Tracking has already changed: the player's unit in Tracking is neither the
+    /// unit the last send put them in nor the unit Planning wants now.
+    /// </summary>
+    public static List<RosterConflict> FindConflicts(SentState then, SentState now, IReadOnlyList<TrackingMember> roster, uint? ownerWire)
+    {
+        Dictionary<string, TrackingMember> members = ByEmail(roster);
+        Dictionary<string, SentPlayer> before = then.Players.ToDictionary(p => p.Email);
+        var found = new List<RosterConflict>();
+        foreach (SentPlayer p in now.Players)
+        {
+            if (!before.TryGetValue(p.Email, out SentPlayer? was) || was.UnitId == p.UnitId) continue;   // not a move
+            if (!members.TryGetValue(p.Email, out TrackingMember? m) || m.Revoked || (ownerWire is { } o && m.WireId == o)) continue;
+            if (Same(m.Unit, p.Unit) || Same(m.Unit, was.Unit)) continue;   // already there, or never moved in the field
+            found.Add(new RosterConflict($"move:{p.Email}", p.Email, p.Callsign, p.Unit ?? "", m.Unit ?? "",
+                $"{p.Callsign}: you put them in {Short(p.Unit)}; in Tracking they are in {Short(m.Unit)}",
+                "Field moves win until you choose."));
+        }
+        return found;
+    }
+
+    /// <summary>What an update of <paramref name="keys"/> writes, given Tracking's roster as it is now.</summary>
+    public static UpdateActions Compute(SentState then, SentState now, IReadOnlyList<TrackingMember> roster, uint? ownerWire,
+        IReadOnlyCollection<string> keys, IReadOnlyDictionary<string, string> choices)
+    {
+        Dictionary<string, TrackingMember> members = ByEmail(roster);
+        Dictionary<string, SentPlayer> before = then.Players.ToDictionary(p => p.Email);
+        Dictionary<string, SentPlayer> after = now.Players.ToDictionary(p => p.Email);
+        var rows = new List<TrackingRosterRow>();
+        var revokes = new List<(uint, string)>();
+        var held = new List<RosterConflict>();
+        var done = new HashSet<string>();
+        var notes = new List<string>();
+
+        List<RosterConflict> conflicts = FindConflicts(then, now, roster, ownerWire);
+
+        foreach (IGrouping<string, string> person in keys.Where(IsRosterKey).GroupBy(k => Split(k).Who.ToLowerInvariant()).OrderBy(g => g.Key, StringComparer.Ordinal))
+        {
+            string email = person.Key;
+            HashSet<string> kinds = person.Select(k => Split(k).Kind).ToHashSet();
+            string Key(string kind) => $"{kind}:{email}";
+            void Finish() { foreach (string k in person) done.Add(k); }
+
+            members.TryGetValue(email, out TrackingMember? m);
+            bool isOwner = m is not null && ((ownerWire is { } o && m.WireId == o) || string.Equals(email, then.SenderEmail, StringComparison.OrdinalIgnoreCase));
+            string name = (after.GetValueOrDefault(email) ?? before.GetValueOrDefault(email))?.Callsign ?? email;
+
+            if (isOwner) { notes.Add($"{name} owns the game. Their own row is never changed."); continue; }
+
+            if (kinds.Contains("remove"))
+            {
+                // ONLY SOMEONE PLANNING SENT: they are in the saved baseline. A member who exists only in Tracking
+                // (a walk-up, or a marshal added there) is not Planning's to remove, whatever key was asked for.
+                if (!before.ContainsKey(email)) { notes.Add($"{name} was not sent by Planning, so Planning does not remove them."); continue; }
+                if (m is null || m.Revoked) { Finish(); continue; }   // nothing to take out: Tracking already agrees
+                revokes.Add((m.WireId, name));
+                Finish();
+                continue;
+            }
+
+            if (m is null)
+            {
+                if (!kinds.Contains("add") || !after.TryGetValue(email, out SentPlayer? np))
+                {
+                    notes.Add($"{name} is not in Tracking's game, so there is nothing to change.");
+                    continue;
+                }
+                rows.Add(new TrackingRosterRow(np.Email, np.Callsign, np.Unit, np.Role));
+                Finish();
+                continue;
+            }
+
+            // The rule that holds everywhere: a member revoked in Tracking is never put in a row, because the import brings them back.
+            if (m.Revoked) { notes.Add($"{name} was removed in Tracking. They are not added back."); continue; }
+            if (!after.TryGetValue(email, out SentPlayer? planned)) { continue; }
+            before.TryGetValue(email, out SentPlayer? sent);
+
+            string unit = m.Unit ?? "", callsign = m.Callsign, role = m.Role;
+            if (kinds.Contains("move"))
+            {
+                if (Same(m.Unit, planned.Unit)) done.Add(Key("move"));   // already there
+                else if (conflicts.Any(c => c.Key == Key("move")))
+                {
+                    string choice = choices.GetValueOrDefault(Key("move"), "");
+                    if (choice == "planning") { unit = planned.Unit ?? ""; done.Add(Key("move")); }
+                    else if (choice == "tracking") done.Add(Key("move"));   // the leader kept the field move: nothing is written
+                    else held.Add(conflicts.First(c => c.Key == Key("move")));   // unit stays as Tracking has it
+                }
+                else { unit = planned.Unit ?? ""; done.Add(Key("move")); }
+            }
+            if (kinds.Contains("role"))
+            {
+                // Tracking's higher rank was given in the field; Planning's change does not lower it. A rank Planning sent itself can be lowered.
+                if (Rank(m.Role) > Rank(planned.Role) && !Same(m.Role, sent?.Role)) notes.Add($"{name} has a higher role in Tracking. It stays.");
+                else role = planned.Role;
+                done.Add(Key("role"));
+            }
+            if (kinds.Contains("callsign")) { callsign = planned.Callsign; done.Add(Key("callsign")); }
+            if (kinds.Contains("add")) done.Add(Key("add"));   // they are in the game already
+
+            if (!Same(unit, m.Unit) || !Same(callsign, m.Callsign) || !Same(role, m.Role))
+                rows.Add(new TrackingRosterRow(m.Email!, callsign, string.IsNullOrWhiteSpace(unit) ? null : unit, role));
+        }
+        return new UpdateActions(rows, revokes.Select(r => (r.Item1, r.Item2)).ToList(), held, done, notes);
+    }
+
+    /// <summary>
+    /// The saved baseline after an update: <paramref name="then"/> with ONLY the players the update settled brought
+    /// up to date. Everything not sent (the map, the briefing, an unticked change) stays as it was, so the next
+    /// list still shows it.
+    /// </summary>
+    public static SentState Settle(SentState then, SentState now, IEnumerable<string> doneKeys)
+    {
+        Dictionary<string, SentPlayer> players = then.Players.ToDictionary(p => p.Email);
+        Dictionary<string, SentPlayer> after = now.Players.ToDictionary(p => p.Email);
+        foreach (string key in doneKeys)
+        {
+            (string kind, string email) = Split(key);
+            email = email.ToLowerInvariant();
+            if (!RosterKinds.Contains(kind)) continue;
+            if (kind == "remove") { players.Remove(email); continue; }
+            if (!after.TryGetValue(email, out SentPlayer? planned)) continue;
+            if (kind == "add") { players[email] = planned; continue; }
+            if (!players.TryGetValue(email, out SentPlayer? was)) continue;
+            players[email] = kind switch
+            {
+                "move" => was with { Unit = planned.Unit, UnitId = planned.UnitId },
+                "role" => was with { Role = planned.Role },
+                _ => was with { Callsign = planned.Callsign },
+            };
+        }
+        return then with { Players = [.. players.Values.OrderBy(p => p.Email, StringComparer.Ordinal)] };
+    }
+}

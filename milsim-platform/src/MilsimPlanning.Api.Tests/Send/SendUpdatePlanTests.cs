@@ -1,0 +1,124 @@
+using FluentAssertions;
+using MilsimPlanning.Api.Send;
+
+namespace MilsimPlanning.Api.Tests.Send;
+
+/// <summary>
+/// The rules of "Send changes" for players (#1065), as plain functions with no database and no Tracking.
+/// The first test is the board's amber row (G06): RANGER was put in 1-2 Dagger in Planning, and Tracking has him in 1-3 Saber.
+/// </summary>
+public class SendUpdatePlanTests
+{
+    private static readonly Guid Viper = Guid.NewGuid(), Dagger = Guid.NewGuid(), Saber = Guid.NewGuid();
+
+    private static SentPlayer P(string call, string? unit, Guid? id, string role = "Soldier") => new($"{call.ToLowerInvariant()}@example.com", call, unit, id, role);
+
+    private static SentState State(params SentPlayer[] players) => new(
+        "baron@example.com", null, null, null, [], [.. players], ["baron@example.com"], null, "", null, [], [], []);
+
+    private static TrackingMember M(uint wire, string call, string? unit, string role = "Soldier", bool revoked = false, string? email = null) =>
+        new(wire, email ?? $"{call.ToLowerInvariant()}@example.com", false, call, unit, "Player", null, role, null, false, revoked, false, false, false, null, null);
+
+    private static readonly IReadOnlyDictionary<string, string> NoChoices = new Dictionary<string, string>();
+
+    [Fact]
+    public void The_boards_amber_row_names_both_units_and_is_a_conflict_only_when_Tracking_moved_the_player()
+    {
+        SentState then = State(P("RANGER", "1st/1-1 Viper", Viper)), now = State(P("RANGER", "1st/1-2 Dagger", Dagger));
+        List<RosterConflict> c = SendUpdatePlan.FindConflicts(then, now, [M(2, "RANGER", "1st/1-3 Saber")], 1);
+        c.Should().ContainSingle().Which.Title.Should().Be("RANGER: you put them in 1-2 Dagger; in Tracking they are in 1-3 Saber");
+
+        // The controls: still where the send put them, or already where Planning wants them, is no conflict.
+        SendUpdatePlan.FindConflicts(then, now, [M(2, "RANGER", "1st/1-1 Viper")], 1).Should().BeEmpty();
+        SendUpdatePlan.FindConflicts(then, now, [M(2, "RANGER", "1st/1-2 Dagger")], 1).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_role_change_is_sent_with_the_unit_and_callsign_Tracking_has_now()
+    {
+        SentState then = State(P("LYNX", "2nd/2-2 Arrow", Viper)), now = State(P("LYNX", "2nd/2-2 Arrow", Viper, "SquadLeader"));
+        UpdateActions a = SendUpdatePlan.Compute(then, now, [M(3, "LYNX-FIELD", "3rd/3-1 Fox", email: "lynx@example.com")], 1, ["role:lynx@example.com"], NoChoices);
+        TrackingRosterRow row = a.Rows.Should().ContainSingle().Subject;
+        (row.Callsign, row.Unit, row.Role).Should().Be(("LYNX-FIELD", "3rd/3-1 Fox", "SquadLeader"));
+        a.Done.Should().Contain("role:lynx@example.com");
+    }
+
+    [Fact]
+    public void A_clashing_move_is_held_with_no_choice_and_keep_Tracking_writes_no_row()
+    {
+        SentState then = State(P("RANGER", "1st/1-1 Viper", Viper)), now = State(P("RANGER", "1st/1-2 Dagger", Dagger));
+        IReadOnlyList<TrackingMember> roster = [M(2, "RANGER", "1st/1-3 Saber")];
+        string key = "move:ranger@example.com";
+
+        UpdateActions none = SendUpdatePlan.Compute(then, now, roster, 1, [key], NoChoices);
+        none.Rows.Should().BeEmpty();
+        none.Held.Should().ContainSingle();
+        none.Done.Should().NotContain(key, "a held move stays on the list");
+
+        UpdateActions keep = SendUpdatePlan.Compute(then, now, roster, 1, [key], new Dictionary<string, string> { [key] = "tracking" });
+        keep.Rows.Should().BeEmpty();
+        keep.Done.Should().Contain(key);
+
+        UpdateActions use = SendUpdatePlan.Compute(then, now, roster, 1, [key], new Dictionary<string, string> { [key] = "planning" });
+        use.Rows.Should().ContainSingle().Which.Unit.Should().Be("1st/1-2 Dagger");
+        use.Done.Should().Contain(key);
+    }
+
+    [Fact]
+    public void A_revoked_member_is_never_in_a_row_and_a_removal_is_a_revoke()
+    {
+        SentState then = State(P("SAM", "1st", Viper), P("KAI", "1st", Viper)), now = State(P("SAM", "1st", Viper, "SquadLeader"), P("KAI", "1st", Viper, "SquadLeader"));
+        UpdateActions a = SendUpdatePlan.Compute(then, now, [M(2, "SAM", "1st", revoked: true), M(3, "KAI", "1st")], 1,
+            ["role:sam@example.com", "role:kai@example.com"], NoChoices);
+        a.Rows.Should().ContainSingle().Which.Email.Should().Be("kai@example.com", "the control: the member who is in the game does get a row");
+        a.Notes.Should().ContainSingle(n => n.Contains("SAM"));
+
+        UpdateActions gone = SendUpdatePlan.Compute(then, State(), [M(2, "SAM", "1st"), M(3, "KAI", "1st", revoked: true)], 1,
+            ["remove:sam@example.com", "remove:kai@example.com"], NoChoices);
+        gone.Revokes.Should().Equal([(2u, "SAM")]);
+        gone.Done.Should().Contain(["remove:sam@example.com", "remove:kai@example.com"], "Tracking already agrees about KAI");
+        gone.Rows.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void The_owner_is_never_written_or_revoked()
+    {
+        SentState then = State(P("BARON", "1st", Viper)), now = State();
+        UpdateActions a = SendUpdatePlan.Compute(then, now, [M(1, "BARON", "1st", "FactionLeader")], 1, ["remove:baron@example.com"], NoChoices);
+        a.Revokes.Should().BeEmpty();
+        a.Rows.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void The_baseline_moves_only_for_the_keys_that_were_settled()
+    {
+        SentState then = State(P("WREN", "1st/1-1 Viper", Viper), P("LYNX", "2nd/2-2 Arrow", Saber), P("BISHOP", "1st/1-1 Viper", Viper));
+        SentState now = State(P("WREN", "1st/1-2 Dagger", Dagger), P("LYNX", "2nd/2-2 Arrow", Saber, "SquadLeader"), P("NEW", "1st/1-1 Viper", Viper));
+        SentState settled = SendUpdatePlan.Settle(then, now, ["move:wren@example.com", "add:new@example.com", "remove:bishop@example.com"]);
+        settled.Players.Select(p => p.Callsign).Should().BeEquivalentTo("WREN", "LYNX", "NEW");
+        settled.Players.Single(p => p.Callsign == "WREN").UnitId.Should().Be(Dagger);
+        settled.Players.Single(p => p.Callsign == "LYNX").Role.Should().Be("Soldier", "the role change was not settled, so it stays on the list");
+    }
+
+    [Fact]
+    public void The_first_send_into_a_game_never_sends_a_member_who_is_revoked_in_Tracking()
+    {
+        TrackingRosterRow row(string call) => new($"{call}@example.com", call.ToUpperInvariant(), "1st", "Soldier");
+        var merge = TrackingSendPlan.MergeRoster([row("sam"), row("kai"), row("new")], [M(2, "SAM", "elsewhere", revoked: true), M(3, "KAI", "elsewhere")], 1);
+        merge.ToSend.Select(r => r.Email).Should().BeEquivalentTo("kai@example.com", "new@example.com");
+        merge.RevokedSkipped.Should().Be(1);
+    }
+
+    [Fact]
+    public void A_removal_revokes_only_a_member_Planning_sent_never_the_owner_or_one_who_exists_only_in_Tracking()
+    {
+        SentState then = State(P("SAM", "1st", Viper)), now = State();
+        IReadOnlyList<TrackingMember> roster = [M(1, "BARON", "1st", "FactionLeader"), M(2, "SAM", "1st"), M(9, "WALKUP", null)];
+        // The control: SAM is in the baseline, so SAM is revoked.
+        SendUpdatePlan.Compute(then, now, roster, 1, ["remove:sam@example.com"], NoChoices).Revokes.Should().Equal([(2u, "SAM")]);
+        // Forged keys for the owner and for a member Planning never sent: nothing is revoked.
+        UpdateActions a = SendUpdatePlan.Compute(then, now, roster, 1, ["remove:baron@example.com", "remove:walkup@example.com"], NoChoices);
+        a.Revokes.Should().BeEmpty();
+        a.Done.Should().BeEmpty();
+    }
+}

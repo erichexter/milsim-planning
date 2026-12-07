@@ -1,0 +1,124 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using MilsimPlanning.Api.Auth;
+using MilsimPlanning.Api.Data;
+using MilsimPlanning.Api.Data.Entities;
+using MilsimPlanning.Api.Plans;
+using Npgsql;
+
+namespace MilsimPlanning.Api.Send;
+
+/// <summary>What the update dialog needs from Tracking: whether Tracking could be read, and the moves held for a choice.</summary>
+public sealed record UpdateReview(bool Available, string? Reason, IReadOnlyList<RosterConflict> Conflicts);
+
+/// <summary>The body of "Send changes": the ticked keys and, for each conflict, "tracking" or "planning".</summary>
+public sealed record StartUpdateRequest(List<string>? Keys, Dictionary<string, string>? Choices);
+
+/// <summary>
+/// Reads Tracking's roster for G06's conflict row, and starts an update that sends the ticked roster changes (#1065).
+///
+/// <para><b>AN UPDATE IS A SEND JOB.</b> It takes the same one-live-job lock as the first send, so two leaders cannot
+/// send to one game at once, and it has the same log, parts and retry. It runs as the sender's own Tracking token.
+/// It writes into the game the last send made, whoever owns that game now.</para>
+///
+/// <para><b>THE CONFLICT IS CHECKED TWICE.</b> The review here shows the leader the conflicts so they can choose.
+/// The job reads Tracking again when it runs, because a marshal may have moved someone in between, and holds
+/// back any move without a choice. So a screen that was open for an hour cannot undo a field move.</para>
+/// </summary>
+public sealed class SendUpdateService(
+    AppDbContext db, IPlanAccess access, ICurrentUser me, ITrackingApi tracking, SenderTokenService tokens, SendJobService sends,
+    SendJobQueue queue, IActivityLog activity, TimeProvider clock, IConfiguration config)
+{
+    private async Task<(SendJob Last, SentState Then, FactionPlan Plan)> BaselineAsync(Guid planId, CancellationToken ct)
+    {
+        FactionPlan plan = await db.FactionPlans.AsNoTracking().FirstAsync(p => p.Id == planId, ct);
+        SendJob? last = await db.SendJobs.AsNoTracking()
+            .Where(j => j.FactionPlanId == planId && j.State == SendJobState.Done && j.SentSnapshotJson != null && j.TrackingEventId != null)
+            .OrderByDescending(j => j.FinishedAt).FirstOrDefaultAsync(ct);
+        SentState? then = SentState.FromJson(last?.SentSnapshotJson);
+        if (last is null || then is null)
+            throw new ApiProblemException(409, "notSentYet", $"{plan.ShortName ?? plan.SideName} has not been sent yet. Send the side first.");
+        return (last, then, plan);
+    }
+
+    /// <summary>The conflicts, for the dialog. It reads Tracking with the caller's own access, and says so when it cannot.</summary>
+    public async Task<UpdateReview> ReviewAsync(Guid planId, CancellationToken ct)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        FactionPlan plan = await db.FactionPlans.AsNoTracking().FirstAsync(p => p.Id == planId, ct);
+        SendJob? last = await db.SendJobs.AsNoTracking()
+            .Where(j => j.FactionPlanId == planId && j.State == SendJobState.Done && j.SentSnapshotJson != null && j.TrackingEventId != null)
+            .OrderByDescending(j => j.FinishedAt).FirstOrDefaultAsync(ct);
+        SentState? then = SentState.FromJson(last?.SentSnapshotJson);
+        if (last is null || then is null) return new UpdateReview(false, null, []);
+
+        TrackingToken? token = await tokens.OpenAsync(planId, me.AccountId, ct);
+        if (token is null)
+            return new UpdateReview(false, "Allow Tracking access once in Send to Tracking. Then we can read the roster in Tracking and show field moves.", []);
+        try
+        {
+            IReadOnlyList<TrackingMember> roster = await tracking.GetRosterAsync(token.Value, last.TrackingEventId!.Value, ct);
+            SentState now = await SentState.BuildAsync(db, plan, then.SenderEmail, ct);
+            return new UpdateReview(true, null, SendUpdatePlan.FindConflicts(then, now, roster, last.SenderWireId is { } w ? (uint)w : null));
+        }
+        catch (TrackingApiException)
+        {
+            return new UpdateReview(false, "Tracking did not answer, so field moves cannot be checked now. The send checks again before it writes.", []);
+        }
+    }
+
+    public async Task<SendJobView> StartAsync(Guid planId, StartUpdateRequest req, CancellationToken ct)
+    {
+        if (me.IsApiToken) throw new InteractiveSessionRequiredException();   // an assistant gets this in #1067, through the confirm step
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        if (!config.GetValue("Send:Enabled", false))
+            throw new ApiProblemException(503, "sendNotOpen", "Sending to BLUFOR Tracking is not open yet.");
+
+        SendJob? live = await sends.LiveAsync(planId, ct);
+        if (live is not null) throw await sends.LockedAsync(live, ct);
+
+        (SendJob last, SentState then, FactionPlan plan) = await BaselineAsync(planId, ct);
+        List<string> keys = [.. (req.Keys ?? []).Distinct()];
+        if (keys.Count == 0) throw new ApiProblemException(400, "noChanges", "Tick at least one change to send.");
+
+        // Only changes the list shows now can be sent: a key the list does not have is stale or made up.
+        SentState now = await SentState.BuildAsync(db, plan, then.SenderEmail, ct);
+        Dictionary<string, SendChange> current = SendDiff.Compute(then, now, plan.ShortName ?? plan.SideName).ToDictionary(c => c.Key);
+        if (keys.Any(k => !current.TryGetValue(k, out SendChange? c) || !c.Sendable))
+            throw new ApiProblemException(409, "listChanged", "The list of changes has moved on. Close it and open it again.");
+        if (keys.Any(k => !SendUpdatePlan.IsRosterKey(k)))
+            throw new ApiProblemException(409, "notYet", "Only changes to players can be sent now. Untick the map, briefing, point and start changes.");
+
+        Dictionary<string, string> choices = req.Choices ?? [];
+        if (choices.Any(c => c.Value is not ("tracking" or "planning") || !keys.Contains(c.Key) || !c.Key.StartsWith("move:", StringComparison.Ordinal)))
+            throw new ApiProblemException(400, "badChoice", "Choose Keep Tracking or Use Planning for a move you ticked.");
+
+        await tokens.EnsureAsync(planId, ct);   // the sender's own access, made in this session if there is none (#1049)
+        var job = new SendJob
+        {
+            FactionPlanId = planId,
+            SenderAccountId = me.AccountId,
+            Kind = SendJobKinds.Update,
+            // Into the game the last send made. The owner is who made it, not necessarily who sends this.
+            TrackingEventId = last.TrackingEventId,
+            SenderWireId = last.SenderWireId,
+            State = SendJobState.Queued,
+            UpdateJson = JsonSerializer.Serialize(new UpdateRequest(keys, choices)),
+            CreatedAt = clock.GetUtcNow(),
+        };
+        job.Steps.Add(new SendStep { Key = "roster", Order = 1, State = SendStepState.Pending });
+        db.SendJobs.Add(job);
+        activity.Record(planId, "send.updateStarted", $"{keys.Count} change(s)");
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            db.ChangeTracker.Clear();
+            throw await sends.LockedAsync((await sends.LiveAsync(planId, ct))!, ct);
+        }
+        queue.Enqueue(job.Id);
+        return await sends.ViewAsync(job.Id, ct);
+    }
+}

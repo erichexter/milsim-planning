@@ -3,7 +3,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ACCOUNT, json, renderAt, routeFetch } from '@/test/render'
 import { saveTokens } from '@/lib/session'
-import type { SendChangesView, TrackingStatusView } from '@/lib/api'
+import type { SendChangesView, TrackingStatusView, UpdateReview } from '@/lib/api'
 
 const STATUS: TrackingStatusView = {
   sent: true, stateWord: 'In Tracking', sideName: 'Raven', sentAt: '2026-12-11T18:00:00Z', gameName: 'OP: KESTREL RIDGE', startsAt: '2026-12-12T15:00:00Z',
@@ -28,15 +28,29 @@ const VIEW: SendChangesView = {
   ],
 }
 
-function show(view: Partial<SendChangesView> = {}, status = 200) {
-  vi.spyOn(globalThis, 'fetch').mockImplementation(
+const NO_CONFLICT: UpdateReview = { available: true, reason: null, conflicts: [] }
+/** The board's amber row: WREN was put in 1-2 Dagger in Planning, and Tracking has the player in 1-3 Saber. */
+const CONFLICT: UpdateReview = {
+  available: true, reason: null,
+  conflicts: [{
+    key: 'move:wren', email: 'wren@example.com', callsign: 'WREN', planningUnit: '1st Platoon/1-2 Dagger', trackingUnit: '1st Platoon/1-3 Saber',
+    title: 'WREN: you put them in 1-2 Dagger; in Tracking they are in 1-3 Saber', detail: 'Field moves win until you choose.',
+  }],
+}
+
+function show(view: Partial<SendChangesView> = {}, status = 200, review: UpdateReview = NO_CONFLICT) {
+  const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(
     routeFetch({
       'GET /plan/api/account': () => json(ACCOUNT),
       'GET /plan/api/plans/p1/send/tracking': () => json(STATUS),
       'GET /plan/api/plans/p1/send/changes': () => json({ ...VIEW, ...view }, status),
+      'GET /plan/api/plans/p1/send/changes/review': () => json(review),
+      'POST /plan/api/plans/p1/send/update': () => json({ id: 'j1', state: 'queued', steps: [], log: [] }, 202),
+      'GET /plan/api/plans/p1/send': () => json({ id: 'j1', state: 'queued', mine: true, canRetry: false, senderName: 'BARON', error: null, steps: [], log: [], createdAt: '2026-12-11T18:00:00Z', finishedAt: null }),
     }),
   )
   renderAt('/plans/p1/tracking')
+  return spy
 }
 
 async function open() {
@@ -56,7 +70,9 @@ describe('G06: send changes to Raven\'s game (#1064)', () => {
     expect(await within(dlg).findByRole('heading', { name: 'Send changes to Raven’s game' })).toBeInTheDocument()
     expect(within(dlg).getAllByTestId('change')).toHaveLength(8)
     expect(within(dlg).getAllByRole('checkbox')).toHaveLength(7)
-    expect(within(dlg).getByTestId('send-changes-button')).toHaveTextContent('Send 7 changes')
+    // Only the changes to players send in this release: the move, the role and the removal. The rest show unticked.
+    expect(within(dlg).getByTestId('send-changes-button')).toHaveTextContent('Send 3 changes')
+    expect(within(dlg).getAllByTestId('later')).toHaveLength(4)
     const rename = within(dlg).getByText('Unit renamed: 2-2 Arrow → 2-2 Lance II').closest('li')!
     expect(within(rename).queryByRole('checkbox')).toBeNull()
     expect(rename).toHaveTextContent('Tracking cannot rename a unit yet. Stays in Planning.')
@@ -67,19 +83,56 @@ describe('G06: send changes to Raven\'s game (#1064)', () => {
   it('counts only the ticked changes on the button', async () => {
     show()
     const dlg = await open()
-    await userEvent.click(await within(dlg).findByRole('checkbox', { name: 'AO edge moved 80 m north' }))
+    const ao = await within(dlg).findByRole('checkbox', { name: 'AO edge moved 80 m north' })
+    expect(ao).toBeDisabled()
+    expect(ao).not.toBeChecked()
     await userEvent.click(within(dlg).getByRole('checkbox', { name: 'BISHOP removed' }))
-    expect(within(dlg).getByTestId('send-changes-button')).toHaveTextContent('Send 5 changes')
+    expect(within(dlg).getByTestId('send-changes-button')).toHaveTextContent('Send 2 changes')
   })
 
-  it('does not send in this release: the button is off and says so, and shows no internal labels', async () => {
-    show()
+  it('shows the amber row with both buttons, and holds the move until a leader chooses', async () => {
+    show({}, 200, CONFLICT)
+    const dlg = await open()
+    const row = await within(dlg).findByTestId('conflict')
+    expect(row).toHaveTextContent('WREN: you put them in 1-2 Dagger; in Tracking they are in 1-3 Saber')
+    expect(row).toHaveTextContent('Field moves win until you choose.')
+    expect(within(row).queryByRole('checkbox')).toBeNull()
+    const send = within(dlg).getByTestId('send-changes-button')
+    expect(send).toHaveTextContent('Send 2 changes')   // the held move is not counted
+    await userEvent.click(within(row).getByRole('button', { name: 'Keep Tracking (1-3 Saber)' }))
+    expect(within(row).getByRole('button', { name: 'Use Planning (1-2 Dagger)' })).toHaveAttribute('aria-pressed', 'false')
+    expect(within(dlg).getByTestId('send-changes-button')).toHaveTextContent('Send 3 changes')
+  })
+
+  it('sends only the ticked changes to players, with the choice for the held move, then shows the send', async () => {
+    const spy = show({}, 200, CONFLICT)
+    const dlg = await open()
+    await userEvent.click(await within(dlg).findByRole('button', { name: 'Use Planning (1-2 Dagger)' }))
+    await userEvent.click(within(dlg).getByRole('checkbox', { name: 'BISHOP removed' }))   // unticked: waits
+    await userEvent.click(within(dlg).getByTestId('send-changes-button'))
+    const call = spy.mock.calls.find(([u, i]) => String(u).endsWith('/send/update') && (i as RequestInit | undefined)?.method === 'POST')
+    expect(call).toBeTruthy()
+    expect(JSON.parse((call![1] as RequestInit).body as string)).toEqual({ keys: ['move:wren', 'role:lynx'], choices: { 'move:wren': 'planning' } })
+  })
+
+  it('does not send with nothing ticked, and shows no internal labels', async () => {
+    show({ changes: [row('ao', 'ao', 'AO edge moved 80 m north')], count: 1 })
     const dlg = await open()
     await within(dlg).findAllByTestId('change')
-    const send = within(dlg).getByTestId('send-changes-button')
-    expect(send).toBeDisabled()
-    expect(send).toHaveAttribute('title', 'Sending changes opens in a later release')
+    expect(within(dlg).getByTestId('send-changes-button')).toBeDisabled()
     expect(dlg.textContent).not.toMatch(/#\d{3,}|Sonnet|TODO/)
+  })
+
+  it('does not read Tracking when nobody moved, and says when it could not', async () => {
+    show({ changes: [row('role:lynx', 'role', 'LYNX: Player → Squad leader')], count: 1 })
+    const spy = vi.mocked(globalThis.fetch)
+    await within(await open()).findAllByTestId('change')
+    expect(spy.mock.calls.some(([u]) => String(u).includes('/changes/review'))).toBe(false)
+  })
+
+  it('tells a leader whose Tracking access is missing why field moves are not shown', async () => {
+    show({}, 200, { available: false, reason: 'Allow Tracking access once in Send to Tracking. Then we can read the roster in Tracking and show field moves.', conflicts: [] })
+    expect(await within(await open()).findByTestId('review-unavailable')).toHaveTextContent('Allow Tracking access once')
   })
 
   it('names the leader who holds the send lock', async () => {

@@ -357,10 +357,10 @@ public sealed class SendJobService(
             "Tracking access for sending is made in the web app, not by an assistant. Ask the person to open Send to Tracking " +
             "for this side in the web app and allow it once, then call this again.");
 
-    private Task<SendJob?> LiveAsync(Guid planId, CancellationToken ct) =>
+    internal Task<SendJob?> LiveAsync(Guid planId, CancellationToken ct) =>
         db.SendJobs.AsNoTracking().FirstOrDefaultAsync(j => j.FactionPlanId == planId && j.State != SendJobState.Done, ct);
 
-    private async Task<ApiProblemException> LockedAsync(SendJob live, CancellationToken ct)
+    internal async Task<ApiProblemException> LockedAsync(SendJob live, CancellationToken ct)
     {
         string name = await SenderNameAsync(live.FactionPlanId, live.SenderAccountId, ct);
         bool mine = live.SenderAccountId == me.AccountId;
@@ -370,7 +370,7 @@ public sealed class SendJobService(
         return new ApiProblemException(409, "sendInProgress", message);
     }
 
-    private async Task<SendJobView> ViewAsync(Guid jobId, CancellationToken ct)
+    internal async Task<SendJobView> ViewAsync(Guid jobId, CancellationToken ct)
     {
         SendJob job = await db.SendJobs.AsNoTracking().Include(j => j.Steps).Include(j => j.Log).FirstAsync(j => j.Id == jobId, ct);
         SendScheduleView? schedule = null;
