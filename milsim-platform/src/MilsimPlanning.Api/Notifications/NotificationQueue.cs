@@ -43,6 +43,19 @@ public sealed record TakeoverRequestedJob(
     string SideName,
     DateTimeOffset AutoApproveAt) : NotificationJob;
 
+/// <summary>
+/// The side's link, sent to the people an import just added (boards C03 and R04).
+///
+/// <para>Queued ONLY when the leader ticked "Email them the link now", which both boards draw
+/// unticked. <see cref="RecipientEmails"/> is fixed when the job is made, so a roster that changes
+/// while the queue drains cannot widen the mail-out.</para>
+/// </summary>
+public sealed record ImportInviteJob(
+    string SideName,
+    string EventName,
+    string JoinUrl,
+    IReadOnlyList<string> RecipientEmails) : NotificationJob;
+
 public interface INotificationQueue
 {
     ValueTask EnqueueAsync(NotificationJob job, CancellationToken ct = default);
