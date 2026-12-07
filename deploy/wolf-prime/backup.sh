@@ -21,12 +21,17 @@ PGC="${PLANNING_PG_CONTAINER:-blufor-planning-planning-pg-1}"
 PGUSER="${PLANNING_PG_USER:-planning}"
 PGDB="${PLANNING_PG_DB:-planning}"
 FILES_DIR="${PLANNING_FILES_DIR:-/srv/blufor-planning/files}"
+KEYS_DIR="${PLANNING_KEYS_DIR:-/srv/blufor-planning/keys}"
 # The NAS is the cifs mount at /data/docker/volumes/hex-data/_data on wolf-prime -- NOT
 # /mnt/hex-data, which does not exist there. A default that points at a path which is merely absent
 # would be caught by the mount check below; one that points at a path which exists on the root disk
 # would not, which is why the default names the real thing.
 NAS="${PLANNING_NAS_DIR:-/data/docker/volumes/hex-data/_data/backups/blufor-planning}"
 KEEP="${PLANNING_BACKUP_KEEP:-14}"
+# The Data Protection key ring goes to its OWN folder, a sibling of $NAS and not inside it (M1c review B1).
+# It is a secret: whoever holds both the database dump and the ring can open every sender's Tracking
+# token. Keeping them in different places means a leaked database backup alone opens nothing.
+NAS_KEYS="${PLANNING_KEYS_NAS_DIR:-$(dirname "$NAS")/blufor-planning-keys}"
 
 # How to shout. Left as a hook rather than wired to one notifier: this script should not decide
 # what the fleet uses, and a wrong guess here is an alert nobody receives. Unset means stderr,
@@ -161,6 +166,29 @@ if [ -d "$FILES_DIR" ]; then
   log "uploads mirrored: $(du -sh "$NAS/files" | cut -f1)"
 else
   log "no uploads directory at $FILES_DIR; skipping"
+fi
+
+# ── 2b. The key ring ───────────────────────────────────────────────────────────────────────────
+#
+# Without it every stored sender token is unreadable after a restore, and every scheduled send goes on
+# hold. NO --delete, on purpose: an old key may still open an old token, so a key that vanished from the
+# source must stay in the backup. Mode 700 because it is a secret. The folder holds nothing until the
+# first sender token is sealed, so an empty source is normal and is not an error.
+if [ -d "$KEYS_DIR" ]; then
+  mkdir -p "$NAS_KEYS" && chmod 700 "$NAS_KEYS"
+  # Never inside the database backup folder: that is the point of the separate place.
+  case "$(realpath -m "$NAS_KEYS")/" in
+    "$(realpath -m "$NAS")"/*) alert "$NAS_KEYS is inside $NAS; the key ring must be kept apart from the database dumps"; exit 5 ;;
+  esac
+  rsync -a --numeric-ids "$KEYS_DIR/" "$NAS_KEYS/" \
+    || { alert "rsync of the key ring $KEYS_DIR failed"; exit 5; }
+  chmod 700 "$NAS_KEYS"   # rsync -a copied the source folder's mode onto it
+  # Read it back: every key file in the source must now be in the copy.
+  missing="$(cd "$KEYS_DIR" && find . -type f ! -name '.probe*' ! -name '.publish-probe' | while read -r f; do [ -f "$NAS_KEYS/$f" ] || echo "$f"; done)"
+  [ -z "$missing" ] || { alert "the key ring copy is missing: $missing"; exit 5; }
+  log "key ring mirrored to $NAS_KEYS ($(find "$NAS_KEYS" -type f | wc -l) files)"
+else
+  log "no key folder at $KEYS_DIR; skipping"
 fi
 
 # ── 3. Retention ───────────────────────────────────────────────────────────────────────────────

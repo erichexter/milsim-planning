@@ -75,4 +75,37 @@ public class SideSizeAgreesTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
         fromRecruiting.Should().Be(fromRoster, "one side has one size");
         fromRecruiting.Should().Be(1, "the control: the real player is still counted");
     }
+
+    [Fact]
+    public async Task Waiting_waitlisted_and_declined_rows_are_not_on_the_side_on_any_screen()
+    {
+        /* M6 (#1229): the roster counted every row with an email, so one held, one declined, one
+         * waiting and one waitlisted read "4 on the side" there and "1" on recruiting. */
+        await _f.AddRosterRowAsync(_planId, "held@example.com", "Held");
+        foreach ((string email, RosterStatus status) in new[]
+        {
+            ("wait@example.com", RosterStatus.WaitingForApproval),
+            ("list@example.com", RosterStatus.Waitlisted),
+            ("no@example.com", RosterStatus.Lapsed),
+        })
+        {
+            Guid id = await _f.AddRosterRowAsync(_planId, email, email);
+            await _f.DbAsync(async db =>
+            {
+                (await db.EventPlayers.FindAsync(id))!.Status = status;
+                return await db.SaveChangesAsync();
+            });
+        }
+
+        JsonElement recruiting = await _owner.Client.GetFromJsonAsync<JsonElement>($"api/plans/{_planId}/recruiting");
+        JsonElement roster = await _owner.Client.GetFromJsonAsync<JsonElement>($"api/plans/{_planId}/roster");
+        JsonElement overview = await _owner.Client.GetFromJsonAsync<JsonElement>($"api/plans/{_planId}/overview");
+
+        int fromRoster = roster.GetProperty("counts").GetProperty("onTheSide").GetInt32();
+        fromRoster.Should().Be(recruiting.GetProperty("onTheSide").GetInt32());
+        fromRoster.Should().Be(overview.GetProperty("counts").GetProperty("signedUp").GetInt32());
+        fromRoster.Should().Be(1, "control: the held row is still counted");
+        roster.GetProperty("counts").GetProperty("all").GetInt32().Should().Be(4,
+            "the tab total still lists every row");
+    }
 }

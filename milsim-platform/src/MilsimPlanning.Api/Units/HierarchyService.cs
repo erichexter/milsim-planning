@@ -101,6 +101,70 @@ public sealed class HierarchyService(AppDbContext db, IPlanAccess access, ICurre
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>
+    /// Make a player a squad leader, a platoon leader or a plain player (#1247, review B2).
+    ///
+    /// <para>THIS IS THE ONLY WAY A REAL PERSON BECOMES A LEADER. <see cref="EventPlayer.UnitRole"/> is what
+    /// <see cref="PlanAccess"/> reads to give the leader's rights, what the briefing's "Leaders" audience
+    /// reads, and what the send turns into the Tracking role. Before this, only the dev seed and the test
+    /// factory set it, so the tests were green and no real squad leader existed.</para>
+    ///
+    /// <para>A squad leader must be in a squad, and a platoon leader must be in a platoon. A unit has one
+    /// leader: naming a new one makes the old one a plain player, so the unit never shows two "leaders".</para>
+    /// </summary>
+    public async Task SetPlayerUnitRoleAsync(Guid planId, Guid playerId, SetPlayerUnitRoleRequest request, CancellationToken ct = default)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        EventPlayer player = await PlayerAsync(planId, playerId, ct);
+        await ApplyUnitRoleAsync(planId, player, ParseUnitRole(request.UnitRole), ct);
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>"Player", "SquadLeader" or "PlatoonLeader", any case. Anything else is refused, never guessed.</summary>
+    public static UnitRole ParseUnitRole(string? value)
+    {
+        string text = (value ?? "").Replace(" ", "").Replace("_", "").Replace("-", "");
+        if (Enum.TryParse(text, ignoreCase: true, out UnitRole role) && Enum.IsDefined(role) && !int.TryParse(text, out _))
+            return role;
+        throw Problems.Invalid("badUnitRole", "The unit role must be player, squadLeader or platoonLeader.");
+    }
+
+    /// <summary>Checks the player's place fits the role, demotes the unit's old leader, then sets the role. Does not save.</summary>
+    private async Task ApplyUnitRoleAsync(Guid planId, EventPlayer player, UnitRole role, CancellationToken ct)
+    {
+        if (role == UnitRole.SquadLeader)
+        {
+            if (player.SquadId is not { } squadId)
+                throw Problems.Invalid("leaderNeedsUnit", $"{player.Name} is not in a squad. Move them into a squad first.");
+            List<EventPlayer> others = await db.EventPlayers
+                .Where(p => p.FactionPlanId == planId && p.SquadId == squadId && p.Id != player.Id && p.UnitRole == UnitRole.SquadLeader)
+                .ToListAsync(ct);
+            foreach (EventPlayer other in others) other.UnitRole = UnitRole.Player;
+        }
+        else if (role == UnitRole.PlatoonLeader)
+        {
+            if (player.PlatoonId is not { } platoonId)
+                throw Problems.Invalid("leaderNeedsUnit", $"{player.Name} is not in a platoon. Move them into a platoon first.");
+            List<EventPlayer> others = await db.EventPlayers
+                .Where(p => p.FactionPlanId == planId && p.PlatoonId == platoonId && p.Id != player.Id && p.UnitRole == UnitRole.PlatoonLeader)
+                .ToListAsync(ct);
+            foreach (EventPlayer other in others) other.UnitRole = UnitRole.Player;
+        }
+
+        player.UnitRole = role;
+        activity.Record(planId, "player.unitRoleSet", $"{player.Name}: {role}");
+    }
+
+    /// <summary>
+    /// A leader who is moved out of the unit they lead stops leading it. Without this, a squad leader
+    /// dragged to another squad would keep the leader's rights, and the squad they left would still show a leader.
+    /// </summary>
+    private static void DropLeadershipIfLeftUnit(EventPlayer player, Guid? oldSquadId, Guid? oldPlatoonId)
+    {
+        if (player.UnitRole == UnitRole.SquadLeader && player.SquadId != oldSquadId) player.UnitRole = UnitRole.Player;
+        if (player.UnitRole == UnitRole.PlatoonLeader && player.PlatoonId != oldPlatoonId) player.UnitRole = UnitRole.Player;
+    }
+
     /// <summary>HIER-03..05: put a player in a squad (and so its platoon), or unassign with null.</summary>
     public async Task AssignSquadAsync(Guid planId, Guid playerId, Guid? squadId, CancellationToken ct = default)
     {
@@ -119,8 +183,10 @@ public sealed class HierarchyService(AppDbContext db, IPlanAccess access, ICurre
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
         EventPlayer player = await PlayerAsync(planId, playerId, ct);
         Platoon? platoon = platoonId is { } id ? await PlatoonAsync(planId, id, ct) : null;
+        Guid? oldSquadId = player.SquadId, oldPlatoonId = player.PlatoonId;
         player.PlatoonId = platoon?.Id;
         player.SquadId = null;
+        DropLeadershipIfLeftUnit(player, oldSquadId, oldPlatoonId);
         activity.Record(planId, "player.assigned", $"{player.Name} → {platoon?.Name ?? "(unassigned)"} HQ");
         await db.SaveChangesAsync(ct);
     }
@@ -161,8 +227,10 @@ public sealed class HierarchyService(AppDbContext db, IPlanAccess access, ICurre
             }
             else
             {
+                Guid? oldSquadId = player.SquadId, oldPlatoonId = player.PlatoonId;
                 player.PlatoonId = platoon!.Id;
                 player.SquadId = null;
+                DropLeadershipIfLeftUnit(player, oldSquadId, oldPlatoonId);
             }
         }
 
@@ -204,6 +272,8 @@ public sealed class HierarchyService(AppDbContext db, IPlanAccess access, ICurre
             foreach (SetUnitsSquad s in p.Squads ?? [])
                 if (s.Id is { } sid && !existingSquads.ContainsKey(sid)) throw Problems.NotFound("squad");
         }
+
+        (var leaders, Dictionary<Guid, EventPlayer> leaderRows) = await ResolveLeadersAsync(planId, platoons, ct);
 
         // Delete platoons the caller left out. The cascade removes their squads and frees their players.
         var keptPlatoonIds = platoons.Where(p => p.Id is not null).Select(p => p.Id!.Value).ToHashSet();
@@ -254,9 +324,113 @@ public sealed class HierarchyService(AppDbContext db, IPlanAccess access, ICurre
             }
         }
 
+        foreach (var l in leaders) await ApplyUnitRoleAsync(planId, leaderRows[l.PlayerId], l.Role, ct);
+
         activity.Record(planId, "units.set", $"{platoons.Count} platoons");
         await db.SaveChangesAsync(ct);
         return await GetRosterHierarchyAsync(planId, ct);
+    }
+
+    /// <summary>
+    /// The leaders a <c>set_units</c> call names, checked: each must already be in the unit they lead
+    /// (set_units moves nobody), and a new unit has nobody yet. Shared by the real call and by the
+    /// assistant's preview, so the preview refuses exactly what the call would.
+    /// </summary>
+    private async Task<(List<(Guid PlayerId, UnitRole Role, Guid? SquadId, Guid? PlatoonId)> Leaders, Dictionary<Guid, EventPlayer> Rows)>
+        ResolveLeadersAsync(Guid planId, IReadOnlyList<SetUnitsPlatoon> platoons, CancellationToken ct)
+    {
+        var leaders = new List<(Guid PlayerId, UnitRole Role, Guid? SquadId, Guid? PlatoonId)>();
+        foreach (SetUnitsPlatoon p in platoons)
+        {
+            if (p.LeaderPlayerId is { } plid)
+            {
+                if (p.Id is null) throw Problems.Invalid("leaderNeedsUnit", "A new platoon has no players yet, so it cannot have a leader.");
+                leaders.Add((plid, UnitRole.PlatoonLeader, null, p.Id));
+            }
+            foreach (SetUnitsSquad s in p.Squads ?? [])
+            {
+                if (s.LeaderPlayerId is not { } slid) continue;
+                if (s.Id is null) throw Problems.Invalid("leaderNeedsUnit", "A new squad has no players yet, so it cannot have a leader.");
+                leaders.Add((slid, UnitRole.SquadLeader, s.Id, null));
+            }
+        }
+        List<Guid> leaderIds = leaders.Select(l => l.PlayerId).Distinct().ToList();
+        Dictionary<Guid, EventPlayer> leaderRows = await db.EventPlayers
+            .Where(ep => ep.FactionPlanId == planId && leaderIds.Contains(ep.Id))
+            .ToDictionaryAsync(ep => ep.Id, ct);
+        foreach (var l in leaders)
+        {
+            if (!leaderRows.TryGetValue(l.PlayerId, out EventPlayer? row)) throw Problems.NotFound("player");
+            bool inUnit = l.Role == UnitRole.SquadLeader ? row.SquadId == l.SquadId : row.PlatoonId == l.PlatoonId;
+            if (!inUnit) throw Problems.Invalid("leaderNotInUnit", $"{row.Name} is not in that unit. Move them in first.");
+        }
+
+        return (leaders, leaderRows);
+    }
+
+    /// <summary>Who gains or loses a unit role (and so leader access).</summary>
+    public sealed record RoleChange(Guid PlayerId, string Name, string? Callsign, string From, string To);
+
+    /// <summary>
+    /// The unit-role changes a <c>set_units</c> call WOULD make, without making them (#1247, BUILD-PLAN 3.3).
+    /// A new leader also replaces the unit's old one, so the old one is listed as losing the role.
+    /// </summary>
+    public async Task<List<RoleChange>> PreviewSetUnitsRolesAsync(Guid planId, IReadOnlyList<SetUnitsPlatoon> platoons, CancellationToken ct = default)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        (var leaders, Dictionary<Guid, EventPlayer> rows) = await ResolveLeadersAsync(planId, platoons ?? [], ct);
+        var final = new Dictionary<Guid, UnitRole>();
+        foreach (var l in leaders)
+        {
+            EventPlayer row = rows[l.PlayerId];
+            final[row.Id] = l.Role;
+            List<EventPlayer> displaced = await db.EventPlayers
+                .Where(p => p.FactionPlanId == planId && p.Id != row.Id && p.UnitRole == l.Role
+                            && (l.Role == UnitRole.SquadLeader ? p.SquadId == l.SquadId : p.PlatoonId == l.PlatoonId))
+                .ToListAsync(ct);
+            foreach (EventPlayer d in displaced) { final.TryAdd(d.Id, UnitRole.Player); rows.TryAdd(d.Id, d); }
+        }
+        return final.Where(f => rows[f.Key].UnitRole != f.Value)
+            .Select(f => new RoleChange(f.Key, rows[f.Key].Name, rows[f.Key].Callsign, rows[f.Key].UnitRole.ToString(), f.Value.ToString()))
+            .ToList();
+    }
+
+    /// <summary>
+    /// The unit-role changes a <c>move_player</c> call WOULD make, without making them: the player's own
+    /// (a named role, or a leader dropped because they leave their unit) and the old leader a new one replaces.
+    /// Mirrors <see cref="MoveToSquadAsync"/>, <see cref="AssignToPlatoonAsync"/> and <see cref="ApplyUnitRoleAsync"/>.
+    /// </summary>
+    public async Task<List<RoleChange>> PreviewMoveRolesAsync(Guid planId, Guid playerId, Guid? toSquadId, Guid? toPlatoonId, string? unitRole, CancellationToken ct = default)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        EventPlayer player = await PlayerAsync(planId, playerId, ct);
+        Guid? squadId = null, platoonId = null;
+        if (toSquadId is { } sid) { Squad sq = await SquadAsync(planId, sid, ct); squadId = sq.Id; platoonId = sq.PlatoonId; }
+        else if (toPlatoonId is { } pid) { platoonId = (await PlatoonAsync(planId, pid, ct)).Id; }
+
+        UnitRole from = player.UnitRole, to = from;
+        if (to == UnitRole.SquadLeader && squadId != player.SquadId) to = UnitRole.Player;
+        if (to == UnitRole.PlatoonLeader && platoonId != player.PlatoonId) to = UnitRole.Player;
+        if (unitRole is not null)
+        {
+            to = ParseUnitRole(unitRole);
+            if (to == UnitRole.SquadLeader && squadId is null)
+                throw Problems.Invalid("leaderNeedsUnit", $"{player.Name} is not in a squad. Move them into a squad first.");
+            if (to == UnitRole.PlatoonLeader && platoonId is null)
+                throw Problems.Invalid("leaderNeedsUnit", $"{player.Name} is not in a platoon. Move them into a platoon first.");
+        }
+
+        var changes = new List<RoleChange>();
+        if (from != to) changes.Add(new RoleChange(player.Id, player.Name, player.Callsign, from.ToString(), to.ToString()));
+        if (to is UnitRole.SquadLeader or UnitRole.PlatoonLeader)
+        {
+            List<EventPlayer> displaced = await db.EventPlayers
+                .Where(p => p.FactionPlanId == planId && p.Id != player.Id && p.UnitRole == to
+                            && (to == UnitRole.SquadLeader ? p.SquadId == squadId : p.PlatoonId == platoonId))
+                .ToListAsync(ct);
+            changes.AddRange(displaced.Select(d => new RoleChange(d.Id, d.Name, d.Callsign, d.UnitRole.ToString(), nameof(UnitRole.Player))));
+        }
+        return changes;
     }
 
     /// <summary>HIER-06: the side's units and who is in them. Anyone on the side may look.</summary>
@@ -276,7 +450,7 @@ public sealed class HierarchyService(AppDbContext db, IPlanAccess access, ICurre
             .OrderBy(p => p.Name)
             .ToListAsync(ct);
 
-        static PlayerDto Dto(EventPlayer p) => new(p.Id, p.Name, p.Callsign, p.TeamAffiliation, p.Role);
+        static PlayerDto Dto(EventPlayer p) => new(p.Id, p.Name, p.Callsign, p.TeamAffiliation, p.Role, p.UnitRole.ToString());
 
         List<PlatoonDto> platoonDtos = platoons.Select(p => new PlatoonDto(
             p.Id,
@@ -323,8 +497,10 @@ public sealed class HierarchyService(AppDbContext db, IPlanAccess access, ICurre
         Squad? old = player.SquadId is { } oldId
             ? await db.Squads.AsNoTracking().Include(s => s.Platoon).FirstOrDefaultAsync(s => s.Id == oldId, ct)
             : null;
+        Guid? oldPlatoonId = player.PlatoonId;
         player.SquadId = squad?.Id;
         player.PlatoonId = squad?.PlatoonId;
+        DropLeadershipIfLeftUnit(player, old?.Id, oldPlatoonId);
 
         /* A leader moves unclaimed places between squads all the time: that is how a side is built
          * before anybody signs in. What cannot happen is TELLING them about it, so the move is

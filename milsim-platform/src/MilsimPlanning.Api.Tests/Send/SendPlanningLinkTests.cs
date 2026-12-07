@@ -19,7 +19,8 @@ namespace MilsimPlanning.Api.Tests.Send;
 public class SendPlanningLinkTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture>
 {
     private const string Meta = """{"apiVersion":"1.0.4","features":["me","joinCodes.kind"{0}]}""";
-    private const string Real = "https://blufor.hexception.com";
+    // The value in deploy/wolf-prime/compose.yml. It ends in /plan; a root address here hid #1270.
+    private const string Real = "https://blufor.hexception.com/plan";
 
     private async Task<(PlanningApiFactory F, FakeTrackingGame Game, Guid PlanId, Guid EventId)> FirstSendAsync(bool feature, string baseUrl)
     {
@@ -55,7 +56,7 @@ public class SendPlanningLinkTests(PostgreSqlFixture pg) : IClassFixture<Postgre
         await using var cleanup = f;
         var link = game.PlanningOf(eventId);
         link["planningEventId"].Should().Be(planId.ToString());
-        link["planningUrl"].Should().Be($"{Real}/plan/plans/{planId}");
+        link["planningUrl"].Should().Be($"{Real}/plans/{planId}");
         link["planningSide"].Should().Be("Raven");
         link["planningEventName"].Should().NotBeNullOrWhiteSpace();
     }
@@ -98,7 +99,7 @@ public class SendPlanningLinkTests(PostgreSqlFixture pg) : IClassFixture<Postgre
         // Control: the right prefix passes the check and is sent.
         server.On("POST events", 201, TrackingFixtures.Created);
         await api.CreateEventAsync(new TrackingToken("bft_x"), new("OP", null, DateTimeOffset.UtcNow.AddDays(1),
-            Link: link with { Url = Real + "/plan/plans/x" }), default);
+            Link: link with { Url = Real + "/plans/x" }), default);
         server.Requests.Single().Body.Should().Contain("\"planningUrl\":\"https://blufor.hexception.com/plan/plans/x\"");
     }
 }

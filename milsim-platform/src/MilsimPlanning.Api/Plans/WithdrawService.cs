@@ -3,6 +3,7 @@ using MilsimPlanning.Api.Announcements;
 using MilsimPlanning.Api.Auth;
 using MilsimPlanning.Api.Data;
 using MilsimPlanning.Api.Data.Entities;
+using MilsimPlanning.Api.Files;
 using MilsimPlanning.Api.Send;
 
 namespace MilsimPlanning.Api.Plans;
@@ -36,7 +37,7 @@ public sealed record WithdrawResult(bool GameEnded, bool OrderPosted, bool LinkC
 /// </summary>
 public sealed class WithdrawService(
     AppDbContext db, IPlanAccess access, ICurrentUser me, ITrackingApi tracking, SenderTokenService tokens,
-    AnnouncementService announcements, IActivityLog activity, TimeProvider clock)
+    AnnouncementService announcements, IActivityLog activity, TimeProvider clock, UploadSlotService slots)
 {
     public async Task<WithdrawView> ViewAsync(Guid planId, CancellationToken ct)
     {
@@ -184,7 +185,10 @@ public sealed class WithdrawService(
         if (await db.SenderTokens.AnyAsync(t => t.FactionPlanId == planId && t.RevokedAt == null, ct))
             throw new ApiProblemException(409, "coLeaderAccessLive", "A co-leader still has Tracking access for this side. Ask them to remove it, then delete the plan.");
 
+        IReadOnlyList<string> held = await slots.KeysHeldByAsync(planId, ct);
         db.FactionPlans.Remove(plan);
         await db.SaveChangesAsync(ct);
+        // The rows cascade away; the files do not (#1252). After the save, so a failed delete keeps its files.
+        await slots.DeletePlanFilesAsync(planId, held, ct);
     }
 }
