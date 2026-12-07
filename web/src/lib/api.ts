@@ -127,6 +127,8 @@ export interface Account {
   emailConfirmedAt: string | null
   createdAt: string
   via: string
+  /** Does My plans have anything for this account? Lets the page pick O02 before the plans arrive (#1133). */
+  hasAnyPlan: boolean
 }
 
 /** One side the account leads, and what happens to it on delete (S01). */

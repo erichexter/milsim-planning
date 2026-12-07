@@ -117,6 +117,43 @@ public class PlanAccessTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
             .Select(p => p.GetProperty("id").GetGuid()).Should().Contain(planId);
     }
 
+    /// <summary>
+    /// #1133: the account says whether My plans has anything, so a new account sees O02 with no flash.
+    /// The flag must give the same answer as the list for every way a plan reaches a person, or the
+    /// wrong first screen shows. Each case reads both and compares; the new account is the control.
+    /// </summary>
+    [Fact]
+    public async Task The_account_says_whether_the_person_has_any_plan_in_step_with_the_list()
+    {
+        static async Task<(bool Flag, int Listed)> ReadAsync(HttpClient c)
+        {
+            bool flag = (await c.GetFromJsonAsync<JsonElement>("api/account")).GetProperty("hasAnyPlan").GetBoolean();
+            JsonElement l = await c.GetFromJsonAsync<JsonElement>("api/plans");
+            return (flag, l.GetProperty("lead").GetArrayLength() + l.GetProperty("helpPlan").GetArrayLength() + l.GetProperty("playIn").GetArrayLength());
+        }
+
+        (_, _, HttpClient owner, _) = await _f.NewUserAsync();
+        Guid planId = await CreateAsync(owner);
+        (_, _, HttpClient fresh, _) = await _f.NewUserAsync();
+        (Guid coId, _, HttpClient co, _) = await _f.NewUserAsync();
+        await AddStaffAsync(planId, coId, StaffRole.CoLeader);
+        (Guid pid, string pemail, HttpClient player, _) = await _f.NewUserAsync();
+        await AddRosterAsync(planId, pemail, accountId: pid);
+
+        (bool flag, int listed) = await ReadAsync(fresh);
+        (flag, listed).Should().Be((false, 0), "a new account has no plan: this is the first-run control");
+        (flag, listed) = await ReadAsync(owner);
+        (flag, listed).Should().Be((true, 1));
+        (flag, listed) = await ReadAsync(co);
+        (flag, listed).Should().Be((true, 1));
+        // A roster row with an unconfirmed email is not a plan yet, in the flag or in the list.
+        (flag, listed) = await ReadAsync(player);
+        (flag, listed).Should().Be((false, 0));
+        await _f.ConfirmEmailAsync(player, pemail);
+        (flag, listed) = await ReadAsync(player);
+        (flag, listed).Should().Be((true, 1));
+    }
+
     [Fact]
     public async Task Players_and_unit_leaders_can_read_but_not_edit_or_see_staff()
     {

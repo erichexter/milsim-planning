@@ -76,6 +76,7 @@ export const ACCOUNT = {
   emailConfirmedAt: '2026-12-01T00:00:00Z',
   createdAt: '2026-04-01T00:00:00Z',
   via: 'web',
+  hasAnyPlan: true,
 }
 
 /** A fetch stub that answers by URL; unknown URLs fail the test loudly. */

@@ -42,7 +42,9 @@ describe('invitations on My plans', () => {
     )
     renderAt('/plans')
 
-    expect(await screen.findByRole('heading', { name: 'My plans' })).toBeInTheDocument()
+    /* An account with no plans lands on O02, not on the list. This used to wait for the "My plans" heading,
+     * which only showed while the plans were still loading (#1133). */
+    expect(await screen.findByTestId('first-run')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Invitations' })).not.toBeInTheDocument()
   })
 

@@ -210,6 +210,64 @@ test('an account with a plan still lands on My plans, not on the first run', asy
   await expect(page.getByRole('heading', { name: /^Sides I lead · \d+$/ })).toBeVisible()
 })
 
+/* #1133: HOLD the plans request open and read the page, as the issue measured it. A new account must see
+ * O02 and never the "My plans" heading or the tabs; an account with plans must see O04 with them. */
+async function holdPlans(page: import('@playwright/test').Page) {
+  let release: () => void = () => {}
+  const gate = new Promise<void>((r) => { release = r })
+  let held = 0
+  await page.route('**/plan/api/plans', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue()
+    held++
+    await gate
+    await route.continue()
+  })
+  return { release, held: () => held }
+}
+
+test('a new account never sees the My plans heading or tabs while the plans load (#1133)', async ({ page, request }) => {
+  const email = `no-flash-${Date.now()}@example.com`
+  const plans = await holdPlans(page)
+  await signIn(page, email, 'smoke-test-password')
+  await expect(page.getByRole('heading', { name: 'Account made' })).toBeVisible()
+  await page.getByLabel('Name').fill('Jordan Fry')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+  let code = ''
+  await expect(async () => {
+    const mails = await (await request.get(`/plan/api/dev/outbox?to=${encodeURIComponent(email)}`)).json()
+    code = (mails[0]?.text.match(/(\d{3}) (\d{3})/) ?? []).slice(1).join('')
+    expect(code).toHaveLength(6)
+  }).toPass()
+  await page.getByLabel('Digit 1').click()
+  await page.keyboard.insertText(code)
+  await page.getByRole('button', { name: 'Confirm' }).click()
+  await expect(page.getByRole('heading', { name: 'Email confirmed' })).toBeVisible()
+  await page.getByRole('button', { name: 'Continue' }).click()
+
+  // The plans request is held now. O02 must already be up, and the list chrome must never have been.
+  await expect(page.getByTestId('first-run')).toBeVisible()
+  expect(plans.held()).toBeGreaterThan(0)
+  await expect(page.getByRole('heading', { name: 'My plans' })).toHaveCount(0)
+  await expect(page.getByRole('tab')).toHaveCount(0)
+  plans.release()
+  await expect(page.getByTestId('first-run')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'My plans' })).toHaveCount(0)
+})
+
+/* The control: an account with plans, same held request, still gets O04 and not O02. */
+test('an account with plans sees O04 while the plans load (#1133)', async ({ page }) => {
+  const plans = await holdPlans(page)
+  await signIn(page, BARON.email, BARON.password)
+
+  await expect(page.getByRole('heading', { name: 'My plans' })).toBeVisible()
+  await expect(page.getByLabel('Loading your plans')).toBeVisible()
+  expect(plans.held()).toBeGreaterThan(0)
+  await expect(page.getByTestId('first-run')).toHaveCount(0)
+  plans.release()
+  await expect(page.getByRole('heading', { name: /^Sides I lead · \d+$/ })).toBeVisible()
+})
+
 test('offline: the banner shows and Save turns off', async ({ page, context }) => {
   await signIn(page, BARON.email, BARON.password)
   await expect(page).toHaveURL(/\/plan\/plans$/)
