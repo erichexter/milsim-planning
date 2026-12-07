@@ -29,6 +29,13 @@ public enum RosterStatus
 
     /// <summary>They turned the place down, or the offer ran out.</summary>
     Lapsed = 4,
+
+    /// <summary>
+    /// A leader turned them away (#1224, review B1). Separate from <see cref="Lapsed"/> on purpose:
+    /// a lapsed person may join again, but a declined one stays declined, so tapping the join
+    /// link again cannot undo the leader's decision. Holds no place and grants no access.
+    /// </summary>
+    Declined = 5,
 }
 
 /// <summary>
