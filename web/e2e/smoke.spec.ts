@@ -8,11 +8,21 @@ import { ATLAS, BARON, VIPER } from './fixture'
 
 
 
-async function signIn(page: Page, email: string, password: string) {
+/** Fills the sign-in form and presses Continue. It does NOT wait for a session: the A04 tests use it
+ * for wrong passwords, where no token ever comes. */
+async function submitSignIn(page: Page, email: string, password: string) {
   await page.goto('/plan/sign-in')
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Password', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Continue' }).click()
+}
+
+async function signIn(page: Page, email: string, password: string) {
+  await submitSignIn(page, email, password)
+  /* Wait until the sign-in has stored the token. Without this the next page.goto aborts the in-flight
+   * POST /auth/enter (ERR_ABORTED in the CI trace for #1197), the page has no session and lands back on
+   * the sign-in form, and "My plans" never shows. It is a race in the test, not in the app. */
+  await page.waitForFunction(() => !!window.localStorage.getItem('fc_token'))
 }
 
 test('the app is served at /plan with the strict CSP and no inline script', async ({ request }) => {
@@ -291,7 +301,7 @@ test('offline: the banner shows and Save turns off', async ({ page, context }) =
  * These run in the normal CI pass, against the real stack and the fake Tracking.
  */
 test('A04: a wrong password is named, and the account is not revealed as missing', async ({ page }) => {
-  await signIn(page, BARON.email, 'not-the-password')
+  await submitSignIn(page, BARON.email, 'not-the-password')
 
   // Names the account it did not match, so a person who mistyped the EMAIL can see that too.
   await expect(page.getByText(/That password does not match the account for/)).toBeVisible()
@@ -314,7 +324,7 @@ test('A04: too many wrong passwords says how long the pause is', async ({ page }
    * first time because "wrong-1" is seven characters, so the new length check swallowed every
    * attempt and nothing ever locked. The two halves of this issue meet here. */
   for (let attempt = 1; attempt <= 6; attempt++) {
-    await signIn(page, ATLAS.email, `wrong-password-${attempt}`)
+    await submitSignIn(page, ATLAS.email, `wrong-password-${attempt}`)
     await expect(page.getByText(/does not match|Sign-in is paused/)).toBeVisible()
   }
 
