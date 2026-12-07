@@ -71,7 +71,7 @@ public static class SendDiff
             }
             if (was.UnitId != p.UnitId)
                 yield return new SendChange($"move:{p.Email}", "move", $"{p.Callsign}: {Short(was.Unit)} → {Short(p.Unit)} ({side})",
-                    $"The move is made in {side}'s game. Players who move get a message.");
+                    $"The move is made in {side}'s game.");
             if (!string.Equals(was.Role, p.Role, StringComparison.Ordinal))
                 yield return new SendChange($"role:{p.Email}", "role", $"{p.Callsign}: {RoleWord(was.Role)} → {RoleWord(p.Role)}",
                     $"We read {side}'s roster in Tracking first and resend with their current unit and callsign, so only the role changes.");
@@ -102,7 +102,7 @@ public static class SendDiff
         string day(DateOnly d) => d.ToString("ddd MMM d", CultureInfo.InvariantCulture);
         string at = now.StartsAt is { } t ? t.ToString("HH:mm", CultureInfo.InvariantCulture) : "";
         yield return new SendChange("start", "start", $"Start moved: {day(then.StartsOn!.Value)} → {day(now.StartsOn!.Value)}, {at}",
-            $"{side}'s game is rescheduled; its walk-up code moves with it. We offer an announcement draft.");
+            $"{side}'s game is rescheduled; its walk-up code moves with it.");
     }
 
     // ── The AO ──────────────────────────────────────────────────────────────────────────────────
