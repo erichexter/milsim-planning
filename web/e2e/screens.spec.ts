@@ -1,6 +1,5 @@
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
-import { fileURLToPath } from 'node:url'
 import { BARON } from './fixture'
 
 /* THE SCREENSHOT HARNESS (#985).
@@ -78,6 +77,7 @@ const BOARDS: Record<string, string> = {
   P03W: 'p03-raven-full-closed-waiting-mobile-390',
   P03C: 'p03-raven-full-closed-waiting-mobile-390',
   P04: 'p04-you-joined-raven-mobile-390',
+  C04: 'c04-plan-my-side-done-raven-is-ready-desktop-1440',
   MP1: 'mp1-map-raven',
   P05: 'p05-my-assignment-player-home',
   P06: 'p06-my-assignment-player-home',
@@ -1303,6 +1303,60 @@ for (const { w, h } of WIDTHS) {
       await page.evaluate(() => { window.localStorage.clear() })
       await signIn(page, addr('closed'), 'a-long-enough-password')
       if (wanted('P03C')) await shotState('P03C', 'state-closed')
+    })
+
+    test('C04 Raven is ready', async ({ page }) => {
+      test.skip(!wanted('C04'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      /* LAND ON THE APP BEFORE ASKING ITS API ANYTHING: signIn resolves before the session is
+         stored, and a call made too early answers 401 for somebody who is signed in. */
+      await page.goto('/plan/plans')
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+
+      const planId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? null
+      })
+      if (!planId) throw new Error('this account leads no Raven side, so there is no C04 to shoot')
+
+      /* A LEADER ARRIVES AT C04 WITH A LIVE LINK AND AN IMPORT BEHIND THEM. A freshly seeded Raven has
+         neither, so the link card is absent and the claim row has nothing to count. Open the link
+         and paste the names the way C03b does, each only if it is not already there, so a second
+         run changes nothing. */
+      const prepared = await page.evaluate(async (id) => {
+        const token = window.localStorage.getItem('fc_token')
+        const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+        const link = await fetch(`/plan/api/plans/${id}/recruiting/link`, { method: 'POST', headers: auth })
+        if (!link.ok) return `open link: ${link.status}`
+        const seen = (await (await fetch(`/plan/api/plans/${id}/recruiting/places`, { headers: auth })).json()) as
+          { places: { name: string; status: string }[] }
+        const open = new Set(seen.places.filter((x) => x.status.toLowerCase() === 'open').map((x) => x.name.trim().toLowerCase()))
+        const text = 'Omar Haddad\nTom Reed\nSam Patel\nRae Lin'
+        if (text.split('\n').every((n) => open.has(n.trim().toLowerCase()))) return 'ready'
+        const pre = await fetch(`/plan/api/plans/${id}/import/preview-text`, {
+          method: 'POST', headers: auth, body: JSON.stringify({ text }),
+        })
+        if (!pre.ok) return `preview: ${pre.status}`
+        const done = await fetch(`/plan/api/plans/${id}/import/commit`, {
+          method: 'POST', headers: auth, body: JSON.stringify(await pre.json()),
+        })
+        return done.ok ? 'ready' : `commit: ${done.status}`
+      }, planId)
+      if (prepared !== 'ready') throw new Error(`could not prepare Raven for C04: ${prepared}`)
+
+      await page.goto(`/plan/plans/${planId}/ready`)
+      await expect(page.getByTestId('ready')).toBeVisible()
+
+      /* COUNT WHAT IS ON IT. The heading renders before the counts do, so a shot taken early
+         would show "0 on Raven" and look like a fault in the page. */
+      await expect(page.getByTestId('ready-link')).toBeVisible()
+      await expect(page.getByTestId('ready-next')).toBeVisible()
+      const summary = await page.getByTestId('ready-summary').innerText()
+      expect(summary, `the summary should carry real counts, not zeros: ${summary}`).not.toMatch(/^0 on/)
+
+      await shot(page, 'C04', w)
     })
   })
 }

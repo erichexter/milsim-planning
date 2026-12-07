@@ -24,6 +24,7 @@ import { CoLeaderInvitePage } from '@/pages/CoLeaderInvitePage'
 import { FactionSettingsPage } from '@/pages/FactionSettingsPage'
 import { RecruitingPage } from '@/pages/RecruitingPage'
 import { RosterPage } from '@/pages/RosterPage'
+import { ReadyPage } from '@/pages/ReadyPage'
 import { RosterImportPage } from '@/pages/RosterImportPage'
 import { PlanStepPeoplePage } from '@/pages/PlanStepPeoplePage'
 import { OverviewPage } from '@/pages/OverviewPage'
@@ -115,6 +116,9 @@ export const routes: RouteObject[] = [
               /* MP3, the player map view (#1030): anyone on the side; the API filters points and zones
                * by audience, so no guard. */
               { path: 'map/player', element: <PlayerMapPage /> },
+              /* C04 (#1008): where Plan my side ends. Staff only, like the Recruiting page it summarises.
+               * Appended at the END of the group, in issue order. */
+              { path: 'ready', element: <RequireStaff><ReadyPage /></RequireStaff> },
             ],
           },
           /* C03 and C03c (#1001), step 3 of Plan my side. It is a WIZARD step, not a
