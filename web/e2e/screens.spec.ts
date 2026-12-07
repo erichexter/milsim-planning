@@ -94,6 +94,8 @@ const BOARDS: Record<string, string> = {
   H02: 'h02-move-a-player-tap-not-drag-mobile-390',
   H03: 'h03-units-view-only-unit-leader-desktop-1440',
   B01: 'b01-briefing-editor-desktop-1440',
+  B02: 'b02-briefing-player-view-desktop-1440',
+  B03: 'b03-briefing-player-view-mobile-390',
 }
 
 for (const id of ONLY) {
@@ -894,6 +896,43 @@ for (const { w, h } of WIDTHS) {
       await expect(page.getByTestId('unit-card')).toBeVisible()
       if (wanted('P05')) await shot(page, 'P05', w)
       if (wanted('P06')) await shot(page, 'P06', w)
+    })
+
+    /* B02 and B03, the briefing as a player reads it (#1024). The shot needs "changed" markers, which exist only
+     * when a section was published AFTER the reader's last visit. So: make sure the briefing exists (B01's
+     * rows, if the side has none), record a visit, then publish Mission and Schedule again. BARON is staff, so he
+     * opens the reader at /briefing/read; the page is the same one a player gets. */
+    test('B02 B03 briefing player view', async ({ page }) => {
+      test.skip(!wanted('B02') && !wanted('B03'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await page.goto('/plan/plans')
+      const planId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+        const plans = (await (await fetch('/plan/api/plans', { headers: h })).json()) as { lead: { id: string; sideName: string }[] }
+        const id = plans.lead.find((x) => x.sideName.includes('Raven'))?.id ?? plans.lead[0]?.id
+        if (!id) return null
+        const url = `/plan/api/plans/${id}/info-sections`
+        type Row = { id: string; title: string; publishedAt: string | null }
+        let rows = (await (await fetch(url, { headers: h })).json()) as Row[]
+        if (rows.length === 0) {
+          for (const [title, audience] of [['Situation', 'everyone'], ['Mission (OPORD)', 'everyone'], ['Schedule', 'everyone'], ['Comms', 'everyone'], ["Leaders' annex", 'leaders']]) {
+            const made = (await (await fetch(url, { method: 'POST', headers: h, body: JSON.stringify({ title, bodyMarkdown: `${title} for Task Force Raven.`, audience }) })).json()) as { id: string }
+            await fetch(`${url}/${made.id}/publish`, { method: 'POST', headers: h })
+          }
+          rows = (await (await fetch(url, { headers: h })).json()) as Row[]
+        }
+        await fetch(`${url}/visit`, { method: 'POST', headers: h })
+        for (const r of rows.filter((x) => x.title === 'Mission (OPORD)' || x.title === 'Schedule'))
+          await fetch(`${url}/${r.id}/publish`, { method: 'POST', headers: h })
+        return id
+      })
+      if (!planId) throw new Error('this account leads no side, so there is no briefing to shoot')
+      await page.goto(`/plan/plans/${planId}/briefing/read`)
+      await expect(page.getByTestId('briefing-reader')).toBeVisible()
+      await expect(page.getByTestId('briefing-sub')).toContainText('changed since your last visit')
+      if (wanted('B02')) await shot(page, 'B02', w)
+      if (wanted('B03')) await shot(page, 'B03', w)
     })
 
     /* C06 (#1039). The dialog over step 1, as the board draws it. BARON led Raven before (the dev

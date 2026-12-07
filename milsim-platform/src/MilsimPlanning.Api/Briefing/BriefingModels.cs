@@ -45,3 +45,6 @@ public sealed record DownloadUrlResponse(string DownloadUrl);
 
 /// <summary>A stored file to stream back: images inline, everything else as a download.</summary>
 public sealed record StoredFile(Stream Content, string ContentType, string FileName);
+
+/// <summary>When the caller last opened this briefing, or null if they never have (B02, #1024).</summary>
+public sealed record BriefingVisitDto(DateTimeOffset? LastSeenAt);
