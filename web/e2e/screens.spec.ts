@@ -89,6 +89,7 @@ const BOARDS: Record<string, string> = {
   CM1: 'cm1-announcements',
   CM2: 'cm2-radio-raven-nets-channels-conflicts',
   G01: 'g01-send-raven-to-tracking-check-and-preview',
+  G04: 'g04-sending-raven-one-part-failed',
 }
 
 for (const id of ONLY) {
@@ -953,6 +954,27 @@ for (const { w, h } of WIDTHS) {
       await expect(page.getByTestId('preview')).toBeVisible()
       await page.waitForTimeout(500)
       await shot(page, 'G01', w)
+    })
+
+    /* G04, a send that did not finish (#1052). The dev seed has a stopped send on BARON's second plan
+     * (OP: COLD STEEL), so this reads a real job from the API, nothing Tracking-side is needed. */
+    test('G04 send stopped', async ({ page }) => {
+      test.skip(!wanted('G04'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await page.goto('/plan/plans')
+      const planId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+        const body = (await res.json()) as { lead: { id: string; eventName: string }[] }
+        return body.lead.find((x) => x.eventName.includes('COLD STEEL'))?.id ?? null
+      })
+      if (!planId) throw new Error('the dev seed has no OP: COLD STEEL plan, so there is no stopped send to shoot')
+      await page.goto(`/plan/plans/${planId}/send`)
+      await expect(page.getByTestId('send-progress')).toBeVisible()
+      await expect(page.getByTestId('part-points')).toHaveAttribute('data-state', 'failed')
+      await expect(page.getByTestId('retry')).toBeVisible()
+      await page.waitForTimeout(500)
+      await shot(page, 'G04', w)
     })
 
     test('R01 R02 R06 roster', async ({ page }) => {

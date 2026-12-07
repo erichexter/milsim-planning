@@ -16,7 +16,7 @@ public sealed record SendLogView(DateTimeOffset At, string Text);
 
 /// <summary>A send as G04 shows it: its parts in order, its log, and whose it is.</summary>
 public sealed record SendJobView(
-    Guid Id, string State, bool Mine, string SenderName, string? Error,
+    Guid Id, string State, bool Mine, bool CanRetry, string SenderName, string? Error,
     IReadOnlyList<SendStepView> Steps, IReadOnlyList<SendLogView> Log, DateTimeOffset CreatedAt, DateTimeOffset? FinishedAt);
 
 /// <summary>The runner's in-box: ids of jobs to do.</summary>
@@ -101,6 +101,48 @@ public sealed class SendJobService(
         return await ViewAsync(job.Id, ct);
     }
 
+    /// <summary>
+    /// Continues a send that stopped (#1052). ONLY THE SENDER may: the job runs as them, with their token,
+    /// and Tracking made that token's owner the game's owner. A co-leader is told whose it is.
+    ///
+    /// <para>It is the SAME job, so the parts that arrived stay done and the failed part runs again from
+    /// its read-back: nothing is made twice. The sender's access is made sure of first (in this session),
+    /// because "Tracking no longer accepts the sender's access" is one of the ways a send stops, and a
+    /// retry with the same dead token would stop the same way.</para>
+    /// </summary>
+    public async Task<SendJobView> RetryAsync(Guid planId, CancellationToken ct)
+    {
+        if (me.IsApiToken) throw new InteractiveSessionRequiredException();
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        if (!config.GetValue("Send:Enabled", false))
+            throw new ApiProblemException(503, "sendNotOpen", "Sending to BLUFOR Tracking is not open yet.");
+
+        SendJob job = await db.SendJobs.Include(j => j.Steps).Include(j => j.Log)
+            .FirstOrDefaultAsync(j => j.FactionPlanId == planId && j.State != SendJobState.Done, ct)
+            ?? throw new ApiProblemException(409, "nothingToRetry", "There is no send to retry.");
+        if (job.SenderAccountId != me.AccountId)
+        {
+            string name = await SenderNameAsync(planId, job.SenderAccountId, ct);
+            throw new ApiProblemException(403, "notYourSend", $"Only {name} can retry this send, because it runs as {name}.");
+        }
+        if (job.State != SendJobState.Stopped)
+            throw new ApiProblemException(409, "notStopped", "The send is running. Wait for it to stop or finish.");
+
+        await tokens.EnsureAsync(planId, ct);
+        foreach (SendStep step in job.Steps.Where(s => s.State is SendStepState.Failed or SendStepState.Running))
+        {
+            step.State = SendStepState.Pending;
+            step.Error = null;
+        }
+        job.State = SendJobState.Queued;
+        job.Error = null;
+        db.SendLog.Add(new SendLogEntry { SendJobId = job.Id, At = clock.GetUtcNow(), Text = "retry started" });
+        activity.Record(planId, "send.retried");
+        await db.SaveChangesAsync(ct);
+        queue.Enqueue(job.Id);
+        return await ViewAsync(job.Id, ct);
+    }
+
     /// <summary>The live send, else the last one, else none.</summary>
     public async Task<SendJobView?> StatusAsync(Guid planId, CancellationToken ct)
     {
@@ -128,6 +170,7 @@ public sealed class SendJobService(
         SendJob job = await db.SendJobs.AsNoTracking().Include(j => j.Steps).Include(j => j.Log).FirstAsync(j => j.Id == jobId, ct);
         return new SendJobView(
             job.Id, job.State.ToString().ToLowerInvariant(), job.SenderAccountId == me.AccountId,
+            job.State == SendJobState.Stopped && job.SenderAccountId == me.AccountId,
             await SenderNameAsync(job.FactionPlanId, job.SenderAccountId, ct), job.Error,
             job.Steps.OrderBy(s => s.Order).Select(s => new SendStepView(s.Key, SendJobExecutor.Title(s.Key), s.State.ToString().ToLowerInvariant(), s.Detail, s.Error)).ToList(),
             job.Log.OrderBy(l => l.Id).Select(l => new SendLogView(l.At, l.Text)).ToList(), job.CreatedAt, job.FinishedAt);
@@ -135,11 +178,13 @@ public sealed class SendJobService(
 
     private async Task<string> SenderNameAsync(Guid planId, Guid accountId, CancellationToken ct)
     {
-        string? callsign = await db.EventPlayers.AsNoTracking().Where(p => p.FactionPlanId == planId && p.AccountId == accountId && p.Callsign != null)
-            .Select(p => p.Callsign).FirstOrDefaultAsync(ct);
-        if (callsign is not null) return callsign;
         Account? a = await db.Accounts.AsNoTracking().FirstOrDefaultAsync(x => x.Id == accountId, ct);
-        return a?.DisplayName?.Split(' ')[0] ?? a?.Email.Split('@')[0] ?? "Another leader";
+        string? email = a?.Email.ToLowerInvariant();
+        // Their callsign, found by account or by the address they are on the roster under: a leader is often on their own roster unclaimed.
+        string? callsign = await db.EventPlayers.AsNoTracking()
+            .Where(p => p.FactionPlanId == planId && p.Callsign != null && (p.AccountId == accountId || (email != null && p.Email == email)))
+            .Select(p => p.Callsign).FirstOrDefaultAsync(ct);
+        return callsign ?? a?.DisplayName?.Split(' ')[0] ?? a?.Email.Split('@')[0] ?? "Another leader";
     }
 }
 
