@@ -80,6 +80,7 @@ builder.Services.AddScoped<MilsimPlanning.Api.Import.ImportCommitService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Import.ClaimService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Staff.StaffService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Roster.RosterListService>();
+builder.Services.AddScoped<MilsimPlanning.Api.Roster.PlayerHomeService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Share.ShareService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Recruiting.RecruitingService>();
 builder.Services.AddScoped<HierarchyService>();

@@ -24,6 +24,7 @@ import { RecruitingPage } from '@/pages/RecruitingPage'
 import { RosterPage } from '@/pages/RosterPage'
 import { RadioPage } from '@/pages/RadioPage'
 import { AnnouncementsPage } from '@/pages/AnnouncementsPage'
+import { PlayerHomePage } from '@/pages/PlayerHomePage'
 
 export const makeQueryClient = () =>
   new QueryClient({
@@ -79,6 +80,8 @@ export const routes: RouteObject[] = [
           { path: '/plans/:planId/radio', element: <RadioPage /> },
           /* CM1 (#1034). The plan sidebar around it is #1009's. */
           { path: '/plans/:planId/announcements', element: <AnnouncementsPage /> },
+          /* P05 and P06, the player home (#1037). */
+          { path: '/plans/:planId/home', element: <PlayerHomePage /> },
           { path: '/confirm-email', element: <ConfirmEmailPage /> },
           { path: '/settings', element: <Navigate to="/settings/account" replace /> },
           { path: '/settings/account', element: <AccountSettingsPage /> },

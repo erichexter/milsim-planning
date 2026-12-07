@@ -452,3 +452,34 @@ test('X01: a draft typed offline is kept, and comes back after a reload', async 
   // Leave nothing behind for the next test in this file.
   await page.evaluate(() => localStorage.removeItem('blufor_draft:account.name'))
 })
+
+/* P05 at 390 (#1037). BARON has a row on Raven's roster (Command, from the dev seed), so he has a
+ * home to open. Nothing is given up here: the test stops at the question, so the fixture keeps
+ * its place for every later run. */
+test.describe('P05 at 390', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+
+  test('the player home shows the unit, the countdown and both actions', async ({ page }) => {
+    await signIn(page, BARON.email, BARON.password)
+    await expect(page.getByRole('heading', { name: 'My plans' })).toBeVisible()
+    const planId = await page.evaluate(async () => {
+      const token = window.localStorage.getItem('fc_token')
+      const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+      const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+      return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? null
+    })
+    expect(planId, 'BARON leads Raven in the fixture').not.toBeNull()
+
+    await page.goto(`/plan/plans/${planId}/home`)
+    await expect(page.getByTestId('unit-card')).toBeVisible()
+    await expect(page.getByTestId('countdown')).toBeVisible()
+    await expect(page.getByRole('link', { name: /Ask to change squad|change request is waiting/ })).toBeVisible()
+
+    const giveUp = page.getByRole('button', { name: "I can't come: give up my place" })
+    await expect(giveUp).toBeVisible()
+    await giveUp.click()
+    await expect(page.getByTestId('give-up')).toContainText('Playing for OPFOR instead?')
+    await page.getByRole('button', { name: 'Keep my place' }).click()
+    await expect(page.getByTestId('give-up')).toHaveCount(0)
+  })
+})
