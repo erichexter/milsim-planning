@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router'
-import { get, publicGet, type JoinPageView, type MyJoinState } from '../lib/api'
+import { get, post, publicGet, type JoinPageView, type MyJoinState } from '../lib/api'
 import { JoinForm } from '../components/JoinForm'
 import { JoinStates } from '../components/JoinStates'
 import { BluforMark } from '../components/ui'
@@ -54,7 +54,26 @@ export function JoinPage() {
   /* The board uses the long name once, in the hero, and the short one everywhere below it.
      A player reads "Task Force Raven" at the top and "Raven" six times after that. */
   const short = view.shortName ?? view.sideName
-  const states = mine ? <JoinStates state={mine} invitedBy={view.invitedBy} /> : null
+  /* THE ACTION BUTTONS DO REAL THINGS. For a while this mounted JoinStates with no handler, so
+     "Confirm my place", "No thanks", "Leave the waitlist" and "Join the waitlist" all rendered
+     and did nothing. Every component test passed because each supplied its own spy; only
+     pressing the button on the real page shows it. */
+  async function act(what: 'accept' | 'leave' | 'join') {
+    if (!mine) return
+    const path =
+      what === 'join' ? `/join/${slug}`
+      : what === 'accept' ? `/join/offers/${mine.planId}/accept`
+      : `/join/offers/${mine.planId}/leave`
+    if (what !== 'join' && !mine.planId) return
+    await post(path, what === 'join' ? {} : undefined)
+    /* ASK AGAIN rather than guess the next state. Declining an offer hands the place to the
+       next person and puts this one back at a number; only the server knows which. */
+    setMine(await get<MyJoinState>(`/join/${slug}/me`))
+  }
+
+  const states = mine
+    ? <JoinStates state={mine} invitedBy={view.invitedBy} onAction={act} />
+    : null
 
   return (
     <main data-testid="join-page">
@@ -106,7 +125,7 @@ export function JoinPage() {
               <h2 className="text-lg font-semibold text-fg">{short} places</h2>
               <div className="mt-2 rounded-lg border border-line bg-raised p-4">
                 <p className="font-medium text-fg">
-                  {view.placesLeft} places left on {short}
+                  {view.placesLeft} {view.placesLeft === 1 ? 'place' : 'places'} left on {short}
                 </p>
                 <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-line">
                   <div

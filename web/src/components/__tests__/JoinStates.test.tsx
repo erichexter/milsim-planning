@@ -19,7 +19,7 @@ const BASE: MyJoinState = {
   sentToTracking: false,
 }
 
-const show = (over: Partial<MyJoinState>, onAction?: (w: 'accept' | 'leave') => void) =>
+const show = (over: Partial<MyJoinState>, onAction?: (w: 'accept' | 'leave' | 'join') => void) =>
   render(<JoinStates state={{ ...BASE, ...over }} invitedBy="BARON" onAction={onAction} />)
 
 describe('Join states P03, P03b, P04 (#1006)', () => {
@@ -36,6 +36,30 @@ describe('Join states P03, P03b, P04 (#1006)', () => {
     show({ sideIsFull: true })
     expect(screen.getByTestId('state-full')).toHaveTextContent('Raven is full')
     expect(screen.getByText(/ticket is not affected/)).toBeInTheDocument()
+  })
+
+  it('gives a full side a button to join the waitlist', () => {
+    /* THE CARD SAYS "JOIN THE WAITLIST", SO IT HAS TO HAVE A BUTTON. A state replaces the
+     * sign-up form, so on a full side there was nothing to press. */
+    const acted: string[] = []
+    show({ sideIsFull: true }, (w) => acted.push(w))
+    const join = screen.getByTestId('join-waitlist')
+    expect(join.tagName).toBe('BUTTON')
+    join.click()
+    expect(acted).toEqual(['join'])
+  })
+
+  it('offers no waitlist button when the side keeps no waitlist', () => {
+    // The control. A button that promises a waitlist that does not exist is a lie with a tap target.
+    show({ sideIsFull: true, waitlistWhenFull: false })
+    expect(screen.getByTestId('state-full')).toBeInTheDocument()
+    expect(screen.queryByTestId('join-waitlist')).not.toBeInTheDocument()
+  })
+
+  it('starts the sentence with a capital when the leader is not named', () => {
+    // "a leader capped Raven..." is what the first real screenshot of a full side said.
+    render(<JoinStates state={{ ...BASE, sideIsFull: true }} invitedBy={null} />)
+    expect(screen.getByTestId('state-full')).toHaveTextContent('A leader capped Raven')
   })
 
   it('gives a closed link a next step instead of a dead end', () => {

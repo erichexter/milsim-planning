@@ -287,6 +287,10 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
          * the same as every other plan route, so the matrix can check it the same way. */
         ["POST api/join/offers/{planId:guid}/accept"] = _ => null,
 
+        /* Saying no to an offer, or leaving the waitlist (#1006). Same shape as accept: the
+         * caller is a person who was offered a place or is waiting for one, not staff. */
+        ["POST api/join/offers/{planId:guid}/leave"] = _ => null,
+
         /* A commit takes a preview back. The shape matters more than the content here: the matrix
          * asks whether the route REFUSES the wrong caller, and a body the model binder rejects
          * would answer 400 for everyone and look like a refusal. */
@@ -346,6 +350,12 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
          * wrong rule. Somebody with no offer gets 409, and somebody not on the plan at all gets
          * 404, identical to a plan that does not exist. */
         "POST api/join/offers/{planId:guid}/accept",
+
+        /* "No thanks", and "Leave the waitlist" (#1006). FOR a player, like accept: a person
+         * telling the side they are not coming. Somebody on the side is refused with 409, which
+         * LeaveAsync holds on purpose, because losing your place by mis-tapping is a different
+         * and much worse screen. */
+        "POST api/join/offers/{planId:guid}/leave",
 
         /* Found by the matrix rather than assumed, and each one is a real player permission backed
          * by RequireAsync(planId, PlanRole.Player) in the service:
