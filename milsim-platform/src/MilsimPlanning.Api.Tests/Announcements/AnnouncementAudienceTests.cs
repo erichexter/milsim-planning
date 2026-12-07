@@ -224,6 +224,42 @@ public class AnnouncementAudienceTests(PostgreSqlFixture pg) : IClassFixture<Pos
         (await player.Client.GetAsync(P)).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
+    /// <summary>
+    /// A player reads only what was sent to them (Wolf, review of #1157). Each reader is made the real
+    /// way, so their role comes from the same per-plan policy the route uses. The subjects are counted
+    /// per reader, so a list that came back empty cannot pass.
+    /// </summary>
+    [Fact]
+    public async Task Each_reader_sees_only_the_announcements_sent_to_them()
+    {
+        Person coLeader = await _f.NewCoLeaderAsync(_planId);
+        (_, Guid squadId) = await _f.AddUnitsAsync(_planId);
+        (Person squadLeader, Guid slRow) = await _f.NewPlayerAsync(_planId, "Squad Leader", unit: UnitRole.SquadLeader);
+        (Person inSquad, Guid inRow) = await _f.NewPlayerAsync(_planId, "In a squad");
+        (Person loose, _) = await _f.NewPlayerAsync(_planId, "Not in a squad");
+        await _f.DbAsync(db => db.EventPlayers.Where(p => p.Id == slRow || p.Id == inRow)
+            .ExecuteUpdateAsync(x => x.SetProperty(p => p.SquadId, squadId)));
+
+        foreach (string audience in new[] { "everyone", "leaders", "coLeaders", "notInSquad" })
+            await SendAsync(_owner.Client, audience, subject: $"to {audience}");
+
+        async Task<JsonElement[]> Read(Person who) => (await who.Client.GetFromJsonAsync<JsonElement>(P)).EnumerateArray().ToArray();
+        static string[] Subjects(JsonElement[] list) => list.Select(b => b.GetProperty("subject").GetString()!).ToArray();
+
+        JsonElement[] staffView = await Read(coLeader);
+        Subjects(staffView).Should().BeEquivalentTo("to everyone", "to leaders", "to coLeaders", "to notInSquad");
+        staffView.Should().OnlyContain(b => b.GetProperty("delivered").ValueKind == JsonValueKind.Number, "staff see the delivery counts");
+
+        Subjects(await Read(squadLeader)).Should().BeEquivalentTo("to everyone", "to leaders");
+        Subjects(await Read(loose)).Should().BeEquivalentTo("to everyone", "to notInSquad");
+
+        JsonElement[] playerView = await Read(inSquad);
+        Subjects(playerView).Should().BeEquivalentTo("to everyone");
+        playerView[0].GetProperty("body").GetString().Should().Be("Raven forms up at FOB North.");
+        foreach (string field in new[] { "delivered", "failed", "recipientCount" })
+            playerView[0].GetProperty(field).ValueKind.Should().Be(JsonValueKind.Null, $"{field} is for staff only");
+    }
+
     private sealed class StaticSnapshot(ResendClientOptions value) : IOptionsSnapshot<ResendClientOptions>
     {
         public ResendClientOptions Value => value;

@@ -211,15 +211,17 @@ function SentRow({ planId, a, shortName }: { planId: string; a: Announcement; sh
       </div>
       <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-[13.5px]">
         {a.sending ? (
-          <span className="text-muted">Sending to {a.recipientCount}…</span>
+          <span className="text-muted">Sending to {a.recipientCount ?? 0}…</span>
         ) : (
-          <span className={a.failed > 0 ? 'text-warn' : 'text-ok'}>
-            {a.delivered} delivered{a.failed > 0 && ` · ${a.failed} failed`}
-          </span>
+          a.delivered !== null && (
+            <span className={(a.failed ?? 0) > 0 ? 'text-warn' : 'text-ok'}>
+              {a.delivered} delivered{(a.failed ?? 0) > 0 && ` · ${a.failed} failed`}
+            </span>
+          )
         )}
-        {!a.sending && (
+        {!a.sending && a.delivered !== null && (
           <button type="button" className="text-link hover:underline" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-            {open ? 'Hide' : a.failed > 0 ? `See the ${a.failed} failed` : 'See who'}
+            {open ? 'Hide' : (a.failed ?? 0) > 0 ? `See the ${a.failed} failed` : 'See who'}
           </button>
         )}
       </div>

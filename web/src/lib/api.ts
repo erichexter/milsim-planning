@@ -144,16 +144,19 @@ export interface ComposeView {
   factsDraft: { subject: string; body: string; changedAt: string } | null
 }
 
-/** One sent announcement. `sending` is true until the per-recipient results are written. */
+/**
+ * One sent announcement. `sending` is true until the per-recipient results are written. The three
+ * counts are for staff and come back null for anybody else.
+ */
 export interface Announcement {
   id: string
   subject: string
   body: string
   sentAt: string
-  recipientCount: number
+  recipientCount: number | null
   audience: AudienceKey
-  delivered: number
-  failed: number
+  delivered: number | null
+  failed: number | null
   sending: boolean
 }
 

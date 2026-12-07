@@ -15,11 +15,12 @@ public sealed record AnnouncementQueued(Guid BlastId, int RecipientCount);
 /// <summary>
 /// One sent announcement, for the Sent list (CM1). <paramref name="Delivered"/> and
 /// <paramref name="Failed"/> come from the per-recipient rows (#975); <paramref name="Sending"/> is
-/// true until the worker has written them.
+/// true until the worker has written them. The three counts are for staff only and are null for
+/// anybody else: how many people a leaders-only note reached is not a player's business.
 /// </summary>
 public sealed record AnnouncementDto(
-    Guid Id, string Subject, string Body, DateTime SentAt, int RecipientCount,
-    string Audience, int Delivered, int Failed, bool Sending);
+    Guid Id, string Subject, string Body, DateTime SentAt, int? RecipientCount,
+    string Audience, int? Delivered, int? Failed, bool Sending);
 
 /// <summary>One "To" chip on CM1, with how many addresses it would email now.</summary>
 public sealed record AudienceOption(string Key, string Label, int EmailCount);
@@ -45,6 +46,7 @@ public sealed record DeliveryDto(string Address, string Status, string? Error, D
 public sealed class AnnouncementService(
     AppDbContext db,
     IPlanAccess access,
+    ICurrentUser me,
     IActivityLog activity,
     INotificationQueue queue,
     TimeProvider clock,
@@ -155,17 +157,41 @@ public sealed class AnnouncementService(
         return new AnnouncementQueued(blast.Id, recipients.Count);
     }
 
+    /// <summary>
+    /// The announcements this caller may read, newest first.
+    ///
+    /// <para><b>A PLAYER READS ONLY WHAT WAS SENT TO THEM.</b> Staff read every one. Anybody else reads
+    /// an announcement to everyone on the side, one to the leaders when they lead a platoon or a squad,
+    /// and one to the people not in a squad when they are not in one now. A leaders-only or
+    /// co-leaders-only note is exactly the thing the rest of the side must not read (Wolf, review of
+    /// #1157). The rule matches who <see cref="RecipientsAsync"/> would email today.</para>
+    /// </summary>
     public async Task<List<AnnouncementDto>> ListAsync(Guid planId, CancellationToken ct = default)
     {
-        await access.RequireAsync(planId, PlanRole.Player, ct);
-        return await db.NotificationBlasts
-            .Where(b => b.FactionPlanId == planId)
+        PlanRole role = await access.RequireAsync(planId, PlanRole.Player, ct);
+        IQueryable<NotificationBlast> blasts = db.NotificationBlasts.Where(b => b.FactionPlanId == planId);
+
+        if (PlanAccess.IsStaff(role))
+            return await blasts
+                .OrderByDescending(b => b.SentAt)
+                .Select(b => new AnnouncementDto(
+                    b.Id, b.Subject, b.Body, b.SentAt, b.RecipientCount, b.Audience,
+                    db.EmailDeliveries.Count(d => d.NotificationBlastId == b.Id && d.Status == EmailDeliveryStatus.Sent),
+                    db.EmailDeliveries.Count(d => d.NotificationBlastId == b.Id && d.Status == EmailDeliveryStatus.Failed),
+                    !db.EmailDeliveries.Any(d => d.NotificationBlastId == b.Id) && b.RecipientCount > 0))
+                .ToListAsync(ct);
+
+        var mine = new List<string> { Everyone };
+        if (role is PlanRole.PlatoonLeader or PlanRole.SquadLeader) mine.Add(Leaders);
+        Guid accountId = me.AccountId;
+        bool unassigned = await db.EventPlayers.AnyAsync(p =>
+            p.FactionPlanId == planId && p.AccountId == accountId && p.Status == RosterStatus.OnTheSide && p.SquadId == null, ct);
+        if (unassigned) mine.Add(NotInSquad);
+
+        return await blasts
+            .Where(b => mine.Contains(b.Audience))
             .OrderByDescending(b => b.SentAt)
-            .Select(b => new AnnouncementDto(
-                b.Id, b.Subject, b.Body, b.SentAt, b.RecipientCount, b.Audience,
-                db.EmailDeliveries.Count(d => d.NotificationBlastId == b.Id && d.Status == EmailDeliveryStatus.Sent),
-                db.EmailDeliveries.Count(d => d.NotificationBlastId == b.Id && d.Status == EmailDeliveryStatus.Failed),
-                !db.EmailDeliveries.Any(d => d.NotificationBlastId == b.Id) && b.RecipientCount > 0))
+            .Select(b => new AnnouncementDto(b.Id, b.Subject, b.Body, b.SentAt, null, b.Audience, null, null, false))
             .ToListAsync(ct);
     }
 
