@@ -8,6 +8,8 @@ import {
 } from '@/lib/planDraft'
 import { ZONE_CHOICES, guessZone, zoneLabel } from '@/lib/timezone'
 import { cn } from '@/lib/utils'
+import { CopyFromPastPlan } from '@/components/CopyFromPastPlan'
+import { COPY_DRAFT_KEY, describeCopy, readCopyChoice, type CopyChoice } from '@/lib/copyChoice'
 
 const STEPS = ['Event', 'Your side', 'Your people'] as const
 
@@ -31,6 +33,14 @@ export function PlanStepEventPage() {
   })
   const [shown, setShown] = useState<DraftErrors>({})
   const [zoneOpen, setZoneOpen] = useState(false)
+  const [savedCopy, saveCopy] = useDraft(COPY_DRAFT_KEY)
+  const [copy, setCopy] = useState<CopyChoice | null>(() => readCopyChoice(savedCopy))
+  const [copyOpen, setCopyOpen] = useState(false)
+  const keepCopy = (c: CopyChoice | null) => {
+    setCopy(c)
+    saveCopy(c ? JSON.stringify(c) : null)
+    setCopyOpen(false)
+  }
 
   const errors = useMemo(() => validateDraft(draft), [draft])
 
@@ -146,8 +156,22 @@ export function PlanStepEventPage() {
           and nothing is sent to them.
         </Note>
 
-        {/* "Copy from a past plan" belongs here on the board. C06 lands in M1b, so the link stays
-          * out until it goes somewhere: a link that does nothing is worse than no link. */}
+        {/* C06 (#1039). It chooses here and copies when step 2 makes the plan. */}
+        {copy ? (
+          <Note tone="info">
+            Copying from {copy.label}: {describeCopy(copy)}. It is copied when you create the plan.{' '}
+            <button type="button" className="font-semibold text-link" onClick={() => setCopyOpen(true)}>Change</button>
+            {' · '}
+            <button type="button" className="font-semibold text-link" onClick={() => keepCopy(null)}>Do not copy</button>
+          </Note>
+        ) : (
+          <div>
+            <button type="button" className="text-[15px] font-semibold text-link hover:underline" onClick={() => setCopyOpen(true)}>
+              Copy from a past plan
+            </button>
+          </div>
+        )}
+        {copyOpen && <CopyFromPastPlan eventName={draft.eventName} value={copy} onSave={keepCopy} onClose={() => setCopyOpen(false)} />}
       </div>
 
       <div className="fixed inset-x-0 bottom-0 border-t border-line bg-bg/95 backdrop-blur">

@@ -56,11 +56,11 @@ describe('C01: Plan my side, step 1 (#993)', () => {
     expect(await screen.findByTestId('zone-line')).toHaveTextContent('Mountain')
   })
 
-  it('does not show the Copy from a past plan link, because C06 is not built', async () => {
-    // A link that goes nowhere is worse than no link. It arrives with C06 in M1b.
+  it('offers Copy from a past plan, now that C06 is built (#1039)', async () => {
+    // The link stayed out until it went somewhere. C06 is CopyFromPastPlan.test.tsx.
     mount()
     await screen.findByRole('heading', { name: 'Which event is your side playing?' })
-    expect(screen.queryByText(/Copy from a past plan/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copy from a past plan' })).toBeInTheDocument()
   })
 
   it('keeps what was typed if the tab closes', async () => {

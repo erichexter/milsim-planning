@@ -208,6 +208,21 @@ export interface Delivery {
   at: string
 }
 
+/** A plan the leader led before, as C06's "Copy from" list shows it (#1039). */
+export interface CopySource {
+  id: string
+  sideName: string
+  shortName: string
+  eventName: string
+  startsOn: string | null
+  endsOn: string | null
+  players: number
+  platoons: number
+  squads: number
+  sections: number
+  nets: number
+}
+
 // ── Change requests, R05 and P08 (#1038) ────────────────────────────────────
 
 export type ChangeKind = 'squad' | 'platoon' | 'other'
