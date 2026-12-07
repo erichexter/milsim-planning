@@ -99,6 +99,7 @@ public static class TrackingFixtures
 
     public const string Meta = """{"apiVersion":"1.0.3","features":["join.authenticated","joinCodes.kind","events.mine.details","me"]}""";
     public const string MetaWithRename = """{"apiVersion":"1.0.4","features":["joinCodes.kind","me","units.rename"]}""";
+    public const string MetaWithMembersRole = """{"apiVersion":"1.0.5","features":["joinCodes.kind","me","members.role"]}""";
     public const string MetaWithBriefing = """{"apiVersion":"1.0.4","features":["joinCodes.kind","me","events.briefing"]}""";
 
     // POST /auth/tokens and GET /auth/tokens (ApiTokens.cs at 10db35a). The secret is in the create answer once.

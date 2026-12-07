@@ -150,6 +150,12 @@ public sealed class FakeTrackingGame
         }
     }
 
+    /// <summary>A marshal removes a player in Tracking's own app.</summary>
+    public void RevokeMember(Guid eventId, string email)
+    {
+        lock (_gate) Find(eventId).Members.Single(x => string.Equals(x.Email, email, StringComparison.OrdinalIgnoreCase)).Revoked = true;
+    }
+
     /// <summary>One member as Tracking has them now.</summary>
     public (string Callsign, string? Unit, string Role, bool Revoked)? MemberOf(Guid eventId, string email)
     {
@@ -227,6 +233,9 @@ public sealed class FakeTrackingGame
 
         Match rv = Regex.Match(rest, @"^/members/(?<w>\d+)/revoke$");
         if (method == "POST" && rv.Success) return Revoke(g, int.Parse(rv.Groups["w"].Value), body);
+
+        Match rr = Regex.Match(rest, @"^/members/(?<w>\d+)/role$");
+        if (method == "PUT" && rr.Success) return SetRole(g, int.Parse(rr.Groups["w"].Value), body);
 
         return (method, rest) switch
         {
@@ -417,6 +426,20 @@ public sealed class FakeTrackingGame
             }
         }
         return Json(200, new { added, updated, errors, total = g.Members.Count, unitsCreated = g.Units.Count - unitsBefore });
+    }
+
+    /// <summary>T11: changes the role and nothing else. A revoked member is a 409, as for revoke, and the owner's role is never lowered.</summary>
+    private HttpResponseMessage SetRole(Game g, int wire, string body)
+    {
+        Member? m = g.Members.FirstOrDefault(x => x.Wire == wire);
+        if (m is null) return new HttpResponseMessage(HttpStatusCode.NotFound);
+        if (m.Revoked) return Json(409, new { error = "Removed." });
+        string? role = JsonDocument.Parse(body).RootElement.TryGetProperty("role", out JsonElement r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null;
+        int at = role is null ? -1 : Array.IndexOf(Roles, role);
+        if (at < 0) return Json(400, new { error = "Unknown role." });
+        if (m.Wire == 1) return Json(400, new { error = "You cannot change the owner's role." });
+        m.Role = at;
+        return Json(200, MemberJson(m));
     }
 
     private HttpResponseMessage Revoke(Game g, int wire, string body)

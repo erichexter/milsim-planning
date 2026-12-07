@@ -44,6 +44,30 @@ public class SendUpdatePlanTests
     }
 
     [Fact]
+    public void With_the_role_route_a_role_only_change_is_a_role_call_and_no_row()
+    {
+        SentState then = State(P("LYNX", "2nd/2-2 Arrow", Viper)), now = State(P("LYNX", "2nd/2-2 Arrow", Viper, "SquadLeader"));
+        IReadOnlyList<TrackingMember> roster = [M(3, "LYNX-FIELD", "3rd/3-1 Fox", email: "lynx@example.com")];
+        UpdateActions a = SendUpdatePlan.Compute(then, now, roster, 1, ["role:lynx@example.com"], NoChoices, roleRoute: true);
+        a.Rows.Should().BeEmpty("the route carries no unit or callsign, so nothing of the field move can be overwritten");
+        a.Roles.Should().ContainSingle().Which.Should().Be(new RoleChange(3, "lynx@example.com", "LYNX-FIELD", "SquadLeader"));
+        a.Done.Should().Contain("role:lynx@example.com");
+
+        // Control: without the route the same change is a row, as before.
+        SendUpdatePlan.Compute(then, now, roster, 1, ["role:lynx@example.com"], NoChoices).Rows.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void With_the_role_route_a_role_change_that_also_moves_the_player_still_goes_as_one_row()
+    {
+        SentState then = State(P("LYNX", "2nd/2-2 Arrow", Viper)), now = State(P("LYNX", "1st/1-1 Viper", Viper, "SquadLeader"));
+        UpdateActions a = SendUpdatePlan.Compute(then, now, [M(3, "LYNX", "2nd/2-2 Arrow", email: "lynx@example.com")], 1,
+            ["role:lynx@example.com", "move:lynx@example.com"], NoChoices, roleRoute: true);
+        a.Roles.Should().BeEmpty("a move needs the import, and the row carries the role too");
+        a.Rows.Should().ContainSingle().Which.Role.Should().Be("SquadLeader");
+    }
+
+    [Fact]
     public void A_clashing_move_is_held_with_no_choice_and_keep_Tracking_writes_no_row()
     {
         SentState then = State(P("RANGER", "1st/1-1 Viper", Viper)), now = State(P("RANGER", "1st/1-2 Dagger", Dagger));
