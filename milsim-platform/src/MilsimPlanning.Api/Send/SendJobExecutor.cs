@@ -107,7 +107,9 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
             {
                 /* Tracking refused the sender's token: it was revoked, or the account is gone. It is no use again, so it is
                  * marked for replacement, and the retry (made in the sender's session) makes a new one instead of reusing it. */
-                if (ex is TrackingApiException { Status: 401 or 403 })
+                // ONLY A 401. A 403 means Tracking knows the token and the person may not do this (they are not in the game, or
+                // their rank is too low). That token is good, and marking it lost sent them round the sign-in loop (#1292, M7).
+                if (ex is TrackingApiException { Status: 401 })
                     await SenderTokenService.QueueRevokeAsync(db, plan.Id, job.SenderAccountId, SenderTokenService.ReasonLost, clock.GetUtcNow(), ct);
                 await StopAsync(job, step, plan, Explain(ex), ct);
                 return;
@@ -157,8 +159,10 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
             case TrackingCapException c: return c.Message;
             case TrackingUnavailableException: return "BLUFOR Tracking did not answer. Nothing was lost. Retry the failed part.";
             case TrackingFeatureMissingException f: return $"BLUFOR Tracking does not have '{f.Feature}' yet.";
-            case TrackingApiException { Status: 401 or 403 }:
+            case TrackingApiException { Status: 401 }:
                 return "BLUFOR Tracking no longer accepts the sender's access. Open Send to Tracking and send again.";
+            case TrackingApiException { Status: 403 }:
+                return "BLUFOR Tracking does not let the sender change this game. They may not be in it, or their role is too low. Ask the leader who sent it to send the \"co-leader added\" change first.";
             case TrackingApiException a: return $"BLUFOR Tracking refused it: {a.Message}";
             default:
                 log.LogError(ex, "A send job part failed with an unexpected error");
@@ -498,23 +502,8 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
 
     private async Task<List<(string Email, string Callsign)>> CoLeadersAsync(Run r)
     {
-        List<Guid> staff = await db.FactionStaff.AsNoTracking()
-            .Where(s => s.FactionPlanId == r.Plan.Id && s.Role == StaffRole.CoLeader && s.AccountId != r.Job.SenderAccountId)
-            .Select(s => s.AccountId).ToListAsync(r.Ct);
-        if (staff.Count == 0) return [];
-        List<Account> accounts = await db.Accounts.AsNoTracking().Where(a => staff.Contains(a.Id)).ToListAsync(r.Ct);
-        var rows = await db.EventPlayers.AsNoTracking().Where(p => p.FactionPlanId == r.Plan.Id && p.Callsign != null)
-            .Select(p => new { p.AccountId, p.Callsign }).ToListAsync(r.Ct);
-        var taken = rows.Select(p => MilsimPlanning.Import.Rules.CallsignRules.NormalizeForComparison(p.Callsign!)).ToHashSet();
-        var result = new List<(string, string)>();
-        foreach (Account a in accounts.Where(a => a.IsEmailConfirmed).OrderBy(a => a.Email))
-        {
-            string? own = rows.FirstOrDefault(p => p.AccountId == a.Id)?.Callsign;
-            // A callsign already on the roster is theirs and is not "taken" against themselves.
-            if (own is not null) taken.Remove(MilsimPlanning.Import.Rules.CallsignRules.NormalizeForComparison(own));
-            result.Add((a.Email, TrackingSendPlan.CoLeaderCallsign(own, a.DisplayName, a.Email, taken)));
-        }
-        return result;
+        string? senderEmail = await db.Accounts.AsNoTracking().Where(a => a.Id == r.Job.SenderAccountId).Select(a => a.Email).FirstOrDefaultAsync(r.Ct);
+        return [.. (await SendRosterRows.CoLeadersAsync(db, r.Plan.Id, r.Job.SenderAccountId, senderEmail, r.Ct)).Select(c => (c.Email, c.Callsign))];
     }
 
     // ── 2. Units, then the roster ───────────────────────────────────────────────────────────────
