@@ -229,7 +229,7 @@ public sealed class SendCheckService(
         var squads = await db.Squads.AsNoTracking().Where(s => s.Platoon.FactionPlanId == plan.Id)
             .OrderBy(s => s.Platoon.Order).ThenBy(s => s.Order).Select(s => new { s.Id, s.Name, Platoon = s.Platoon.Name }).ToListAsync(ct);
         TrackingCoverageView cover = TrackingRunnersPolicy.Coverage(plan.TrackingRunners, squads.Select(s => (s.Id, s.Name, s.Platoon)),
-            [.. sent.Select(p => new TrackingRunnersPolicy.Member(p.Name, p.Callsign, p.Email, p.SquadId, p.Unit, p.IsTracker))], null);
+            [.. sent.Select(p => new TrackingRunnersPolicy.Member(Guid.Empty, p.Name, p.Callsign, p.Email, p.SquadId, p.Unit, p.IsTracker))], null);
         List<string> none = cover.Squads.Where(r => !r.Covered).Select(r => r.Leader is { } l ? $"{r.Squad}: ask {l}" : $"{r.Squad}: no squad leader").ToList();
         if (none.Count == 0) return null;
         return new("trackers", "warn", $"{Count(none.Count, "squad")} with no tracker",

@@ -228,6 +228,68 @@ public class TrackingRunnersTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         every.GetProperty("players").GetArrayLength().Should().Be(4);
     }
 
+    // ── G05 game day ────────────────────────────────────────────────────────────────────────────
+
+    private static readonly DateTimeOffset GameDay = new(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
+
+    private async Task<JsonElement> GameDayAsync()
+    {
+        HttpResponseMessage res = await _owner.Client.GetAsync(Route("game-day"));
+        res.StatusCode.Should().Be(HttpStatusCode.OK);
+        return await res.JsonAsync();
+    }
+
+    [Fact]
+    public async Task G05_shows_squads_with_a_tracker_and_no_per_player_rows_when_the_setting_is_per_squad()
+    {
+        await SetAsync("onePerSquad");
+        await SendAsync();
+        _f.Clock.SetUtcNow(GameDay);
+        JsonElement j = await GameDayAsync();
+        j.GetProperty("runners").GetString().Should().Be("onePerSquad");
+        j.GetProperty("rows").GetArrayLength().Should().Be(0, "per-player rows are for the every-player setting");
+        j.GetProperty("checkedIn").ValueKind.Should().Be(JsonValueKind.Null);
+        JsonElement c = j.GetProperty("coverage");
+        c.GetProperty("covered").GetInt32().Should().Be(1);
+        c.GetProperty("total").GetInt32().Should().Be(2);
+        JsonElement cobra = c.GetProperty("squads").EnumerateArray().Single(s => s.GetProperty("squad").GetString() == "1-2 Cobra");
+        cobra.GetProperty("covered").GetBoolean().Should().BeFalse();
+        cobra.GetProperty("leaderPlayerId").ValueKind.Should().Be(JsonValueKind.Null, "Cobra has no squad leader, so there is nobody to resend to");
+        cobra.GetProperty("members").EnumerateArray().Should().NotBeEmpty("the page offers the squad's people to mark");
+
+        // The control: marking Kai covers Cobra, so the page answers from the setting and not from a fixed list.
+        await MarkAsync("kai@example.com");
+        (await GameDayAsync()).GetProperty("coverage").GetProperty("covered").GetInt32().Should().Be(2);
+    }
+
+    [Fact]
+    public async Task G05_counts_a_squad_as_covered_only_when_its_tracker_is_in_Trackings_roster()
+    {
+        await SetAsync("leadersOnly");
+        await SendAsync();
+        _f.Clock.SetUtcNow(GameDay);
+        (await GameDayAsync()).GetProperty("coverage").GetProperty("squads").EnumerateArray()
+            .Single(s => s.GetProperty("squad").GetString() == "1-1 Viper").GetProperty("covered").GetBoolean().Should().BeTrue();
+        _game.RemovePlayer(_game.GameIds().Single(), _side.Dana.Email.ToLowerInvariant());
+        JsonElement viper = (await GameDayAsync()).GetProperty("coverage").GetProperty("squads").EnumerateArray().Single(s => s.GetProperty("squad").GetString() == "1-1 Viper");
+        viper.GetProperty("covered").GetBoolean().Should().BeFalse("Tracking no longer lists her");
+        // A resend goes to the squad's leader: the row carries the leader's player id, and it is the one the resend route accepts.
+        viper.GetProperty("leaderPlayerId").GetGuid().Should().Be(await RowOf(_side.Dana.Email));
+        (await _owner.Client.PostAsync(Route($"emails/{viper.GetProperty("leaderPlayerId").GetGuid()}/resend"), null)).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task G05_before_game_day_sends_no_coverage_even_when_the_setting_is_per_squad()
+    {
+        await SetAsync("onePerSquad");
+        await SendAsync();
+        JsonElement j = await GameDayAsync();
+        j.GetProperty("gameDay").GetBoolean().Should().BeFalse();
+        j.GetProperty("coverage").ValueKind.Should().Be(JsonValueKind.Null);
+        _f.Clock.SetUtcNow(GameDay);
+        (await GameDayAsync()).GetProperty("coverage").ValueKind.Should().Be(JsonValueKind.Object, "control: game day shows it");
+    }
+
     // ── The check ───────────────────────────────────────────────────────────────────────────────
 
     [Fact]

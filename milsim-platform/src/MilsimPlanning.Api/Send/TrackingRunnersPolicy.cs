@@ -1,9 +1,16 @@
+using Microsoft.EntityFrameworkCore;
+using MilsimPlanning.Api.Data;
 using MilsimPlanning.Api.Data.Entities;
 
 namespace MilsimPlanning.Api.Send;
 
 /// <summary>One squad's coverage: does somebody in it run Tracking? <c>Leader</c> is who to ask when nobody does.</summary>
-public sealed record SquadCoverageRow(Guid SquadId, string Squad, string Platoon, bool Covered, int Trackers, string? Leader);
+public sealed record SquadCoverageRow(
+    Guid SquadId, string Squad, string Platoon, bool Covered, int Trackers, string? Leader,
+    Guid? LeaderPlayerId = null, IReadOnlyList<SquadMemberView>? Members = null);
+
+/// <summary>A person in a squad, for the "mark a tracker" control. <c>IsTracker</c> is the leader's mark, not who is in Tracking.</summary>
+public sealed record SquadMemberView(Guid PlayerId, string Name, bool IsTracker, bool IsLeader);
 
 /// <summary>
 /// Squads with a tracker, for G03 and the send check (#1207). Absent when every player runs Tracking:
@@ -44,7 +51,7 @@ public static class TrackingRunnersPolicy
         _ => role >= UnitRole.SquadLeader || isTracker,
     };
 
-    public sealed record Member(string Name, string? Callsign, string? Email, Guid? SquadId, UnitRole Role, bool IsTracker);
+    public sealed record Member(Guid Id, string Name, string? Callsign, string? Email, Guid? SquadId, UnitRole Role, bool IsTracker);
 
     /// <summary>
     /// Coverage for each squad that has people in it. A squad is covered when one of its expected runners is in the game. In the game
@@ -62,8 +69,23 @@ public static class TrackingRunnersPolicy
             if (inSquad.Count == 0) continue;   // a squad nobody is in needs no tracker
             int trackers = inSquad.Count(p => Runs(setting, p.Role, p.IsTracker) && p.Email is { } e && (liveEmails is null || liveEmails.Contains(e.ToLowerInvariant())));
             Member? lead = inSquad.FirstOrDefault(p => p.Role == UnitRole.SquadLeader);
-            rows.Add(new SquadCoverageRow(id, name, platoon, trackers > 0, trackers, lead is null ? null : lead.Callsign is { Length: > 0 } c ? c : lead.Name));
+            // A person with no email cannot get Tracking, so only people with an email are offered as trackers.
+            var members = inSquad.Where(p => p.Email is { Length: > 0 }).OrderBy(p => p.Name)
+                .Select(p => new SquadMemberView(p.Id, p.Callsign is { Length: > 0 } cs ? cs : p.Name, p.IsTracker, p.Role >= UnitRole.SquadLeader)).ToList();
+            rows.Add(new SquadCoverageRow(id, name, platoon, trackers > 0, trackers, lead is null ? null : lead.Callsign is { Length: > 0 } c ? c : lead.Name, lead?.Id, members));
         }
         return new TrackingCoverageView(Word(setting), liveEmails is null ? "roster" : "tracking", rows.Count(r => r.Covered), rows.Count, rows);
+    }
+
+    /// <summary>
+    /// Squads with a tracker for one plan (#1207), read the same way by G03 and G05. The sender is not a roster member here
+    /// but may be on the roster as a player, and counts like any other person: Tracking lists them in its roster.
+    /// </summary>
+    public static async Task<TrackingCoverageView> CoverageForPlanAsync(AppDbContext db, FactionPlan plan, IEnumerable<EventPlayer> players, ISet<string>? liveEmails, CancellationToken ct)
+    {
+        var squads = await db.Squads.AsNoTracking().Where(s => s.Platoon.FactionPlanId == plan.Id)
+            .OrderBy(s => s.Platoon.Order).ThenBy(s => s.Order).Select(s => new { s.Id, s.Name, Platoon = s.Platoon.Name }).ToListAsync(ct);
+        return Coverage(plan.TrackingRunners, squads.Select(s => (s.Id, s.Name, s.Platoon)),
+            [.. players.Select(p => new Member(p.Id, p.Name, p.Callsign, p.Email, p.SquadId, p.UnitRole, p.IsTracker))], liveEmails);
     }
 }

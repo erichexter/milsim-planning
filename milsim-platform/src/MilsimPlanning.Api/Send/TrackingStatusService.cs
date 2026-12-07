@@ -135,17 +135,8 @@ public sealed class TrackingStatusService(
             TrackingRunnersPolicy.Word(plan.TrackingRunners), coverage);
     }
 
-    /// <summary>
-    /// Squads with a tracker (#1207). The sender is not a roster member here but may be on the roster as a
-    /// player, and counts like any other person: Tracking lists them in its roster.
-    /// </summary>
-    private async Task<TrackingCoverageView> CoverageAsync(FactionPlan plan, List<EventPlayer> players, HashSet<string>? liveEmails, CancellationToken ct)
-    {
-        var squads = await db.Squads.AsNoTracking().Where(s => s.Platoon.FactionPlanId == plan.Id)
-            .OrderBy(s => s.Platoon.Order).ThenBy(s => s.Order).Select(s => new { s.Id, s.Name, Platoon = s.Platoon.Name }).ToListAsync(ct);
-        return TrackingRunnersPolicy.Coverage(plan.TrackingRunners, squads.Select(s => (s.Id, s.Name, s.Platoon)),
-            [.. players.Select(p => new TrackingRunnersPolicy.Member(p.Name, p.Callsign, p.Email, p.SquadId, p.UnitRole, p.IsTracker))], liveEmails);
-    }
+    private Task<TrackingCoverageView> CoverageAsync(FactionPlan plan, List<EventPlayer> players, HashSet<string>? liveEmails, CancellationToken ct) =>
+        TrackingRunnersPolicy.CoverageForPlanAsync(db, plan, players, liveEmails, ct);
 
     internal static bool IsGameDay(TimeProvider clock, FactionPlan plan, DateTimeOffset? startsAt)
     {

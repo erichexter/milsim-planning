@@ -34,6 +34,8 @@ public class GameDayTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtur
         (_owner, _planId) = await _f.NewPlanAsync();
         _game.OwnerEmail = _owner.Email.ToLowerInvariant();
         _side = await SendFixture.ReadyAsync(_f, _owner, _planId);
+        // These tests are the per-player page. The default is one per squad, which shows squads instead (#1207).
+        (await _owner.Client.PutAsJsonAsync($"api/plans/{_planId}/send/tracking-runners", new { setting = "everyPlayer" })).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     public async Task DisposeAsync() => await _f.DisposeAsync();

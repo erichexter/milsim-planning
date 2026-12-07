@@ -757,13 +757,21 @@ export interface TrackingStatusView {
 
 export type TrackingRunnersSetting = 'everyPlayer' | 'onePerSquad' | 'leadersOnly'
 
+export interface SquadCoverageRow {
+  squadId: string; squad: string; platoon: string; covered: boolean; trackers: number; leader: string | null
+  /** The squad leader's Planning player, for a resend. Null when the squad has no leader. */
+  leaderPlayerId: string | null
+  /** People with an email, for "mark a tracker". */
+  members: { playerId: string; name: string; isTracker: boolean; isLeader: boolean }[]
+}
+
 export interface TrackingCoverage {
   setting: TrackingRunnersSetting
   /** `tracking` when matched to Tracking's own roster; `roster` when Tracking could not be read. */
   basis: 'tracking' | 'roster'
   covered: number
   total: number
-  squads: { squadId: string; squad: string; platoon: string; covered: boolean; trackers: number; leader: string | null }[]
+  squads: SquadCoverageRow[]
 }
 
 export interface TrackingRunnersView {
@@ -796,6 +804,9 @@ export interface GameDayView {
   walkUps: number | null
   total: number | null
   rows: GameDayRow[]
+  runners: TrackingRunnersSetting
+  /** Squads with a tracker in the game. Null when every player runs Tracking (then `rows` is the list). */
+  coverage: TrackingCoverage | null
 }
 
 /** One line of G06's list (#1064). `sendable` is false for a change Tracking cannot take yet: shown greyed, not counted. */

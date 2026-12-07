@@ -8,7 +8,7 @@ import type { GameDayView } from '@/lib/api'
 const VIEW: GameDayView = {
   sent: true, gameDay: true, sideName: 'Raven', day: '2026-12-12', gateOpensAt: '06:30:00', timeZone: 'America/Chicago',
   gameName: 'OP: KESTREL RIDGE', gameState: 'Active', read: 'ok', readProblem: null,
-  checkedIn: 1, notCheckedIn: 2, walkUps: 9, total: 3,
+  checkedIn: 1, notCheckedIn: 2, walkUps: 9, total: 3, runners: 'everyPlayer', coverage: null,
   rows: [
     { playerId: 'pl1', name: 'Kai Lund', detail: 'Bravo-6', callsign: 'BISHOP', unit: '2nd Plt · 2-1', state: 'noAccount' },
     { playerId: 'pl2', name: 'Jo Becker', detail: null, callsign: 'HAWK', unit: '1st Plt · 1-2', state: 'notCheckedIn' },
@@ -22,6 +22,8 @@ function show(view: Partial<GameDayView> = {}) {
     routeFetch({
       'GET /plan/api/account': () => json(ACCOUNT),
       'GET /plan/api/plans/p1/send/game-day': () => json({ ...VIEW, ...view }),
+      'PUT /plan/api/plans/p1/send/trackers/kai': () => { calls.push('mark kai'); return json({ setting: 'onePerSquad', marked: [] }) },
+      'POST /plan/api/plans/p1/send/emails/dana/resend': () => { calls.push('resend dana'); return json({ playerId: 'dana', state: 'sent' }) },
       'POST /plan/api/plans/p1/send/emails/pl1/resend': () => { calls.push('resend pl1'); return json({ playerId: 'pl1', state: 'sent' }) },
     }),
   )
@@ -86,5 +88,36 @@ describe('G05: game day (#1069)', () => {
     show({ read: 'unavailable', readProblem: 'BLUFOR Tracking did not answer. Try again in a moment.', rows: [], checkedIn: null, notCheckedIn: null, walkUps: null, total: null })
     expect(await screen.findByTestId('read-problem')).toHaveTextContent('did not answer')
     expect(screen.queryByTestId('counts')).toBeNull()
+  })
+
+  const COVER: Partial<GameDayView> = {
+    runners: 'onePerSquad', rows: [], checkedIn: null, notCheckedIn: null, total: null,
+    coverage: {
+      setting: 'onePerSquad', basis: 'tracking', covered: 1, total: 2,
+      squads: [
+        { squadId: 's1', squad: '1-1 Viper', platoon: '1st Plt', covered: true, trackers: 1, leader: 'VIPER', leaderPlayerId: 'dana', members: [] },
+        { squadId: 's2', squad: '1-2 Cobra', platoon: '1st Plt', covered: false, trackers: 0, leader: 'COBRA', leaderPlayerId: 'dana',
+          members: [{ playerId: 'kai', name: 'Kai Lund', isTracker: false, isLeader: false }] },
+      ],
+    },
+  }
+
+  it('with one tracker per squad it shows squads, not players, and names the leader of a squad with none', async () => {
+    show(COVER)
+    expect(await screen.findByTestId('squads-covered')).toHaveTextContent('1 of 2')
+    expect(screen.queryByTestId('game-day-list')).toBeNull()
+    const rows = screen.getAllByTestId('squad-row')
+    expect(rows[0]).toHaveAttribute('data-covered', 'true')
+    expect(rows[1]).toHaveAttribute('data-covered', 'false')
+    expect(within(rows[1]).getByTestId('squad-state')).toHaveTextContent('No tracker · ask COBRA')
+    expect(within(rows[0]).queryByRole('button')).toBeNull()
+  })
+
+  it('resends to the squad leader and marks a tracker', async () => {
+    const calls = show(COVER)
+    await userEvent.click(await screen.findByRole('button', { name: 'Resend our email to COBRA' }))
+    await userEvent.selectOptions(screen.getByLabelText('Mark a tracker in 1-2 Cobra'), 'kai')
+    await userEvent.click(screen.getByRole('button', { name: 'Mark' }))
+    await vi.waitFor(() => expect(calls).toEqual(['resend dana', 'mark kai']))
   })
 })

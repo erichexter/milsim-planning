@@ -19,7 +19,8 @@ public sealed record GameDayRow(Guid? PlayerId, string Name, string? Detail, str
 public sealed record GameDayView(
     bool Sent, bool GameDay, string SideName, DateOnly? Day, TimeOnly? GateOpensAt, string? TimeZone, string? GameName,
     string? GameState, string Read, string? ReadProblem,
-    int? CheckedIn, int? NotCheckedIn, int? WalkUps, int? Total, IReadOnlyList<GameDayRow> Rows);
+    int? CheckedIn, int? NotCheckedIn, int? WalkUps, int? Total, IReadOnlyList<GameDayRow> Rows,
+    string Runners = TrackingRunnersPolicy.PerSquad, TrackingCoverageView? Coverage = null);
 
 /// <summary>
 /// What a leader sees on game day: who checked in to BLUFOR Tracking and who did not (#1069, board G05).
@@ -69,6 +70,20 @@ public sealed class GameDayService(
                     .Where(p => p.FactionPlanId == planId && p.Status == RosterStatus.OnTheSide && p.Email != null).ToListAsync(ct))
                 .GroupBy(p => p.Email!.ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First());
 
+            // The same unit as G03 (#1207). When the side says one per squad or leaders only, the question is "which squads
+            // have a tracker in the game", so the server sends squads and no per-player rows or counts: a page cannot
+            // draw "40 not checked in" for people who were never meant to run Tracking.
+            if (plan.TrackingRunners != TrackingRunners.EveryPlayer)
+            {
+                var onSide = await db.EventPlayers.AsNoTracking().Where(p => p.FactionPlanId == planId && p.Status == RosterStatus.OnTheSide).ToListAsync(ct);
+                // "In the game" is Tracking's roster, exactly as G03 reads it, so the two pages never give different numbers.
+                HashSet<string> inGame = live.Where(m => m.Email is { Length: > 0 }).Select(m => m.Email!.ToLowerInvariant()).ToHashSet();
+                TrackingCoverageView cover = await TrackingRunnersPolicy.CoverageForPlanAsync(db, plan, onSide, inGame, ct);
+                int walk = job.JoinCodeId is { } wc ? (await tracking.ListJoinCodesAsync(token, job.TrackingEventId.Value, ct)).FirstOrDefault(c => c.Id == wc)?.Uses ?? 0 : 0;
+                return new GameDayView(true, true, side, plan.StartsOn, plan.GateOpensAtTime, plan.TimeZone, game.Name, game.State, "ok", null,
+                    null, null, walk, null, [], TrackingRunnersPolicy.Word(plan.TrackingRunners), cover);
+            }
+
             var rows = new List<GameDayRow>();
             foreach (TrackingMember m in live.OrderBy(m => m.Callsign, StringComparer.OrdinalIgnoreCase))
             {
@@ -82,7 +97,7 @@ public sealed class GameDayService(
             if (job.JoinCodeId is { } codeId)
                 walkUps = (await tracking.ListJoinCodesAsync(token, job.TrackingEventId.Value, ct)).FirstOrDefault(c => c.Id == codeId)?.Uses ?? 0;
             return new GameDayView(true, true, side, plan.StartsOn, plan.GateOpensAtTime, plan.TimeZone, game.Name, game.State, "ok", null,
-                checkedIn, rows.Count - checkedIn, walkUps, rows.Count, rows);
+                checkedIn, rows.Count - checkedIn, walkUps, rows.Count, rows, TrackingRunnersPolicy.Every);
         }
         catch (Exception ex) when (ex is TrackingApiException or TrackingUnavailableException && !ct.IsCancellationRequested)
         {
