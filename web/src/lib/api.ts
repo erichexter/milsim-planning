@@ -126,6 +126,47 @@ export interface AccessTokenMade {
   token: string
 }
 
+// ── Radio nets, CM2 (#1032) ─────────────────────────────────────────────────
+
+export interface RadioChannel {
+  id: string
+  label: string
+  frequencyMHz: number
+  needsLicense: boolean
+  lowPower: boolean
+}
+
+export interface RadioRegion {
+  id: string
+  name: string
+  note: string
+}
+
+export interface RadioNet {
+  id: string
+  name: string
+  unitKind: 'side' | 'platoon' | 'squad'
+  unitId: string | null
+  unitName: string
+  primary: RadioChannel
+  alternate: RadioChannel | null
+  check: 'ok' | 'conflict' | 'license' | 'notInRegion'
+}
+
+export interface RadioView {
+  sideName: string
+  shortName: string
+  region: RadioRegion
+  regions: RadioRegion[]
+  channels: RadioChannel[]
+  marshal: RadioChannel | null
+  nets: RadioNet[]
+  conflicts: { channelLabel: string; frequencyMHz: number; nets: string[]; marshal: boolean }[]
+  canEdit: boolean
+  units: { id: string; kind: 'platoon' | 'squad'; name: string }[]
+  log: { at: string; who: string; text: string }[]
+}
+
 /** Who an announcement is for (CM1, #1034). */
 export type AudienceKey = 'everyone' | 'leaders' | 'coLeaders' | 'notInSquad'
 
