@@ -52,8 +52,12 @@ public static class SendUpdatePlan
     /// The parts of an update (#1066), in the order they run, and which changes feed each. A part sends its whole area, not
     /// one row: the map part writes the AO, grid and base layer together, the briefing part writes a whole new version. So
     /// a part that ends settles its whole area in the baseline (the "area:" markers), whichever rows were ticked.
+    ///
+    /// <para>RENAME RUNS BEFORE ROSTER (#1288 B2). A roster row names a unit by its label. If a player is moved into a
+    /// renamed squad, the roster part would make a new unit with the new name, and the rename part would then stop
+    /// ("already exists next to"). Renaming first means the roster row finds the renamed unit and adds no second one.</para>
     /// </summary>
-    public static readonly string[] PartOrder = ["roster", "rename", "map", "points", "briefing", "start"];
+    public static readonly string[] PartOrder = ["rename", "roster", "map", "points", "briefing", "start"];
 
     public static string PartOf(SendChange c) => c.Kind switch
     {

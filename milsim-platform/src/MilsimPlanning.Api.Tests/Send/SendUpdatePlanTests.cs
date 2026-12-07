@@ -22,6 +22,15 @@ public class SendUpdatePlanTests
     private static readonly IReadOnlyDictionary<string, string> NoChoices = new Dictionary<string, string>();
 
     [Fact]
+    public void A_unit_rename_runs_before_the_roster_part_so_a_move_into_the_renamed_unit_finds_it()
+    {
+        // #1288 B2 (R7): roster first made a second unit with the new name, and the rename then stopped on it.
+        string[] order = SendUpdatePlan.PartOrder;
+        Array.IndexOf(order, "rename").Should().BeLessThan(Array.IndexOf(order, "roster"));
+        SendUpdatePlan.PartOf(new SendChange("unitRename:x", "unitRename", "", "")).Should().Be("rename");
+    }
+
+    [Fact]
     public void The_boards_amber_row_names_both_units_and_is_a_conflict_only_when_Tracking_moved_the_player()
     {
         SentState then = State(P("RANGER", "1st/1-1 Viper", Viper)), now = State(P("RANGER", "1st/1-2 Dagger", Dagger));
