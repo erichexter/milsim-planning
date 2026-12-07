@@ -14,7 +14,7 @@ const ROUTE = '/plans/p1/units'
 const UNITS = 'GET /plan/api/plans/p1/units'
 
 const player = (id: string, callsign: string, name: string, team: string | null = null, role: string | null = null) =>
-  ({ id, callsign, name, teamAffiliation: team, role })
+  ({ id, callsign, name, teamAffiliation: team, role, unitRole: role === 'Squad leader' ? 'SquadLeader' : role === 'Platoon leader' ? 'PlatoonLeader' : 'Player' })
 
 const full = Array.from({ length: 10 }, (_, i) => player(`sab${i}`, `S${i}`, `Saber ${i}`))
 
@@ -112,6 +112,22 @@ describe('Units builder H01 (#1020)', () => {
 
     const put = calls.find((c) => c.key === `PUT ${B}/players/bishop/squad`)
     expect(put?.body).toEqual({ squadId: 'viper' })
+  })
+
+  it('sets the real unit role from the row, and shows SL from it (#1247)', async () => {
+    const user = userEvent.setup()
+    const { calls } = mount()
+    await screen.findByTestId('units-page')
+
+    // DUKE is a squad leader by unitRole, so the badge and the select show it. A plain player's select says Player.
+    expect(within(screen.getByTestId('player-duke')).getByText('SL')).toBeInTheDocument()
+    expect(screen.getByTestId('unit-role-duke')).toHaveValue('squadLeader')
+    // The free-text label alone gives no badge: a player labelled "Squad leader" with unitRole Player shows none.
+    // A player who is not in a unit has no unit-role control, because a leader needs a unit.
+    expect(screen.queryByTestId('unit-role-bishop')).not.toBeInTheDocument()
+
+    await user.selectOptions(screen.getByTestId('unit-role-duke'), 'platoonLeader')
+    expect(calls.find((c) => c.key === `PATCH ${B}/players/duke/unit-role`)?.body).toEqual({ unitRole: 'platoonLeader' })
   })
 
   it('refuses a full squad as a move target (disabled in the menu)', async () => {

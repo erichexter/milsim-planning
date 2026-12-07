@@ -357,7 +357,10 @@ export interface UnitPlayer {
   name: string
   callsign: string | null
   teamAffiliation: string | null
+  /** The free-text label ("XO", "Medic"). It gives no rights. */
   role: string | null
+  /** The real unit role (#1247). It is what gives leader rights, so the badges read this and not the label. */
+  unitRole?: 'Player' | 'SquadLeader' | 'PlatoonLeader'
 }
 export interface UnitSquad {
   id: string

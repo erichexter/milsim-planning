@@ -9,14 +9,16 @@ namespace MilsimPlanning.Api.Mcp;
 /// <summary>One squad in a <c>set_units</c> call.</summary>
 public sealed record McpUnitSquad(
     [property: Description("The id of a squad to keep and rename, from get_units. Leave it out to make a new squad.")] Guid? Id,
-    [property: Description("The squad name, for example \"1-1 Viper\". At most 32 characters (a BLUFOR Tracking cap).")] string Name);
+    [property: Description("The squad name, for example \"1-1 Viper\". At most 32 characters (a BLUFOR Tracking cap).")] string Name,
+    [property: Description("The id of a player already in this squad, to make the squad leader. Leave it out to keep the current leader.")] Guid? LeaderPlayerId = null);
 
 /// <summary>One platoon in a <c>set_units</c> call, with its squads in order.</summary>
 public sealed record McpUnitPlatoon(
     [property: Description("The id of a platoon to keep, from get_units. Leave it out to make a new platoon.")] Guid? Id,
     [property: Description("The platoon name, for example \"1st Platoon\". At most 32 characters (a BLUFOR Tracking cap).")] string Name,
     [property: Description("True for a command element (the HQ platoon). Defaults to false.")] bool IsCommandElement,
-    [property: Description("The platoon's squads, in order. Leave it out or empty for a platoon with no squads.")] McpUnitSquad[]? Squads);
+    [property: Description("The platoon's squads, in order. Leave it out or empty for a platoon with no squads.")] McpUnitSquad[]? Squads,
+    [property: Description("The id of a player already in this platoon, to make the platoon leader. Leave it out to keep the current leader.")] Guid? LeaderPlayerId = null);
 
 public sealed partial class PlanningMcpTools
 {
@@ -51,6 +53,9 @@ public sealed partial class PlanningMcpTools
         [Description("The player's id, from get_units.")] Guid playerId,
         [Description("The squad to move the player into. Give this or toPlatoonId, not both.")] Guid? toSquadId = null,
         [Description("The platoon whose HQ to move the player into. Give this or toSquadId, not both.")] Guid? toPlatoonId = null,
+        [Description("Optional. \"squadLeader\", \"platoonLeader\" or \"player\": the player's unit role after the move. " +
+                     "A squad leader must be moved into a squad, and a platoon leader into a platoon or one of its squads. " +
+                     "Naming a leader replaces the unit's old leader. Without this, a moved leader becomes a plain player.")] string? unitRole = null,
         CancellationToken ct = default) =>
         Run(async () =>
         {
@@ -62,6 +67,8 @@ public sealed partial class PlanningMcpTools
             if (toSquadId is { } sid) await units.AssignSquadAsync(planId, playerId, sid, ct);
             else if (toPlatoonId is { } pid) await units.AssignToPlatoonAsync(planId, playerId, pid, ct);
             else await units.AssignSquadAsync(planId, playerId, null, ct);
+            if (unitRole is not null)
+                await units.SetPlayerUnitRoleAsync(planId, playerId, new SetPlayerUnitRoleRequest(unitRole), ct);
 
             return await units.GetRosterHierarchyAsync(planId, ct);
         });
@@ -91,7 +98,7 @@ public sealed partial class PlanningMcpTools
             RequireWrite();
             var spec = (platoons ?? [])
                 .Select(p => new SetUnitsPlatoon(p.Id, p.Name, p.IsCommandElement,
-                    (p.Squads ?? []).Select(s => new SetUnitsSquad(s.Id, s.Name)).ToList()))
+                    (p.Squads ?? []).Select(s => new SetUnitsSquad(s.Id, s.Name, s.LeaderPlayerId)).ToList(), p.LeaderPlayerId))
                 .ToList();
             return await Service<HierarchyService>().SetUnitsAsync(planId, spec, ct);
         });
