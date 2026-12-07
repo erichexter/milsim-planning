@@ -13,4 +13,5 @@ public sealed record MapResourceDto(
     string? FriendlyName,
     string? ContentType,
     int Order,
-    bool IsFile);
+    bool IsFile,
+    long? SizeBytes = null);

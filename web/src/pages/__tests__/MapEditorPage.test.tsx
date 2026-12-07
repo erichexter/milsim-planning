@@ -22,7 +22,7 @@ describe('MP2: the map editor page (#1028)', () => {
     renderAt('/plans/p1/map/edit')
     expect(await screen.findByTestId('vendored-editor')).toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: 'Map · Task Force Raven · OP: KESTREL RIDGE' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Done' })).toHaveAttribute('href', '/plans/p1')
+    expect(screen.getByRole('link', { name: 'Done' })).toHaveAttribute('href', '/plans/p1/map')
     expect(screen.getByTestId('event-map-note')).toHaveTextContent('Planning does not show it here; Tracking does.')
   })
 

@@ -150,6 +150,11 @@ public sealed class MapResourceService(AppDbContext db, IPlanAccess access, IAct
     private async Task<int> NextOrderAsync(Guid planId, CancellationToken ct) =>
         (await db.MapResources.Where(r => r.FactionPlanId == planId).MaxAsync(r => (int?)r.Order, ct) ?? -1) + 1;
 
-    private static MapResourceDto ToDto(MapResource r) =>
-        new(r.Id, r.FactionPlanId, r.ExternalUrl, r.Instructions, r.FriendlyName, r.ContentType, r.Order, !string.IsNullOrWhiteSpace(r.R2Key));
+    /// <summary>The file's size comes from the store, so a file whose upload never finished shows as null (MP1).</summary>
+    private MapResourceDto ToDto(MapResource r)
+    {
+        bool isFile = !string.IsNullOrWhiteSpace(r.R2Key);
+        return new(r.Id, r.FactionPlanId, r.ExternalUrl, r.Instructions, r.FriendlyName, r.ContentType, r.Order, isFile,
+            isFile ? files.SizeOf(r.R2Key!) : null);
+    }
 }
