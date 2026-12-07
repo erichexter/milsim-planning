@@ -38,10 +38,14 @@ public static class ActivityText
             "send.trackerMarked" => $"{who} {d}",
             "roster.placeReopened" => $"{who} reopened a place for {d}",
 
-            "staff.invite" => $"{who} asked {d} to co-lead",
-            "staff.inviteRevoked" => $"{who} withdrew the invitation to {d}",
-            "staff.inviteAccepted" => $"{d} accepted the invitation to co-lead",
-            "staff.inviteDeclined" => $"{d} declined the invitation to co-lead",
+            /* NO ADDRESS in these four lines. A squad leader reads this feed (E01), and the detail
+             * of an invite is the invitee's email (#1226, M5). Staff still read the address in the
+             * activity log itself (ActivityService). Old rows are covered too, because this
+             * renders on read. */
+            "staff.invite" => $"{who} asked someone to co-lead",
+            "staff.inviteRevoked" => $"{who} withdrew an invitation to co-lead",
+            "staff.inviteAccepted" => "An invitee accepted the invitation to co-lead",
+            "staff.inviteDeclined" => "An invitee declined the invitation to co-lead",
             "staff.removed" => $"{who} removed a co-leader",
             "staff.ownershipTransferred" => $"{who} handed the side to a co-leader",
             "staff.takeoverRequested" => "A co-leader asked to take the side over",

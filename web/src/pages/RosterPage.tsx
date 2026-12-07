@@ -13,7 +13,7 @@ type RosterRow = {
   unitRole: string
   emailConfirmed: boolean
   joinedByLink: boolean
-  status: string
+  status: string | null
 }
 
 type RosterCounts = {
