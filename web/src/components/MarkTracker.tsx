@@ -61,7 +61,3 @@ export function MailOffer({ planId, offer, onDone }: { planId: string; offer: { 
   )
 }
 
-/** The name to show in the offer: the member of any squad with this id. */
-export function memberName(squads: SquadCoverageRow[], id: string): string {
-  return squads.flatMap((q) => q.members).find((m) => m.playerId === id)?.name ?? 'this player'
-}

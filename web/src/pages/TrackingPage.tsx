@@ -4,7 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, Info, Mail, RefreshCw } from 'lucide-react'
 import { SendChangesDialog } from './SendChangesDialog'
 import { Button, Card, Note } from '@/components/ui'
-import { MailOffer, MarkTracker, memberName } from '@/components/MarkTracker'
+import { MailOffer, MarkTracker } from '@/components/MarkTracker'
+import { memberName } from '@/lib/trackers'
 import { ApiError, api, get, type TrackingStatusView } from '@/lib/api'
 
 const KIND_WORD: Record<TrackingStatusView['pending'][number]['kind'], string> = {
