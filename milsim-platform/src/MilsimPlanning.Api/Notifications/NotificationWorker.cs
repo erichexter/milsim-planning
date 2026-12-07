@@ -77,6 +77,17 @@ public sealed class NotificationWorker(INotificationQueue queue, IServiceProvide
             case TakeoverRequestedJob takeover:
                 await email.SendAsync(BuildTakeoverRequested(takeover), ct);
                 break;
+            case SendOnHoldJob hold:
+                await email.SendAsync(BuildSendOnHold(hold), ct);
+                break;
+            case SendReminderJob reminder:
+            {
+                EmailBatchResult result = await email.SendBatchAsync([.. reminder.RecipientEmails.Select(to => BuildSendReminder(to, reminder))], ct);
+                if (result.Failed > 0)
+                    sp.GetRequiredService<ILogger<NotificationWorker>>().LogWarning(
+                        "Map reminder for {Side}: {Failed} of {Total} recipients failed", reminder.SideName, result.Failed, result.Outcomes.Count);
+                break;
+            }
             case ImportInviteJob invite:
             {
                 EmailBatchResult result = await email.SendBatchAsync(
@@ -112,6 +123,29 @@ public sealed class NotificationWorker(INotificationQueue queue, IServiceProvide
             HeaderSafe(subject),
             EmailHtml.Paragraphs(subject, $"{line1}\n\n{line2}\n\n{line3}", "BLUFOR Planning."),
             $"{line1}\n\n{line2}\n\n{line3}\n\nBLUFOR Planning.");
+    }
+
+    /// <summary>G02b: a scheduled send is on hold. It names the row, the time it must pass by, and where to fix it.</summary>
+    internal static OutgoingEmail BuildSendOnHold(SendOnHoldJob job)
+    {
+        string subject = $"{job.SideName}: the send to Tracking is on hold";
+        string line1 = $"Your scheduled send of {job.SideName} to BLUFOR Tracking is on hold. {job.Reason}";
+        string line2 = $"It must pass again before {job.DueLabel}. Then the send goes on by itself.";
+        string line3 = "Open Send to Tracking to fix it, change the time, or cancel.";
+        return new OutgoingEmail(job.SenderEmail, HeaderSafe(subject),
+            EmailHtml.Paragraphs(subject, $"{line1}\n\n{line2}\n\n{line3}", "BLUFOR Planning."),
+            $"{line1}\n\n{line2}\n\n{line3}\n\nBLUFOR Planning.");
+    }
+
+    /// <summary>The 20:00 reminder: download the map while you still have signal.</summary>
+    internal static OutgoingEmail BuildSendReminder(string to, SendReminderJob job)
+    {
+        string subject = $"{job.SideName}: download the map tonight";
+        string line1 = $"The game for {job.SideName} starts tomorrow. There is little signal at the field.";
+        string line2 = "Open BLUFOR Tracking now and download the event map, so you have it offline.";
+        return new OutgoingEmail(to, HeaderSafe(subject),
+            EmailHtml.Paragraphs(subject, $"{line1}\n\n{line2}", job.HelpUrl, "BLUFOR Planning."),
+            $"{line1}\n\n{line2}\n\n{job.HelpUrl}\n\nBLUFOR Planning.");
     }
 
     /// <summary>

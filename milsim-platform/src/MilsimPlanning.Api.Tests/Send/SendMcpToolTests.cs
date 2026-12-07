@@ -195,13 +195,68 @@ public class SendMcpToolTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
         (await _f.DbAsync(db => db.McpConfirmations.CountAsync(c => c.FactionPlanId == _planId))).Should().Be(0);
     }
 
+    /// <summary>The game starts in ten days, so "later" has room and the test does not rot with the calendar.</summary>
+    private Task StartInTenDaysAsync() => _f.DbAsync(async db =>
+    {
+        FactionPlan p = await db.FactionPlans.SingleAsync(x => x.Id == _planId);
+        p.StartsOn = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(10)); p.EndsOn = p.StartsOn.Value.AddDays(1);
+        await db.SaveChangesAsync();
+        return 0;
+    });
+
     [Fact]
-    public async Task Sending_later_is_refused_in_words_and_not_ignored()
+    public async Task A_scheduled_send_previews_its_time_and_after_confirm_waits_without_touching_Tracking()
     {
         await AllowOnceAsync();
-        (JsonElement a, bool err) = await CallAsync(Bot(), new { planId = _planId, when = "2026-12-11T20:00:00Z" });
-        err.Should().BeTrue();
-        a.GetProperty("reason").GetString().Should().Be("whenNotSupported");
+        await StartInTenDaysAsync();
+        HttpClient bot = Bot();
+        string at = DateTime.UtcNow.AddDays(8).ToString("yyyy-MM-dd") + "T15:00";
+        object args = new { planId = _planId, when = at, remindPlayers = true };
+
+        (JsonElement a, bool err) = await CallAsync(bot, args);
+        err.Should().BeFalse(a.ToString());
+        a.GetProperty("goesAt").GetString().Should().NotBe("now").And.Contain("15:00");
+        a.GetProperty("remindPlayers").GetBoolean().Should().BeTrue();
+        a.GetProperty("message").GetString().Should().Contain("schedules the send");
+        (await JobsAsync()).Should().Be(0, "a preview schedules nothing");
+        string token = a.GetProperty("confirmToken").GetString()!;
+
+        // The token is for THIS time: a different time is a different request.
+        (JsonElement other, bool mismatch) = await CallAsync(bot, new { planId = _planId, when = DateTime.UtcNow.AddDays(7).ToString("yyyy-MM-dd") + "T15:00", remindPlayers = true, confirmToken = token });
+        mismatch.Should().BeTrue();
+        other.GetProperty("reason").GetString().Should().Be("confirmMismatch");
+
+        (JsonElement sent, bool failed) = await CallAsync(bot, new { planId = _planId, when = at, remindPlayers = true, confirmToken = token });
+        failed.Should().BeFalse(sent.ToString());
+        sent.GetProperty("job").GetProperty("state").GetString().Should().Be("scheduled");
+        (await JobsAsync()).Should().Be(1);
+        GamePosts.Should().BeEmpty("a scheduled send writes to Tracking later, not now");
+        (await _f.DbAsync(db => db.SendJobs.SingleAsync(j => j.FactionPlanId == _planId))).RemindPlayers.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task The_evening_before_follows_the_date_and_a_bad_time_gets_no_token()
+    {
+        await AllowOnceAsync();
+        await StartInTenDaysAsync();
+        HttpClient bot = Bot();
+
+        (JsonElement ok, bool err) = await CallAsync(bot, new { planId = _planId, when = "evening" });
+        err.Should().BeFalse(ok.ToString());
+        ok.GetProperty("goesAt").GetString().Should().Contain("18:00");
+
+        // Each time the screen would refuse is refused here, and no confirm row is made for it.
+        foreach ((string bad, string reason) in new[] {
+            ("2020-01-01T10:00", "whenPast"),
+            (DateTime.UtcNow.AddDays(30).ToString("yyyy-MM-dd") + "T10:00", "whenAfterStart"),
+            ("sometime soon", "badWhen") })
+        {
+            (JsonElement refused, bool isErr) = await CallAsync(bot, new { planId = _planId, when = bad });
+            isErr.Should().BeTrue(bad);
+            refused.GetProperty("reason").GetString().Should().Be(reason);
+        }
+        (await _f.DbAsync(db => db.McpConfirmations.CountAsync(c => c.FactionPlanId == _planId))).Should().Be(1, "only the good preview made a token");
+        (await JobsAsync()).Should().Be(0);
     }
 
     [Fact]

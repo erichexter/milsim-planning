@@ -56,6 +56,18 @@ public sealed record ImportInviteJob(
     string JoinUrl,
     IReadOnlyList<string> RecipientEmails) : NotificationJob;
 
+/// <summary>
+/// A scheduled send is on hold (G02b: "We emailed you"). It goes to the sender, who is the one who can fix
+/// the row and who must not find out by seeing nothing arrive in Tracking on the evening.
+/// </summary>
+public sealed record SendOnHoldJob(string SenderEmail, string SideName, string Reason, string DueLabel) : NotificationJob;
+
+/// <summary>
+/// The 20:00 reminder the night before: download the map (G02, README step 7). <see cref="RecipientEmails"/>
+/// is fixed when the job is made. Queued only when the sender ticked the box and the send is done.
+/// </summary>
+public sealed record SendReminderJob(string SideName, string HelpUrl, IReadOnlyList<string> RecipientEmails) : NotificationJob;
+
 public interface INotificationQueue
 {
     ValueTask EnqueueAsync(NotificationJob job, CancellationToken ct = default);

@@ -13,7 +13,7 @@ public sealed partial class PlanningMcpTools
     public const string SendToTrackingTool = "send_to_tracking";
 
     /// <summary>What the confirm token is bound to: the plan, the target game and the time. A changed argument is refused.</summary>
-    private sealed record SendArgs(Guid PlanId, string Into, string When);
+    private sealed record SendArgs(Guid PlanId, string Into, string When, bool Remind);
 
     /// <summary>
     /// G01 for an assistant (#1050): the same <see cref="SendCheckService"/> the check screen and the My
@@ -48,9 +48,11 @@ public sealed partial class PlanningMcpTools
     /// the web app, and says so when there is none. It is the sender's own, so a game goes to the sender
     /// as owner, never to the assistant.</para>
     ///
-    /// <para><b>ONLY "NOW".</b> Sending later (G02b) is not built (#1054), so a schedule is refused in
-    /// words rather than ignored. A side that is not ready gets NO token: a yes to a send that would be
-    /// refused is wasted.</para>
+    /// <para><b>NOW OR LATER, THE SAME RULES AS THE SCREEN.</b> <c>when</c> goes through the same reading
+    /// as the Send to Tracking screen (G02/G02b), so the preview says the exact time the send will go on
+    /// the plan's clock, and a time the screen would refuse is refused here before any token is issued. A
+    /// scheduled send runs later with the sender's stored Tracking token and nobody signed in. A side that
+    /// is not ready gets NO token: a yes to a send that would be refused is wasted.</para>
     /// </summary>
     [McpServerTool(Name = SendToTrackingTool, Title = "Send the side to BLUFOR Tracking", ReadOnly = false, Destructive = false, Idempotent = false)]
     [Description("Sends the side to BLUFOR Tracking: makes the game (or fills a game the sender owns), with the side's co-leaders, " +
@@ -59,22 +61,24 @@ public sealed partial class PlanningMcpTools
                  "the roster merge does to a game the sender owns) and a confirmToken. Show that to the person. If they agree, call again " +
                  "with exactly the same arguments and the confirmToken, within 10 minutes. If the plan changed after the preview, you need " +
                  "a new preview. A side that is not ready gets no token: fix the required rows (see get_send_readiness) first. `into` is " +
-                 "\"new\" (the default) or the id of a Tracking game the sender owns. `when` is \"now\" (the default); sending later is not " +
-                 "open yet. The sender's Tracking access must already be made in the web app (Send to Tracking > allow once); this tool " +
+                 "\"new\" (the default) or the id of a Tracking game the sender owns. `when` is \"now\" (the default), \"evening\" " +
+                 "(6 pm the evening before the game, moves if the date moves) or a date and time such as 2026-12-11T15:00 on the plan's clock; " +
+                 "it must be in the future and before the game starts. `remindPlayers` (scheduled sends only) also emails players a reminder " +
+                 "the evening before. The sender's Tracking access must already be made in the web app (Send to Tracking > allow once); this tool " +
                  "cannot make it. Faction leader and co-leaders only; needs a token with write access.")]
     public Task<CallToolResult> SendToTracking(
         [Description("The plan's id, from list_my_plans.")] Guid planId,
         [Description("\"new\" for a new Tracking game (default), or the id of a Tracking game the sender owns.")] string? into = null,
-        [Description("\"now\" (default). Sending later is not open yet.")] string? when = null,
+        [Description("\"now\" (default), \"evening\" (the evening before the game), or a date and time like 2026-12-11T15:00.")] string? when = null,
+        [Description("For a scheduled send: also email the players a reminder the evening before. Default false.")] bool remindPlayers = false,
         [Description("The confirmToken from the first call. Leave it out to get the preview.")] string? confirmToken = null,
         CancellationToken ct = default) =>
         Run(async () =>
         {
             RequireWrite();
             string target = string.IsNullOrWhiteSpace(into) ? "new" : into.Trim().ToLowerInvariant();
-            string time = string.IsNullOrWhiteSpace(when) ? "now" : when.Trim().ToLowerInvariant();
-            if (time != "now")
-                throw new ApiProblemException(400, "whenNotSupported", "Only sending now is open. Sending later comes in a later update.");
+            string time = string.IsNullOrWhiteSpace(when) ? "now" : when.Trim();
+            if (time.Equals("now", StringComparison.OrdinalIgnoreCase) || time.Equals("evening", StringComparison.OrdinalIgnoreCase)) time = time.ToLowerInvariant();
 
             // Staff first, so a player or a stranger learns nothing about the plan from a refusal's wording.
             await Service<IPlanAccess>().RequireAsync(planId, PlanRole.CoLeader, ct);
@@ -82,15 +86,16 @@ public sealed partial class PlanningMcpTools
                 throw new ApiProblemException(503, "sendNotOpen", "Sending to BLUFOR Tracking is not open yet.");
 
             var sends = Service<SendJobService>();
-            var args = new SendArgs(planId, target, time);
+            var args = new SendArgs(planId, target, time, remindPlayers && time != "now");
 
             if (!string.IsNullOrWhiteSpace(confirmToken))
             {
                 await Service<McpConfirm>().RedeemAsync(confirmToken, SendToTrackingTool, planId, args, ct);
-                SendJobView job = await sends.StartAsync(planId, new StartSendRequest(target, time), ct, viaAssistant: true);
+                SendJobView job = await sends.StartAsync(planId, new StartSendRequest(target, time, args.Remind), ct, viaAssistant: true);
                 return new { status = "started", sent = true, job };
             }
 
+            string goesAt = await sends.WhenLabelAsync(planId, time, ct);   // refuses a bad time before any token exists
             var check = Service<SendCheckService>();
             SendCheck verdict = await check.CheckAsync(planId, ct);
             if (!verdict.CanSend)
@@ -123,11 +128,15 @@ public sealed partial class PlanningMcpTools
                 confirmToken = ticket.ConfirmToken,
                 expiresAt = ticket.ExpiresAt,
                 readiness = verdict.Readiness.Text,
+                goesAt,
+                remindPlayers = args.Remind,
                 destination,
                 preview = verdict.Preview,
                 notSent = verdict.NotSent,
                 recommended = verdict.Recommended,
-                message = "Nothing is sent yet. Confirming writes this side to a live BLUFOR Tracking game and gives its players a place in it. " +
+                message = (goesAt == "now"
+                              ? "Nothing is sent yet. Confirming writes this side to a live BLUFOR Tracking game now and gives its players a place in it. "
+                              : $"Nothing is scheduled yet. Confirming schedules the send for {goesAt}; it then writes this side to a live BLUFOR Tracking game with nobody signed in. ") +
                           "Show this to the person, then call send_to_tracking again with the same arguments and this confirmToken.",
             };
         });
