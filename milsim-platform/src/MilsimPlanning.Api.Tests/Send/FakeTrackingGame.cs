@@ -100,6 +100,19 @@ public sealed class FakeTrackingGame
         }
     }
 
+    /// <summary>Someone already in a game before Planning sends, at the role Tracking has them (<see cref="Roles"/>).</summary>
+    public void AddMember(Guid eventId, string email, string callsign, string role, string? unit = null)
+    {
+        lock (_gate)
+        {
+            Game g = Find(eventId);
+            g.Members.Add(new Member { Wire = g.Members.Max(x => x.Wire) + 1, Email = email, Callsign = callsign, Unit = unit, Role = Array.IndexOf(Roles, role) });
+        }
+    }
+
+    /// <summary>The owner's row, under another address than the one Planning knows: Tracking's account email need not match.</summary>
+    public void ChangeOwnerRowEmail(Guid eventId, string email) { lock (_gate) Find(eventId).Members[0].Email = email; }
+
     private Game Find(Guid id) => _games.Single(g => g.Id == id);
 
     private Game NewGame(string name, string? location, DateTimeOffset startsAt, string ownerEmail, string callsign)

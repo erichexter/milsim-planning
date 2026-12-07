@@ -30,13 +30,14 @@ const CHECK: SendCheck = {
   notSent: G09.map((label, i) => ({ key: `k${i}`, label, detail: label === 'The trace layer' ? 'kestrel-field-map.pdf' : null })),
 }
 
-function show(check: SendCheck, games: unknown = { games: [] }, gamesStatus = 200) {
+function show(check: SendCheck, games: unknown = { games: [] }, gamesStatus = 200, extra: Record<string, () => Response> = {}) {
   vi.spyOn(globalThis, 'fetch').mockImplementation(
     routeFetch({
       'GET /plan/api/account': () => json(ACCOUNT),
       'GET /plan/api/plans/p1/send': () => new Response(null, { status: 204 }),
       'GET /plan/api/plans/p1/send/check': () => json(check),
       'GET /plan/api/plans/p1/send/games': () => json(games, gamesStatus),
+      ...extra,
     }),
   )
   renderAt('/plans/p1/send')
@@ -123,6 +124,31 @@ describe('G01: the send check and preview (#1050)', () => {
     expect(screen.getByRole('radio', { name: 'The evening before, 18:00 (moves with the date)' })).toBeChecked()
     await userEvent.click(screen.getByRole('radio', { name: 'Now' }))
     expect(screen.getByRole('radio', { name: 'Now' })).toBeChecked()
+  })
+
+  it('previews the roster merge of an owned game on request, with the server numbers and no lowering', async () => {
+    const merge = vi.fn(() => json({ gameId: 'g1', gameName: 'Raven test game', added: 3, updated: 2, unchanged: 5, keptHigherRole: 1, onlyInTracking: 0, ownerSkipped: 1, problems: [] }))
+    show(CHECK, { games: [{ id: 'g1', name: 'Raven test game', startsAt: '2026-11-30T15:00:00+00:00', state: 'Scheduled', memberCount: 12 }] }, 200,
+      { 'GET /plan/api/plans/p1/send/games/g1/merge': merge })
+    await screen.findByRole('radio', { name: /A Tracking game you own/ })
+    expect(merge, 'nothing is asked of Tracking before the click').not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Preview the roster merge' }))
+    expect(await screen.findByTestId('merge-added')).toHaveTextContent('3 players added')
+    expect(screen.getByTestId('merge-updated')).toHaveTextContent('2 players changed')
+    expect(screen.getByTestId('merge-unchanged')).toHaveTextContent('5 players already right')
+    expect(screen.getByTestId('merge-kept')).toHaveTextContent('Keeping a higher role from Tracking: 1')
+    expect(screen.queryByTestId('merge-only')).not.toBeInTheDocument()
+    expect(screen.getByText('Your own row is not changed. Nobody gets a lower role.')).toBeInTheDocument()
+  })
+
+  it('shows what blocks the merge and says so when the game cannot be read', async () => {
+    const games = { games: [{ id: 'g1', name: 'Raven test game', startsAt: '2026-11-30T15:00:00+00:00', state: 'Scheduled', memberCount: 12 }] }
+    show(CHECK, games, 200, {
+      'GET /plan/api/plans/p1/send/games/g1/merge': () => json({ gameId: 'g1', gameName: 'x', added: 0, updated: 0, unchanged: 0, keptHigherRole: 0, onlyInTracking: 2, ownerSkipped: 0, problems: ['Kai: callsign too long.'] }),
+    })
+    await userEvent.click(await screen.findByRole('button', { name: 'Preview the roster merge' }))
+    expect(await screen.findByTestId('merge-problems')).toHaveTextContent('Fix before sending: Kai: callsign too long.')
+    expect(screen.getByTestId('merge-only')).toHaveTextContent('Only in Tracking, left as they are: 2')
   })
 
   it('still shows the check when Tracking cannot list the sender’s games', async () => {
