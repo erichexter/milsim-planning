@@ -28,7 +28,7 @@ public sealed class SendJobController(SendJobService sends, TrackingStatusServic
     public async Task<IActionResult> ChangeTime(Guid planId, ChangeSendTimeRequest body, CancellationToken ct) =>
         Ok(await sends.ChangeTimeAsync(planId, body, ct));
 
-    /// <summary>G02b "Cancel sending". Only a scheduled send can be cancelled.</summary>
+    /// <summary>G02b "Cancel sending". A scheduled send, or a stopped send whose sender left the staff (faction leader only).</summary>
     [HttpDelete("schedule")]
     public async Task<IActionResult> Cancel(Guid planId, CancellationToken ct)
     {
