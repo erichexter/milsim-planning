@@ -14,8 +14,15 @@ namespace MilsimPlanning.Api.Controllers;
 [ApiController]
 [Route("api/plans/{planId:guid}/map")]
 [Authorize]
-public sealed class MapController(MapService map, MapPackService pack, MapCheckService check) : ControllerBase
+public sealed class MapController(MapService map, MapPackService pack, MapCheckService check, PlayerMapService playerMap) : ControllerBase
 {
+    /// <summary>
+    /// The player map view (MP3, #1030): anyone on the side. Points and zones are filtered by
+    /// audience in <see cref="PlayerMapService"/>, so a player never receives a leaders-only item.
+    /// </summary>
+    [HttpGet("player")]
+    public Task<PlayerMapView> Player(Guid planId, CancellationToken ct) => playerMap.ViewAsync(planId, ct);
+
     [HttpGet("ao-config")]
     public Task<AoConfigDto> AoConfig(Guid planId, CancellationToken ct) => map.AoConfigAsync(planId, ct);
 

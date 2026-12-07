@@ -501,7 +501,7 @@ public sealed class MapService(AppDbContext db, IPlanAccess access, IActivityLog
 
     private static JsonElement? Parse(string? json) => json is null ? null : JsonDocument.Parse(json).RootElement.Clone();
 
-    private static AoConfigDto Ao(FactionPlan p) => new(
+    internal static AoConfigDto Ao(FactionPlan p) => new(
         Parse(p.AoBoundaryGeoJson),
         new GridConfigDto(p.GridMode.ToString(), p.GridCellMeters, p.GridOriginLatE7, p.GridOriginLonE7,
             p.GridLabelPlacement.ToString(), p.GridLabelSize.ToString(), p.GridLineWidthPx, p.GridLineOpacityPct, p.GridLineColor),
