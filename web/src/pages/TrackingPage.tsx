@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, Info, Mail, RefreshCw } from 'lucide-react'
+import { SendChangesDialog } from './SendChangesDialog'
 import { Button, Card, Note } from '@/components/ui'
 import { ApiError, api, get, type TrackingStatusView } from '@/lib/api'
 
@@ -35,6 +36,7 @@ function when(iso: string | null, zone: string | null): string {
  */
 export function TrackingPage() {
   const { planId = '' } = useParams()
+  const [reviewing, setReviewing] = useState(false)   // before every early return: a hook must run on every render
   const status = useQuery({
     queryKey: ['send-tracking', planId],
     queryFn: () => get<TrackingStatusView>(`/plans/${planId}/send/tracking`),
@@ -103,10 +105,12 @@ export function TrackingPage() {
             </div>
             <div className="mt-1 text-[13px] text-muted">{s.pending.map((p) => `${p.count} ${KIND_WORD[p.kind]}`).join(' · ')}</div>
           </div>
-          {/* G06 sends the update. It is a later issue, and a button that did nothing would be worse than one that says so. */}
-          <Button disabled title="Sending an update opens in a later release" data-testid="review-and-send">Review and send</Button>
+          {/* G06 (#1064): the list of changes. The send itself is the next issues (#1065, #1066), and the dialog says so. */}
+          <Button onClick={() => setReviewing(true)} data-testid="review-and-send">Review and send</Button>
         </Card>
       )}
+
+      {reviewing && <SendChangesDialog planId={planId} onClose={() => setReviewing(false)} />}
 
       <div className="mt-5 grid gap-5 md:grid-cols-2">
         <WalkUp s={s} />

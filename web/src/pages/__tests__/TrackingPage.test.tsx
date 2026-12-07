@@ -82,12 +82,12 @@ describe('G03: the side in Tracking (#1056)', () => {
     expect(screen.getByTestId('walk-up')).toHaveTextContent('Tracking shows the code once')
   })
 
-  it('counts the changes not in Tracking yet and leaves "Review and send" off', async () => {
+  it('counts the changes not in Tracking yet and opens the list with "Review and send"', async () => {
     show()
     const banner = await screen.findByTestId('pending')
     expect(banner).toHaveTextContent('3 changes are not in Tracking yet')
     expect(banner).toHaveTextContent('2 roster · 1 map')
-    expect(within(banner).getByRole('button', { name: 'Review and send' })).toBeDisabled()
+    expect(within(banner).getByRole('button', { name: 'Review and send' })).toBeEnabled()
   })
 
   it('has no change banner when nothing changed since the send', async () => {

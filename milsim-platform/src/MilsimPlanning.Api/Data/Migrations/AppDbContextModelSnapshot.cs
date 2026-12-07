@@ -1333,6 +1333,9 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Property<int?>("SenderWireId")
                         .HasColumnType("integer");
 
+                    b.Property<string>("SentSnapshotJson")
+                        .HasColumnType("text");
+
                     b.Property<int>("State")
                         .HasColumnType("integer");
 

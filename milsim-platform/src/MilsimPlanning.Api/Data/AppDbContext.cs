@@ -209,6 +209,7 @@ public class AppDbContext : DbContext
             e.Property(j => j.KnownGamesJson).HasMaxLength(8000);
             e.Property(j => j.HoldReason).HasMaxLength(500);
             e.Property(j => j.HoldRow).HasMaxLength(24);
+            e.Property(j => j.SentSnapshotJson).HasColumnType("text");
             e.HasIndex(j => j.FactionPlanId).IsUnique().HasFilter("\"State\" <> 3");
             e.HasIndex(j => new { j.FactionPlanId, j.CreatedAt });
             e.HasOne(j => j.FactionPlan).WithMany().HasForeignKey(j => j.FactionPlanId).OnDelete(DeleteBehavior.Cascade);

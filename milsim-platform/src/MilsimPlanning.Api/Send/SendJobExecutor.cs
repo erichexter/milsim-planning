@@ -109,6 +109,9 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Send
             }
         }
 
+        // What was sent, kept for G06's "changes since the last send" (#1064). It is written in the same save as Done,
+        // so a job is never Done without it.
+        await SendChangesService.CaptureAsync(db, job, plan, sender.Email, ct);
         job.State = SendJobState.Done;
         job.FinishedAt = clock.GetUtcNow();
         plan.Status = PlanStatus.InTracking;

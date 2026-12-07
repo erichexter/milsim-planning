@@ -751,6 +751,26 @@ export interface TrackingStatusView {
   players: { playerId: string; name: string; callsign: string | null; email: 'sent' | 'failed'; emailedAt: string | null }[]
 }
 
+/** One line of G06's list (#1064). `sendable` is false for a change Tracking cannot take yet: shown greyed, not counted. */
+export interface SendChange {
+  key: string
+  kind: string
+  title: string
+  detail: string
+  sendable: boolean
+  tag: string | null
+}
+
+/** G06 (#1064): what changed since the last send, and who holds the send lock. `hasBaseline` is false before the first send. */
+export interface SendChangesView {
+  hasBaseline: boolean
+  since: string | null
+  side: string
+  count: number
+  changes: SendChange[]
+  lock: { by: string; mine: boolean; state: string } | null
+}
+
 // ── Briefing (B01, #1023) ────────────────────────────────────────────────────
 
 /** Who can read a section once it is published. `coLeaders` never goes to Tracking. */

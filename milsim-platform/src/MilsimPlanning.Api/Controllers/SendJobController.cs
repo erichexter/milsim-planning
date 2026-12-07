@@ -11,7 +11,7 @@ namespace MilsimPlanning.Api.Controllers;
 [ApiController]
 [Route("api/plans/{planId:guid}/send")]
 [Authorize]
-public sealed class SendJobController(SendJobService sends, TrackingStatusService status) : ControllerBase
+public sealed class SendJobController(SendJobService sends, TrackingStatusService status, SendChangesService changes) : ControllerBase
 {
     /// <summary>Starts the send and answers 202 with its first state. The work runs on the server.</summary>
     [HttpPost]
@@ -54,6 +54,11 @@ public sealed class SendJobController(SendJobService sends, TrackingStatusServic
     [HttpGet("tracking")]
     public async Task<IActionResult> Tracking(Guid planId, CancellationToken ct) =>
         Ok(await status.StatusAsync(planId, ct));
+
+    /// <summary>G06 (#1064): what changed since the last send, and who holds the send lock. Co-leaders and above. Reads no Tracking.</summary>
+    [HttpGet("changes")]
+    public async Task<IActionResult> Changes(Guid planId, CancellationToken ct) =>
+        Ok(await changes.ChangesAsync(planId, ct));
 
     /// <summary>The live send, or the last one. 204 when the side has never been sent.</summary>
     [HttpGet]
