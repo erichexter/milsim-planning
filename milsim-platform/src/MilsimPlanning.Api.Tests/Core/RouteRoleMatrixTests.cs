@@ -316,6 +316,9 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         "GET api/plans/{planId:guid}/announcements",
         "GET api/plans/{planId:guid}/info-sections",
         "GET api/plans/{planId:guid}/map-resources",
+        /* MP3 (#1030): the player map view. PlayerMapTests checks that the audience filter keeps
+         * leaders-only and other units' items away from a plain player. */
+        "GET api/plans/{planId:guid}/map/player",
         "GET api/plans/{planId:guid}/my-assignment",
         "GET api/plans/{planId:guid}/units",
 

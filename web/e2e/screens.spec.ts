@@ -65,6 +65,7 @@ const BOARDS: Record<string, string> = {
   R02: 'r02-roster-empty-desktop-1440',
   R06: 'r06-roster-mobile-390',
   MP2: 'mp2-map-editor-raven-s-ao-and-points',
+  MP3: 'mp3-map-player-view-raven-mobile-390',
   C06: 'c06-copy-from-a-past-raven-plan-dialog',
   R05: 'r05-change-requests',
   P08: 'p08-request-a-squad-change',
@@ -665,6 +666,40 @@ for (const { w, h } of WIDTHS) {
       await expect(page.locator('.editor-map canvas')).toBeVisible({ timeout: 20_000 })
       await page.waitForTimeout(1500)
       await shot(page, 'MP2', w)
+    })
+
+    /* MP3, the player map view (#1030). The seed draws no map, so the shot gives Raven an AO, a
+     * grid and two checkpoints first, once: a second run finds the AO and adds nothing. */
+    test('MP3 player map view', async ({ page }) => {
+      test.skip(!wanted('MP3'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      await page.goto('/plan/plans')
+      const planId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+        const res = await fetch('/plan/api/plans', { headers: h })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        const id = body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
+        if (!id) return null
+        const ao = (await (await fetch(`/plan/api/plans/${id}/map/ao-config`, { headers: h })).json()) as { boundary: unknown }
+        if (!ao.boundary) {
+          const ring = [[-97.7530, 30.2470], [-97.7440, 30.2462], [-97.7448, 30.2530], [-97.7538, 30.2537], [-97.7530, 30.2470]]
+          await fetch(`/plan/api/plans/${id}/map/boundary`, { method: 'PUT', headers: h, body: JSON.stringify({ type: 'Polygon', coordinates: [ring] }) })
+          await fetch(`/plan/api/plans/${id}/map/grid`, { method: 'PUT', headers: h, body: JSON.stringify({ mode: 'Simple', cellMeters: 100 }) })
+          for (const [name, lat, lon] of [['CP1', 30.2515, -97.7470], ['CP2', 30.2485, -97.7515]] as const)
+            await fetch(`/plan/api/plans/${id}/map/pois`, {
+              method: 'POST', headers: h,
+              body: JSON.stringify({ icon: 'Objective', color: 0xc0392b, latE7: Math.round(lat * 1e7), lonE7: Math.round(lon * 1e7), radiusM: 0, objective: true, name, audience: { scope: 'Faction' } }),
+            })
+        }
+        return id
+      })
+      if (!planId) throw new Error('this account leads no side, so there is no map to shoot')
+      await page.goto(`/plan/plans/${planId}/map/player`)
+      await expect(page.getByTestId('player-map-canvas').locator('canvas')).toBeVisible({ timeout: 20_000 })
+      await expect(page.getByTestId('map-point')).toHaveCount(2)
+      await page.waitForTimeout(1500)
+      await shot(page, 'MP3', w)
     })
 
     test('R01 R02 R06 roster', async ({ page }) => {
