@@ -21,6 +21,8 @@ public class ClaimByNameTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
     private Person _owner = null!;
     private Guid _planId;
     private string _slug = "";
+    // A confirmed account that reads the open list. The list is not for strangers (M7).
+    private Person _reader = null!;
 
     public async Task InitializeAsync()
     {
@@ -29,6 +31,7 @@ public class ClaimByNameTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
 
         HttpResponseMessage link = await _owner.Client.PostAsync($"api/plans/{_planId}/recruiting/link", null);
         _slug = (await link.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("slug").GetString()!;
+        _reader = await ConfirmedAsync();
     }
 
     public async Task DisposeAsync() => await _f.DisposeAsync();
@@ -62,7 +65,7 @@ public class ClaimByNameTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
          * their address is, or anything else about the side. */
         await PasteNamesAsync("Omar Haddad", "Tom Reed");
 
-        JsonElement places = await _f.ClientWith(null)
+        JsonElement places = await _reader.Client
             .GetFromJsonAsync<JsonElement>($"api/join/{_slug}/places");
 
         places.GetArrayLength().Should().Be(2);
@@ -70,6 +73,36 @@ public class ClaimByNameTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
         raw.Should().Contain("Omar Haddad");
         foreach (string leak in new[] { "@", "token", "claimed", "email" })
             raw.ToLowerInvariant().Should().NotContain(leak, $"a stranger must not see {leak}");
+    }
+
+    [Fact]
+    public async Task A_stranger_who_is_not_signed_in_cannot_read_the_open_places()
+    {
+        // M7: the names are pasted players. The link sits in a public group.
+        await PasteNamesAsync("Omar Haddad");
+
+        // Control: a confirmed account reads the same list, so a 401 below is the gate and not a dead route.
+        (await _reader.Client.GetAsync($"api/join/{_slug}/places")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using HttpResponseMessage res = await _f.ClientWith(null).GetAsync($"api/join/{_slug}/places");
+        res.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await res.Content.ReadAsStringAsync()).Should().NotContain("Omar");
+    }
+
+    [Fact]
+    public async Task An_unconfirmed_account_cannot_read_the_open_places()
+    {
+        await PasteNamesAsync("Omar Haddad");
+        (_, _, HttpClient unconfirmed, _) = await _f.NewUserAsync();
+
+        using HttpResponseMessage res = await unconfirmed.GetAsync($"api/join/{_slug}/places");
+        res.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        string body = await res.Content.ReadAsStringAsync();
+        body.Should().Contain("emailNotConfirmed").And.NotContain("Omar");
+
+        // Same answer for a slug that does not exist: the gate runs first, so no probing for slugs.
+        using HttpResponseMessage nope = await unconfirmed.GetAsync("api/join/no-such-link-abc123/places");
+        nope.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]
@@ -115,7 +148,7 @@ public class ClaimByNameTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
     public async Task An_unconfirmed_account_cannot_claim_a_name()
     {
         await PasteNamesAsync("Sam Patel");
-        Guid placeId = (await _f.ClientWith(null)
+        Guid placeId = (await _reader.Client
             .GetFromJsonAsync<JsonElement>($"api/join/{_slug}/places"))[0].GetProperty("id").GetGuid();
 
         await ClaimPathGuard.RefusesAnUnconfirmedAccountAsync(
@@ -129,7 +162,7 @@ public class ClaimByNameTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
     {
         // The other half. "Refuses everybody" passes the test above and still breaks the product.
         await PasteNamesAsync("Sam Patel");
-        Guid placeId = (await _f.ClientWith(null)
+        Guid placeId = (await _reader.Client
             .GetFromJsonAsync<JsonElement>($"api/join/{_slug}/places"))[0].GetProperty("id").GetGuid();
 
         await ClaimPathGuard.AllowsAConfirmedAccountAsync(
@@ -165,7 +198,7 @@ public class ClaimByNameTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
     public async Task A_place_can_only_be_claimed_once()
     {
         await PasteNamesAsync("Sam Patel");
-        Guid placeId = (await _f.ClientWith(null)
+        Guid placeId = (await _reader.Client
             .GetFromJsonAsync<JsonElement>($"api/join/{_slug}/places"))[0].GetProperty("id").GetGuid();
 
         Person first = await ConfirmedAsync();
@@ -184,13 +217,13 @@ public class ClaimByNameTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
     public async Task A_claimed_place_leaves_the_open_list()
     {
         await PasteNamesAsync("Sam Patel", "Tom Reed");
-        Guid placeId = (await _f.ClientWith(null)
+        Guid placeId = (await _reader.Client
             .GetFromJsonAsync<JsonElement>($"api/join/{_slug}/places"))[0].GetProperty("id").GetGuid();
 
         Person sam = await ConfirmedAsync();
         await sam.Client.PostAsJsonAsync($"api/join/{_slug}/places/{placeId}/claim", new { callsign = "X" });
 
-        JsonElement after = await _f.ClientWith(null)
+        JsonElement after = await _reader.Client
             .GetFromJsonAsync<JsonElement>($"api/join/{_slug}/places");
         after.GetArrayLength().Should().Be(1, "a taken name is not offered to the next person");
     }
@@ -200,7 +233,7 @@ public class ClaimByNameTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
     {
         // The criterion: "approver sees name, email, callsign".
         await PasteNamesAsync("Sam Patel");
-        Guid placeId = (await _f.ClientWith(null)
+        Guid placeId = (await _reader.Client
             .GetFromJsonAsync<JsonElement>($"api/join/{_slug}/places"))[0].GetProperty("id").GetGuid();
 
         Person sam = await ConfirmedAsync();
@@ -223,7 +256,7 @@ public class ClaimByNameTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
         /* The person on the leader's list has not stopped existing because a stranger guessed
          * their name. The place goes back to open, with the name intact. */
         await PasteNamesAsync("Sam Patel");
-        Guid placeId = (await _f.ClientWith(null)
+        Guid placeId = (await _reader.Client
             .GetFromJsonAsync<JsonElement>($"api/join/{_slug}/places"))[0].GetProperty("id").GetGuid();
 
         Person stranger = await ConfirmedAsync();
@@ -239,7 +272,7 @@ public class ClaimByNameTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
         row.AccountId.Should().BeNull();
         row.ClaimedAt.Should().BeNull();
 
-        JsonElement open = await _f.ClientWith(null)
+        JsonElement open = await _reader.Client
             .GetFromJsonAsync<JsonElement>($"api/join/{_slug}/places");
         open.GetArrayLength().Should().Be(1, "it is offered again");
     }
@@ -248,7 +281,7 @@ public class ClaimByNameTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
     public async Task Approving_a_name_claim_puts_them_on_the_side()
     {
         await PasteNamesAsync("Sam Patel");
-        Guid placeId = (await _f.ClientWith(null)
+        Guid placeId = (await _reader.Client
             .GetFromJsonAsync<JsonElement>($"api/join/{_slug}/places"))[0].GetProperty("id").GetGuid();
 
         Person sam = await ConfirmedAsync();

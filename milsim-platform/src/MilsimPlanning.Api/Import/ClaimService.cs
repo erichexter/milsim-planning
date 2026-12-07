@@ -70,12 +70,17 @@ public sealed class ClaimService(AppDbContext db, ConfirmedEmailGate gate, TimeP
     /// <summary>
     /// The open places on a side, by name only.
     ///
-    /// <para>NAMES ONLY, and that is the design. This list is reachable from a link in a Facebook
-    /// group, so it must not show who has claimed already, their address, or anything else about
-    /// the side.</para>
+    /// <para>NAMES ONLY, and that is the design. The link may sit in a Facebook group, so the list
+    /// must not show who has claimed already, their address, or anything else about the side. It
+    /// is also for confirmed accounts only (M7).</para>
     /// </summary>
     public async Task<IReadOnlyList<OpenPlace>> OpenPlacesAsync(string slug, CancellationToken ct)
     {
+        /* GATE FIRST, before the slug is looked up, so an unconfirmed caller learns nothing about
+         * whether a slug exists. The list is pasted player names, and a link in a public group
+         * must not hand them to a stranger (M7). */
+        await gate.RequireAsync(ct);
+
         FactionPlan plan = await db.FactionPlans.FirstOrDefaultAsync(p => p.JoinSlug == slug, ct)
             ?? throw new ApiProblemException(404, "noSuchLink", "That link does not work.");
 

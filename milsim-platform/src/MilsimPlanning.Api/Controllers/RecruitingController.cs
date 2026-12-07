@@ -70,9 +70,13 @@ public sealed class JoinController(RecruitingService recruiting, ClaimService cl
     [AllowAnonymous]
     public Task<JoinPageView> Page(string slug, CancellationToken ct) => recruiting.JoinPageAsync(slug, ct);
 
-    /// <summary>The open places on this side, by name only. Open to whoever holds the link.</summary>
+    /// <summary>
+    /// The open places on this side, by name only. Signed in and confirmed (M7): these are the
+    /// names of players a leader pasted in, so a link in a public group must not show them to a
+    /// stranger. The check is inside the service, through the #990 gate.
+    /// </summary>
     [HttpGet("{slug}/places")]
-    [AllowAnonymous]
+    [Authorize]
     public Task<IReadOnlyList<OpenPlace>> Places(string slug, CancellationToken ct) =>
         claims.OpenPlacesAsync(slug, ct);
 
