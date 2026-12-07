@@ -142,7 +142,7 @@ public static class Middleware
     public static void MapProtectedResourceMetadata(this WebApplication app) =>
         app.MapGet("/.well-known/oauth-protected-resource", (HttpContext ctx, IConfiguration cfg) =>
         {
-            string planBase = (cfg["Planning:PublicBaseUrl"] ?? $"{ctx.Request.Scheme}://{ctx.Request.Host}{ctx.Request.PathBase}").TrimEnd('/');
+            string planBase = PublicUrls.PlanBase(cfg, $"{ctx.Request.Scheme}://{ctx.Request.Host}{ctx.Request.PathBase}");
             string trackingIssuer = (cfg["Tracking:PublicBaseUrl"] ?? $"{ctx.Request.Scheme}://{ctx.Request.Host}/airsoft-api").TrimEnd('/');
             return Results.Ok(new
             {

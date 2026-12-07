@@ -4,6 +4,7 @@ using MilsimPlanning.Api.Files;
 using MilsimPlanning.Api.Auth;
 using MilsimPlanning.Api.Data;
 using MilsimPlanning.Api.Data.Entities;
+using MilsimPlanning.Api.Infrastructure;
 using MilsimPlanning.Api.Maps;
 
 namespace MilsimPlanning.Api.Send;
@@ -487,7 +488,7 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
     {
         TrackingMetaAnswer? answer = await tracking.ReadMetaAsync(r.Ct);
         if (answer is null || !answer.Features.Contains(TrackingFeatures.PlanningLink, StringComparer.OrdinalIgnoreCase)) return null;
-        string url = $"{(config["Planning:PublicBaseUrl"] ?? "").TrimEnd('/')}/plan/plans/{r.Plan.Id:D}";
+        string url = PublicUrls.PlanPage(PublicUrls.PlanBase(config), r.Plan.Id);
         if (!url.StartsWith(TrackingCaps.PlanningUrlPrefix, StringComparison.Ordinal)) return null;
         string side = (r.Plan.ShortName ?? r.Plan.SideName).Trim();
         string eventName = r.Plan.EventName.Trim();
