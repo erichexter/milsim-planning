@@ -137,17 +137,36 @@ public sealed class FakeTrackingGame
         }
     }
 
-    /// <summary>A marshal moves a player in Tracking's own app, after the send (the field move G06 must not undo).</summary>
+    /// <summary>
+    /// A marshal moves a player in Tracking's own app, after the send. Like the real route (<c>PUT /events/{id}/members/{w}/unit</c>,
+    /// airsoft-app CommandEndpoints.cs:128-140) it sets ONLY the unit id. The <c>unit</c> text stays as the last import wrote it (#1287).
+    /// </summary>
     public void MoveMember(Guid eventId, string email, string unitLabel)
     {
         lock (_gate)
         {
             Game g = Find(eventId);
             Member m = g.Members.Single(x => string.Equals(x.Email, email, StringComparison.OrdinalIgnoreCase));
-            string[] parts = unitLabel.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            Unit platoon = UnitFor(g, parts[0], "Platoon", null);
-            m.Unit = unitLabel; m.UnitWire = parts.Length == 1 ? platoon.Wire : UnitFor(g, parts[1], "Squad", platoon.Wire).Wire;
+            m.UnitWire = UnitWireOf(g, unitLabel);
         }
+    }
+
+    /// <summary>The OLD fake move: the text and the id change together. No real Tracking does this; it is the control for #1287.</summary>
+    public void MoveMemberTextAndId(Guid eventId, string email, string unitLabel)
+    {
+        lock (_gate)
+        {
+            Game g = Find(eventId);
+            Member m = g.Members.Single(x => string.Equals(x.Email, email, StringComparison.OrdinalIgnoreCase));
+            m.Unit = unitLabel; m.UnitWire = UnitWireOf(g, unitLabel);
+        }
+    }
+
+    private int UnitWireOf(Game g, string unitLabel)
+    {
+        string[] parts = unitLabel.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        Unit platoon = UnitFor(g, parts[0], "Platoon", null);
+        return parts.Length == 1 ? platoon.Wire : UnitFor(g, parts[1], "Squad", platoon.Wire).Wire;
     }
 
     /// <summary>A marshal removes a player in Tracking's own app.</summary>
@@ -162,8 +181,23 @@ public sealed class FakeTrackingGame
         lock (_gate)
         {
             Member? m = Find(eventId).Members.FirstOrDefault(x => string.Equals(x.Email, email, StringComparison.OrdinalIgnoreCase));
-            return m is null ? null : (m.Callsign, m.Unit, Roles[m.Role], m.Revoked);
+            // The unit a player is in NOW is the one the id names. The text may be stale after a field move (#1287).
+            return m is null ? null : (m.Callsign, LabelOfWire(Find(eventId), m.UnitWire) ?? m.Unit, Roles[m.Role], m.Revoked);
         }
+    }
+
+    /// <summary>The stale <c>unit</c> text of a member, as a roster read returns it next to <c>unitWireId</c>.</summary>
+    public string? UnitTextOf(Guid eventId, string email)
+    {
+        lock (_gate) return Find(eventId).Members.Single(x => string.Equals(x.Email, email, StringComparison.OrdinalIgnoreCase)).Unit;
+    }
+
+    private static string? LabelOfWire(Game g, int? wire)
+    {
+        Unit? u = g.Units.FirstOrDefault(x => x.Wire == wire);
+        if (u is null) return null;
+        Unit? parent = u.Parent is { } pw ? g.Units.FirstOrDefault(x => x.Wire == pw) : null;
+        return parent is null ? u.Name : $"{parent.Name}/{u.Name}";
     }
 
     /// <summary>Calls the fake has seen, so a test can say what was NOT sent.</summary>

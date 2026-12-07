@@ -57,7 +57,7 @@ public sealed class SendUpdateService(
             return new UpdateReview(false, "Allow Tracking access once in Send to Tracking. Then we can read the roster in Tracking and show field moves.", []);
         try
         {
-            IReadOnlyList<TrackingMember> roster = await tracking.GetRosterAsync(token.Value, last.TrackingEventId!.Value, ct);
+            IReadOnlyList<TrackingMember> roster = await TrackingUnitLabels.ReadRosterAsync(tracking, token.Value, last.TrackingEventId!.Value, ct);
             SentState now = await SentState.BuildAsync(db, plan, then.SenderEmail, ct);
             return new UpdateReview(true, null, SendUpdatePlan.FindConflicts(then, now, roster, last.SenderWireId is { } w ? (uint)w : null));
         }

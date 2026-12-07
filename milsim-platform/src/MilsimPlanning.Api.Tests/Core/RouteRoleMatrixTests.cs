@@ -115,6 +115,7 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
               "hasBoundary":false,"leaderCallsign":"BARON","ownerIsMe":true}]
             """);
         _f.TrackingApi.On($"GET events/{OwnedGameId}/roster", 200, "[]");
+        _f.TrackingApi.On($"GET events/{OwnedGameId}/units", 200, "[]");   // the merge preview reads units too (#1287)
         (Person owner, Guid planId) = await _f.NewPlanAsync(confirmOwner: true);
 
         Guid sectionId = (await (await owner.Client.PostAsJsonAsync($"api/plans/{planId}/info-sections",
