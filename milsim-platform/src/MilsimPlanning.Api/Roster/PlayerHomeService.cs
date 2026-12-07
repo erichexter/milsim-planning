@@ -70,8 +70,14 @@ public sealed class PlayerHomeService(
         List<SquadMate> mates = [];
         if (row.SquadId is { } squad)
         {
+            /* WHO ASKED TO MOVE IS THE LEADERS' BUSINESS (Wolf, review of #1165). P06 draws "asked to
+             * move" beside WREN on the home of VIPER, the squad leader, who also sees the request on
+             * R05 (#1038). A plain player sees the flag on their own row only: that a teammate asked
+             * to leave the squad is not theirs to read. */
+            bool leads = row.UnitRole is UnitRole.SquadLeader or UnitRole.PlatoonLeader;
+            Guid myRow = row.Id;
             var asked = await db.RosterChangeRequests
-                .Where(r => r.FactionPlanId == planId && r.Status == RosterChangeStatus.Pending)
+                .Where(r => r.FactionPlanId == planId && r.Status == RosterChangeStatus.Pending && (leads || r.EventPlayerId == myRow))
                 .Select(r => r.EventPlayerId).ToListAsync(ct);
             mates = await db.EventPlayers.AsNoTracking()
                 .Where(p => p.FactionPlanId == planId && p.SquadId == squad && p.Status == RosterStatus.OnTheSide)

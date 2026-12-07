@@ -76,6 +76,31 @@ public class PlayerHomeTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
         _ = wrenRow;
     }
 
+    /// <summary>
+    /// A teammate's request to move is not shown to a plain player; their own is (the control), and
+    /// the squad leader sees the teammate's, as P06 draws it (Wolf, review of #1165).
+    /// </summary>
+    [Fact]
+    public async Task Only_the_player_and_their_squad_leader_see_who_asked_to_move()
+    {
+        (Person viper, _) = await PlayerAsync("Dana Ruiz", "VIPER", _squad11, UnitRole.SquadLeader);
+        (Person wren, _) = await PlayerAsync("Al Diaz", "WREN", _squad11);
+        (Person shade, _) = await PlayerAsync("Ed Cole", "SHADE", _squad11);
+        (await wren.Client.PostAsJsonAsync($"api/plans/{_planId}/change-requests", new { note = "1-2 please" })).EnsureSuccessStatusCode();
+
+        async Task<Dictionary<string, bool>> FlagsSeenBy(Person who)
+        {
+            JsonElement home = await who.Client.GetFromJsonAsync<JsonElement>($"api/plans/{_planId}/my-home");
+            return home.GetProperty("squad").EnumerateArray()
+                .ToDictionary(m => m.GetProperty("callsign").GetString()!, m => m.GetProperty("askedToMove").GetBoolean());
+        }
+
+        (await FlagsSeenBy(shade)).Should().BeEquivalentTo(new Dictionary<string, bool> { ["VIPER"] = false, ["WREN"] = false, ["SHADE"] = false },
+            "a teammate's request is not another player's to read");
+        (await FlagsSeenBy(wren))["WREN"].Should().BeTrue("the player sees their own request");
+        (await FlagsSeenBy(viper))["WREN"].Should().BeTrue("the squad leader sees it, as P06 draws it");
+    }
+
     [Fact]
     public async Task Giving_up_a_place_frees_it_and_offers_it_to_the_waitlist()
     {
