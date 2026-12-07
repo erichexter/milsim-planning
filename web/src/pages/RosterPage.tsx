@@ -117,7 +117,7 @@ export function RosterPage() {
           <h1 className="text-2xl font-bold text-fg">Roster</h1>
           {!isEmpty && (
             <p className="mt-1 text-sm text-muted">
-              {counts.all} on the side · {counts.notAssigned} not in a squad ·{' '}
+              {counts.onTheSide} on the side · {counts.notAssigned} not in a squad ·{' '}
               {counts.emailNotConfirmed} emails not confirmed.
               {showsEmails && ' Emails are shown to co-leaders and unit leaders only.'}
             </p>
