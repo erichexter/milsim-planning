@@ -23,9 +23,9 @@ namespace MilsimPlanning.Api.Tests.Send;
 /// says which test checks it, or which open issue builds the part that is not there yet. A guard test
 /// fails when a row is missing, so a new row cannot be added to the board and forgotten.</para>
 ///
-/// <para>ROWS NOT CHECKED HERE are rows whose Planning part does not exist yet (update, withdraw, briefing,
-/// unit rename, the link back). Each names its issue. They are NOT claimed as verified: #1059 stays open
-/// until they are.</para>
+/// <para>ROWS NOT CHECKED BY A TEST are row 2 (Tracking has no end time) and row 18 (the link back, whose
+/// Tracking part is not built). Each names why or its issue. They are NOT claimed as verified: #1059 stays
+/// open until they are. A row checked in another class (row 17) names it as <c>Class.Method</c>.</para>
 /// </summary>
 public class HandoffContractTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture>, IAsyncLifetime
 {
@@ -48,7 +48,7 @@ public class HandoffContractTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         (14, "Remove a player after sending", nameof(Row14_a_removal_reads_back_as_revoked_and_the_row_stays)),
         (15, "Start moved", nameof(Row15_a_moved_start_reads_back_on_the_game_and_on_the_walk_up_code)),
         (16, "Unit rename", nameof(Row16_a_rename_reads_back_as_the_same_unit_with_the_new_name)),
-        (17, "Game-day view (G05)", "#1056 checks the counts; see TrackingStatusTests"),
+        (17, "Game-day view (G05)", nameof(GameDayTests) + "." + nameof(GameDayTests.On_game_day_the_counts_and_row_states_are_the_ones_Tracking_holds) + " and " + nameof(TrackingStatusTests) + "." + nameof(TrackingStatusTests.After_the_send_the_counts_are_what_Tracking_and_Planning_hold_and_the_state_word_is_In_Tracking)),
         (18, "Link back to the plan", "#1070 (Tracking T3 is not built)"),
         (19, "Withdraw", nameof(Row19_withdraw_ends_the_game_and_Tracking_reads_it_back_as_Ended)),
         (20, "Scheduled sends", nameof(Row20_the_send_runs_with_the_senders_own_token_and_never_the_session)),
@@ -146,12 +146,24 @@ public class HandoffContractTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         Rows.Should().OnlyContain(r => r.CheckedBy.Length > 0 && r.Name.Length > 0);
 
         // A row that names a test names one that is really here: a renamed test cannot leave a dead entry.
-        var methods = typeof(HandoffContractTests).GetMethods().Select(m => m.Name).ToHashSet();
-        foreach (var (row, _, by) in Rows.Where(r => r.CheckedBy.StartsWith("Row", StringComparison.Ordinal)))
+        // A bare "RowNN_..." name lives in this class. "Class.Method" lives in another test class of this
+        // assembly (row 17). Each must be a real [Fact], not just any public method.
+        Rows.Count(r => IsTestRef(r.CheckedBy)).Should().BeGreaterThanOrEqualTo(19, "nineteen rows are checked by a test today; only rows 2 and 18 are not");
+        foreach (var (row, _, by) in Rows.Where(r => IsTestRef(r.CheckedBy)))
             foreach (string name in by.Split(" and "))
-                methods.Should().Contain(name, $"row {row}");
-        Rows.Count(r => r.CheckedBy.StartsWith("Row", StringComparison.Ordinal)).Should().BeGreaterThanOrEqualTo(17, "seventeen rows are checked by a test today");
+            {
+                string[] parts = name.Split('.');
+                Type type = parts.Length == 2
+                    ? typeof(HandoffContractTests).Assembly.GetTypes().Single(t => t.Name == parts[0] && t.Namespace == typeof(HandoffContractTests).Namespace)
+                    : typeof(HandoffContractTests);
+                var method = type.GetMethod(parts[^1]);
+                method.Should().NotBeNull($"row {row} names {name}");
+                method!.GetCustomAttributes(typeof(FactAttribute), true).Should().NotBeEmpty($"row {row} names {name}, which must be a test");
+            }
     }
+
+    /// <summary>A row is checked by a test unless it says "n/a" or names an open issue.</summary>
+    private static bool IsTestRef(string by) => !by.StartsWith('#') && !by.StartsWith("n/a", StringComparison.Ordinal);
 
     // ── rows ─────────────────────────────────────────────────────────────────────────────────────
 
