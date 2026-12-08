@@ -71,7 +71,8 @@ export function SignUpPage() {
         </div>
       </header>
 
-      <div className="mx-auto grid max-w-[1120px] grid-cols-1 gap-8 px-4 pb-16 sm:px-8 lg:grid-cols-[1fr_460px]">
+      <div className="px-4 pb-16 sm:px-8">
+      <div className="mx-auto grid max-w-[1120px] grid-cols-1 gap-8 lg:grid-cols-[1fr_460px]">
         <div className="order-2 flex flex-col gap-9 pt-2 lg:order-1 lg:pt-10">
           <section data-testid="places">
             <h2 className="m-0 text-[21px] font-bold text-fg">Places (sides set by the field)</h2>
@@ -132,6 +133,7 @@ export function SignUpPage() {
             <SignUpForm view={view} onDone={(m) => { setMine(m) }} />
           )}
         </Card>
+      </div>
       </div>
     </main>
   )
