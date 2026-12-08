@@ -95,6 +95,9 @@ export function RosterPage() {
   const [data, setData] = useState<RosterPage | null>(null)
   const [tab, setTab] = useState('')
   const [search, setSearch] = useState('')
+  /* R01 paging (#1348). The server sends 50 rows to a page. Without a page number the page
+   * showed the first 50 and a side of 132 could not see or sort the other 82. */
+  const [page, setPage] = useState(1)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -104,17 +107,30 @@ export function RosterPage() {
     if (search.trim()) q.set('search', search.trim())
     if (sort.key !== 'player') q.set('sort', sort.key)
     if (sort.dir === 'desc') q.set('dir', 'desc')
+    if (page > 1) q.set('page', String(page))
     const suffix = q.toString() ? `?${q}` : ''
     setData(await get<RosterPage>(`/plans/${planId}/roster${suffix}`))
-  }, [planId, tab, search, sort])
+  }, [planId, tab, search, sort, page])
 
   useEffect(() => {
     load().catch((e: unknown) => { setError(e instanceof Error ? e.message : 'Could not load the roster.') })
   }, [load])
 
-  /* The first click on a column sorts it A to Z, the next one Z to A. */
+  /* A page whose rows all went away (the last waiting player on the last page was approved off
+   * the tab) shows "no players match" while others still match. Step back to the last page that
+   * has rows. */
+  useEffect(() => {
+    if (data && data.players.length === 0 && data.page > 1 && data.matching > 0) {
+      setPage(Math.ceil(data.matching / data.perPage))
+    }
+  }, [data])
+
+  /* The first click on a column sorts it A to Z, the next one Z to A. A new order starts again on
+   * page 1: page 3 of a new order is a set of rows the leader did not ask for. The same holds for a
+   * new tab or a new search. */
   function sortBy(key: SortKey) {
     setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }))
+    setPage(1)
   }
 
   async function decide(row: RosterRow, approve: boolean) {
@@ -199,7 +215,7 @@ export function RosterPage() {
               <button
                 key={t.key || 'all'}
                 type="button"
-                onClick={() => { setTab(t.key) }}
+                onClick={() => { setTab(t.key); setPage(1) }}
                 data-testid={`tab-${t.key || 'all'}`}
                 className={
                   tab === t.key
@@ -215,7 +231,7 @@ export function RosterPage() {
           <input
             type="search"
             value={search}
-            onChange={(e) => { setSearch(e.target.value) }}
+            onChange={(e) => { setSearch(e.target.value); setPage(1) }}
             placeholder={showsEmails ? 'Search name, callsign, email, team' : 'Search name, callsign, team'}
             className="mt-4 w-full rounded-chip border border-line bg-raised px-3 py-2 text-sm text-fg"
             data-testid="roster-search"
@@ -368,8 +384,50 @@ export function RosterPage() {
               No players match this filter.
             </p>
           )}
+
+          <Pager data={data} onPage={setPage} />
         </>
       )}
     </div>
+  )
+}
+
+/* R01's foot: the row range on the left and "Next page" on the right, as the board draws it. It
+ * shows only when the rows do not fit on one page. The numbers are the server's, so the range
+ * counts the same rows the tab and the search counted. */
+function Pager({ data, onPage }: { data: RosterPage; onPage: (page: number) => void }) {
+  const { page, perPage, matching, players } = data
+  const pages = Math.ceil(matching / perPage)
+  if (pages <= 1 || players.length === 0) return null
+  const first = (page - 1) * perPage + 1
+  const last = first + players.length - 1
+  return (
+    <nav className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm" aria-label="Roster pages">
+      <span className="text-muted" data-testid="roster-range">
+        Showing {first}–{last} of {matching}
+      </span>
+      <span className="flex gap-4">
+        {page > 1 && (
+          <button
+            type="button"
+            onClick={() => { onPage(page - 1) }}
+            data-testid="prev-page"
+            className="text-link hover:underline"
+          >
+            ← Previous page
+          </button>
+        )}
+        {page < pages && (
+          <button
+            type="button"
+            onClick={() => { onPage(page + 1) }}
+            data-testid="next-page"
+            className="text-link hover:underline"
+          >
+            Next page →
+          </button>
+        )}
+      </span>
+    </nav>
   )
 }

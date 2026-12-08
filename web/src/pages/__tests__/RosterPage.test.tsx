@@ -191,3 +191,82 @@ describe('R01 column sort (#1082)', () => {
     expect(screen.getByTestId('sort-callsign')).toBeInTheDocument()
   })
 })
+
+describe('R01 paging (#1348)', () => {
+  /* 132 rows, 50 to a page: three pages. Each page has its own reply, keyed on the URL, so a
+   * click that sent the wrong page, or dropped the sort or the tab, hits "Unexpected fetch". */
+  const people = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, i) => ({ ...ROW, id: `p${from + i}`, name: `Person ${from + i}` }))
+  const pageOf = (n: number, players: unknown[]) => ({ ...PAGE, players, matching: 132, page: n })
+  const names = () =>
+    within(screen.getByTestId('roster-rows')).getAllByRole('row').map((r) => within(r).getAllByRole('cell')[0].textContent)
+
+  it('walks Next page and Previous page and shows the row range', async () => {
+    mock(pageOf(1, people(1, 50)), {
+      [`${API}?page=2`]: () => json(pageOf(2, people(51, 100))),
+      [`${API}?page=3`]: () => json(pageOf(3, people(101, 132))),
+    })
+    renderAt(ROUTE)
+    const user = userEvent.setup()
+
+    expect(await screen.findByTestId('roster-range')).toHaveTextContent('Showing 1–50 of 132')
+    expect(screen.queryByTestId('prev-page')).not.toBeInTheDocument()
+
+    await user.click(screen.getByTestId('next-page'))
+    await vi.waitFor(() => { expect(screen.getByTestId('roster-range')).toHaveTextContent('Showing 51–100 of 132') })
+    expect(names()[0]).toContain('Person 51')
+
+    await user.click(screen.getByTestId('next-page'))
+    await vi.waitFor(() => { expect(screen.getByTestId('roster-range')).toHaveTextContent('Showing 101–132 of 132') })
+    expect(screen.queryByTestId('next-page')).not.toBeInTheDocument()
+
+    await user.click(screen.getByTestId('prev-page'))
+    await vi.waitFor(() => { expect(screen.getByTestId('roster-range')).toHaveTextContent('Showing 51–100 of 132') })
+  })
+
+  it('shows no pager when the roster fits on one page', async () => {
+    mock(PAGE)
+    renderAt(ROUTE)
+    await screen.findByTestId('roster-rows')
+    expect(screen.queryByTestId('roster-range')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('next-page')).not.toBeInTheDocument()
+  })
+
+  it('keeps the tab and the sort on the next page, and a new sort returns to page 1', async () => {
+    mock(pageOf(1, people(1, 50)), {
+      [`${API}?tab=notAssigned`]: () => json(pageOf(1, people(1, 50))),
+      [`${API}?tab=notAssigned&sort=team`]: () => json(pageOf(1, people(1, 50))),
+      [`${API}?tab=notAssigned&sort=team&page=2`]: () => json(pageOf(2, people(51, 100))),
+      [`${API}?tab=notAssigned&sort=team&dir=desc`]: () => json(pageOf(1, people(83, 132))),
+    })
+    renderAt(ROUTE)
+    const user = userEvent.setup()
+    await user.click(await screen.findByTestId('tab-notAssigned'))
+    await user.click(screen.getByTestId('sort-team'))
+    await user.click(await screen.findByTestId('next-page'))
+    await vi.waitFor(() => { expect(names()[0]).toContain('Person 51') })
+
+    await user.click(screen.getByTestId('sort-team'))
+    await vi.waitFor(() => { expect(names()[0]).toContain('Person 83') })
+    expect(screen.getByTestId('roster-range')).toHaveTextContent('Showing 1–50 of 132')
+  })
+
+  it('returns to page 1 when the tab or the search changes', async () => {
+    mock(pageOf(1, people(1, 50)), {
+      [`${API}?page=2`]: () => json(pageOf(2, people(51, 100))),
+      [`${API}?tab=notAssigned`]: () => json(pageOf(1, people(1, 50))),
+      [`${API}?tab=notAssigned&page=2`]: () => json(pageOf(2, people(51, 100))),
+      [`${API}?tab=notAssigned&search=P`]: () => json({ ...PAGE, players: [ROW], matching: 1 }),
+    })
+    renderAt(ROUTE)
+    const user = userEvent.setup()
+    await user.click(await screen.findByTestId('next-page'))
+    await vi.waitFor(() => { expect(names()[0]).toContain('Person 51') })
+    await user.click(screen.getByTestId('tab-notAssigned'))
+    await vi.waitFor(() => { expect(screen.getByTestId('roster-range')).toHaveTextContent('Showing 1–50 of 132') })
+    await user.click(screen.getByTestId('next-page'))
+    await vi.waitFor(() => { expect(names()[0]).toContain('Person 51') })
+    await user.type(screen.getByTestId('roster-search'), 'P')
+    await vi.waitFor(() => { expect(names()).toEqual([expect.stringContaining('Dana Ruiz')]) })
+  })
+})
