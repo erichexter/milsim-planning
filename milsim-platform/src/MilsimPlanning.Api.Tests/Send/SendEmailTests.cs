@@ -178,6 +178,7 @@ public class SendEmailTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
         JsonElement stopped = await WaitAsync("stopped", "done");
         stopped.GetProperty("state").GetString().Should().Be("stopped");
         stopped.GetProperty("error").GetString().Should().Contain("1 email did not go out (3 did)");
+        stopped.GetProperty("emailed").GetInt32().Should().Be(3, "G04 says how many were told, not that nobody was (#1274)");
 
         PlayerMails().Should().HaveCount(3);
         Guid kai = await RowOf("kai@example.com");
@@ -196,21 +197,21 @@ public class SendEmailTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
         (await _f.DbAsync(db => db.SendEmails.SingleAsync(x => x.EventPlayerId == kai))).SentAt.Should().NotBeNull();
     }
 
+    /// <summary>
+    /// #1274: with no links the check used to say canSend, the send built the whole game, and the last part
+    /// stopped. Now the check refuses first, so no game, no code and no mail exist. (The part keeps its own
+    /// guard for a link that goes away after the start; a test cannot change the settings mid-run.)
+    /// </summary>
     [Fact]
-    public async Task Without_the_store_links_the_part_stops_before_it_makes_a_code_or_mails_anybody()
+    public async Task Without_the_store_links_the_send_is_refused_before_it_makes_a_game()
     {
         var (f, g, owner, plan, _) = await NewAsync(new() { ["Send:AppStoreUrl"] = "", ["Send:PlayStoreUrl"] = "" });
         try
         {
-            (await owner.Client.PostAsJsonAsync($"api/plans/{plan}/send", new { })).StatusCode.Should().Be(HttpStatusCode.Accepted);
-            DateTime until = DateTime.UtcNow.AddSeconds(60);
-            JsonElement job;
-            do { await Task.Delay(100); job = await (await owner.Client.GetAsync($"api/plans/{plan}/send")).JsonAsync(); }
-            while (job.GetProperty("state").GetString() is "queued" or "running" && DateTime.UtcNow < until);
-
-            job.GetProperty("state").GetString().Should().Be("stopped");
-            job.GetProperty("error").GetString().Should().Contain("links are not set");
-            g.JoinCodes(g.GameIds().Single()).Should().BeEmpty();
+            JsonElement check = await (await owner.Client.GetAsync($"api/plans/{plan}/send/check")).JsonAsync();
+            check.GetProperty("canSend").GetBoolean().Should().BeFalse();
+            (await owner.Client.PostAsJsonAsync($"api/plans/{plan}/send", new { })).StatusCode.Should().Be(HttpStatusCode.Conflict);
+            g.GameIds().Should().BeEmpty();
             PlayerMails(f).Should().BeEmpty();
         }
         finally { await f.DisposeAsync(); }

@@ -479,10 +479,13 @@ function SendProgress({ planId, job }: { planId: string; job: SendJobView }) {
     }
   }
 
+  const emailsFailed = job.steps.some((s) => s.key === 'emails' && s.state === 'failed')
+  const someEmailed = emailsFailed && job.emailed > 0
+  const told = someEmailed ? `${job.emailed === 1 ? '1 player was' : `${job.emailed} players were`} emailed.` : 'Players have not been told yet.'
   const heading =
     update && job.state === 'stopped' ? `${partsIn} of ${job.steps.length} parts are in. The rest is not sent.`
     : update && job.state === 'done' ? `The changes are in ${side}'s game.`
-    : job.state === 'stopped' ? `${failed === 1 ? '1 part' : `${failed} parts`} did not arrive. Players have not been told yet.`
+    : job.state === 'stopped' ? `${failed === 1 ? '1 part' : `${failed} parts`} did not arrive. ${told}`
     : job.state === 'done' ? `${side} is in BLUFOR Tracking.`
     : `Sending ${side} to BLUFOR Tracking…`
   const sub =
@@ -534,6 +537,7 @@ function SendProgress({ planId, job }: { planId: string; job: SendJobView }) {
                 {!job.canRetry
                   ? 'Only the person who started the send can retry it, because it runs as them.'
                   : update ? 'Dropping it frees the send lock. The changes stay on the list.'
+                  : someEmailed ? 'A retry mails only the players who have no email yet. Nobody is mailed twice.'
                   : 'Players have not seen anything yet, so they do not need to download again.'}
               </span>
             </div>
