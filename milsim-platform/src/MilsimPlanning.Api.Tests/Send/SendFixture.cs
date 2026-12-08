@@ -103,4 +103,22 @@ public static class SendFixture
 
         return new ReadySide(p1, viper, cobra, p2, p3, atlas, dana);
     }
+
+    /// <summary>
+    /// Makes a roster row's email confirmed: an account that confirmed this address, bound to the row. The ready side leaves
+    /// Sam, Kai and Larry unconfirmed, as an import does. Tests about the player mail confirm them, because we mail
+    /// confirmed players only (M1c review M7).
+    /// </summary>
+    public static async Task ConfirmRowAsync(PlanningApiFactory f, Guid planId, string email)
+    {
+        await f.DbAsync(async db =>
+        {
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            var a = new Account { Id = Guid.NewGuid(), Email = email.ToLowerInvariant(), EmailConfirmedAt = now, EmailConfirmedFor = email.ToLowerInvariant(), CreatedAt = now, LastSeenAt = now };
+            db.Accounts.Add(a);
+            (await db.EventPlayers.SingleAsync(p => p.FactionPlanId == planId && p.Email == email.ToLowerInvariant())).AccountId = a.Id;
+            await db.SaveChangesAsync();
+            return 0;
+        });
+    }
 }

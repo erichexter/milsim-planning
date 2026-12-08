@@ -789,6 +789,8 @@ export interface TrackingCoverage {
 export interface TrackingRunnersView {
   setting: TrackingRunnersSetting
   marked: { playerId: string; name: string; callsign: string | null; squad: string | null }[]
+  /** Squads and the confirmed people a leader can mark in each (G01 "mark a tracker"). Null when every player runs Tracking. */
+  coverage: TrackingCoverage | null
 }
 
 /** G05 (#1069). Before game day `gameDay` is false and there are no rows and no counts (null, not zero). */

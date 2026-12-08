@@ -416,6 +416,25 @@ describe('G02b: a scheduled send, and on hold (#1054)', () => {
     expect(saved).toEqual(['put'])
     expect(await within(group).findByRole('radio', { name: /Leaders only/ })).toBeChecked()
   })
+
+  it('lets a leader mark a tracker on G01, before the send, in squads with none (M1c review M8)', async () => {
+    const marked: string[] = []
+    const squad = (id: string, name: string, covered: boolean, members: { playerId: string; name: string }[]) =>
+      ({ squadId: id, squad: name, platoon: '1st Platoon', covered, trackers: covered ? 1 : 0, leader: null, leaderPlayerId: null,
+        members: members.map((m) => ({ ...m, isTracker: false, isLeader: false })) })
+    show(CHECK, { games: [] }, 200, {
+      'GET /plan/api/plans/p1/send/tracking-runners': () => json({ setting: 'onePerSquad', marked: [], coverage: {
+        setting: 'onePerSquad', basis: 'roster', covered: 1, total: 2,
+        squads: [squad('s1', '1-1 Viper', true, [{ playerId: 'amy', name: 'Amy Hale' }]), squad('s2', '1-2 Cobra', false, [{ playerId: 'kai', name: 'Kai Lund' }])],
+      } }),
+      'PUT /plan/api/plans/p1/send/trackers/kai': () => { marked.push('kai'); return json({ setting: 'onePerSquad', marked: [], coverage: null }) },
+    })
+    await userEvent.selectOptions(await screen.findByLabelText('Mark a tracker in 1-2 Cobra'), 'kai')
+    await userEvent.click(screen.getByRole('button', { name: 'Mark' }))
+    await vi.waitFor(() => expect(marked).toEqual(['kai']))
+    // Control: a squad that has a tracker offers no control.
+    expect(screen.queryByLabelText('Mark a tracker in 1-1 Viper')).toBeNull()
+  })
 })
 
 describe('G04: a stopped update uses update words and has a way out (#1290)', () => {

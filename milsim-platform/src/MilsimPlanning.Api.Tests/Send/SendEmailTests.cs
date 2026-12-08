@@ -45,7 +45,10 @@ public class SendEmailTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
         f.TrackingApi.Game = g;
         (Person owner, Guid plan) = await f.NewPlanAsync();
         g.OwnerEmail = owner.Email.ToLowerInvariant();
-        return (f, g, owner, plan, await SendFixture.ReadyAsync(f, owner, plan));
+        ReadySide side = await SendFixture.ReadyAsync(f, owner, plan);
+        // We mail confirmed players only (M1c review M7). The ready side leaves these three unconfirmed, as an import does.
+        foreach (string e in Expected) await SendFixture.ConfirmRowAsync(f, plan, e);
+        return (f, g, owner, plan, side);
     }
 
     private string Route(string path = "") => $"api/plans/{_planId}/send{path}";
@@ -211,6 +214,44 @@ public class SendEmailTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
             PlayerMails(f).Should().BeEmpty();
         }
         finally { await f.DisposeAsync(); }
+    }
+
+    // ── M1c review M7: confirmed players only ───────────────────────────────────────────────────
+
+    [Fact]
+    public async Task A_person_whose_email_is_not_confirmed_is_in_the_game_but_gets_no_mail_and_a_confirmed_one_does()
+    {
+        // From a ticket export: an address, no account. They never asked for a BLUFOR mail.
+        Guid ticket = await _f.AddRosterRowAsync(_planId, "ticket@example.com", "Tia Ticket", "TICKET");
+        await StartAsync();
+        (await WaitAsync("done", "stopped")).GetProperty("state").GetString().Should().Be("done");
+
+        List<OutgoingEmail> mails = PlayerMails();
+        mails.Should().HaveCount(4, "dana + the three confirmed players: the count shows the list is not empty");
+        mails.Should().NotContain(m => m.To == "ticket@example.com", "an unconfirmed address gets no mail");
+        mails.Should().Contain(m => m.To == "kai@example.com", "control: a confirmed player on the same send does get it");
+        (await _f.DbAsync(db => db.SendEmails.CountAsync(x => x.EventPlayerId == ticket))).Should().Be(0, "no mail, so no row that says one was sent");
+
+        // A resend cannot reach them either, and says why. The control is a confirmed player on the same route.
+        _f.Clock.Advance(TimeSpan.FromMinutes(2));
+        (await _owner.Client.PostAsync(Route($"/emails/{await RowOf("kai@example.com")}/resend"), null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        HttpResponseMessage refused = await _owner.Client.PostAsync(Route($"/emails/{ticket}/resend"), null);
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        PlayerMails().Should().NotContain(m => m.To == "ticket@example.com");
+    }
+
+    [Fact]
+    public async Task A_resend_to_a_person_who_was_sent_but_has_since_lost_the_confirmation_is_refused()
+    {
+        await StartAsync();
+        (await WaitAsync("done", "stopped")).GetProperty("state").GetString().Should().Be("done");
+        _f.Clock.Advance(TimeSpan.FromMinutes(2));
+        Guid kai = await RowOf("kai@example.com");
+        // Tracking reported another address, so the confirmation no longer holds (Account.IsEmailConfirmed).
+        await _f.DbAsync(async db => { (await db.Accounts.SingleAsync(a => a.Id == db.EventPlayers.Single(p => p.Id == kai).AccountId)).EmailConfirmedFor = "other@example.com"; await db.SaveChangesAsync(); return 0; });
+        int before = PlayerMails().Count;
+        (await _owner.Client.PostAsync(Route($"/emails/{kai}/resend"), null)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        PlayerMails().Should().HaveCount(before);
     }
 
     // ── Resend to one player ────────────────────────────────────────────────────────────────────
