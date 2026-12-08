@@ -101,4 +101,4 @@ Add one line for each reading, newest at the end.
 ### B-000 · 2026-12-08 · log opened
 - Severity: none. Source: agent. Status: n/a.
 - The beta has not started. This entry shows the format. The first real entry is B-001.
-- No faction is chosen yet (Q1 in README.md is open). W1 has no side to count until one is chosen.
+- No faction is chosen yet (BUILD-PLAN.md section 8, question 1, is open). W1 has no side to count until one is chosen.
