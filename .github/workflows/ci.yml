@@ -48,7 +48,10 @@ jobs:
     if: >
       github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, Linux, X64, wolf-prime]
+    # Alienware (WSL Ubuntu, Core Ultra 9 285K, NVMe), not wolf-prime (2026-12-08 pilot): this job is ~2.1x faster
+    # there with every test green, the runner survives a Windows reboot unattended, and it takes the heaviest DB
+    # job off the box that runs the live services. The fork guard above matters there just as much.
+    runs-on: [self-hosted, Linux, X64, alienware]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
