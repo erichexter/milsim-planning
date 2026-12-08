@@ -97,7 +97,14 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
             await db.SaveChangesAsync(ct);
             try
             {
+                /* WHAT THE FIRST SEND SAVED IS WHAT EACH PART SAW (#1295). The plan is not locked during a send, and a
+                 * stopped send can wait hours for its retry. Reading the whole plan once at the end would save an edit made
+                 * after a part ran as "sent", and G06 would never list it. So the state is read before the part runs and
+                 * only that part's fields are kept. A later edit then differs from the baseline and shows as a change. */
+                SentState? beforePart = job.Kind == SendJobKinds.Update ? null : await SentState.BuildAsync(db, plan, sender.Email, ct);
                 Result result = await RunStepAsync(step.Key, run);
+                if (beforePart is not null)
+                    job.SentSnapshotJson = SendChangesService.Settle(SentState.FromJson(job.SentSnapshotJson), beforePart, step.Key).ToJson();
                 step.State = result.Skipped ? SendStepState.Skipped : SendStepState.Done;
                 step.Detail = Clip(result.Detail, 500);
                 step.FinishedAt = clock.GetUtcNow();
@@ -134,7 +141,8 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
             await db.SaveChangesAsync(ct);
             return;
         }
-        await SendChangesService.CaptureAsync(db, job, plan, sender.Email, ct);
+        // The baseline was kept part by part above. A job with no part to run (all were Done before this code) has none.
+        job.SentSnapshotJson ??= (await SentState.BuildAsync(db, plan, sender.Email, ct)).ToJson();
         job.State = SendJobState.Done;
         job.FinishedAt = clock.GetUtcNow();
         plan.Status = PlanStatus.InTracking;
