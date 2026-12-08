@@ -1,0 +1,117 @@
+using System.Net;
+using System.Text.Json;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
+using MilsimPlanning.Api.Auth;
+using MilsimPlanning.Api.Send;
+using MilsimPlanning.Api.Tests.Send;
+
+namespace MilsimPlanning.TrackingContract.Tests;
+
+/// <summary>One call Planning made, and the raw answer it got.</summary>
+public sealed record Seen(string Name, Type Reads, string Route, int Status, JsonElement? Body);
+
+/// <summary>Writes down each answer before the client parses it, so the test sees the bytes and not the client's view.</summary>
+public sealed class RecordingHandler(HttpMessageHandler inner) : DelegatingHandler(inner)
+{
+    public (string Route, int Status, JsonElement? Body)? Last { get; private set; }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        HttpResponseMessage res = await base.SendAsync(request, ct);
+        string text = await res.Content.ReadAsStringAsync(ct);
+        JsonElement? body = null;
+        try { if (text.Length > 0) body = JsonDocument.Parse(text).RootElement.Clone(); } catch (JsonException) { }
+        string path = request.RequestUri!.AbsolutePath.TrimStart('/');
+        path = System.Text.RegularExpressions.Regex.Replace(path, "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "{id}");
+        path = System.Text.RegularExpressions.Regex.Replace(path, "/\\d+(?=/|$)", "/{n}");
+        Last = ($"{request.Method.Method} {path}", (int)res.StatusCode, body);
+        return res;
+    }
+}
+
+/// <summary>
+/// ONE run of the Planning to Tracking calls (#1306), through Planning's real <see cref="TrackingApiClient"/>.
+/// The same method runs against the real server and against the fake, so the two answers can be compared
+/// call by call. The order follows a real send: game, units, roster with a co-leader, a rename, map,
+/// points and zones, the first order, a walk-up code, then the reads the game-day views use (G03, G05, G06).
+/// </summary>
+public static class Scenario
+{
+    public static async Task<List<Seen>> RunAsync(HttpMessageHandler transport, string token, string senderEmail, bool real)
+    {
+        var rec = new RecordingHandler(transport);
+        var http = new HttpClient(rec, disposeHandler: false) { BaseAddress = new Uri("http://tracking.test/") };
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Tracking:BaseUrl"] = "http://tracking.test/" }).Build();
+        var meta = new TrackingMeta(new Factory(rec), config, new MemoryCache(new MemoryCacheOptions()));
+        var client = new TrackingApiClient(http, meta, new TrackingApiOptions { CreateEventAttempts = 1, RetryDelay = TimeSpan.Zero });
+        var t = new TrackingToken(token);
+        CancellationToken ct = CancellationToken.None;
+        var seen = new List<Seen>();
+
+        async Task<T> Call<T>(string name, Func<Task<T>> go)
+        {
+            try
+            {
+                T r = await go();
+                seen.Add(new Seen(name, typeof(T), rec.Last!.Value.Route, rec.Last.Value.Status, rec.Last.Value.Body));
+                return r;
+            }
+            catch (Exception ex) when (ex is not TrackingCapException)
+            {
+                throw new InvalidOperationException($"The {(real ? "real" : "fake")} Tracking did not accept '{name}': {ex.Message}", ex);
+            }
+        }
+        async Task Call0(string name, Func<Task> go) => await Call<object?>(name, async () => { await go(); return null; });
+
+        var meta0 = await Call("meta", () => client.ReadMetaAsync(ct));
+        var startsAt = new DateTimeOffset(2027, 6, 5, 14, 0, 0, TimeSpan.Zero);
+        var game = await Call("game create", () => client.CreateEventAsync(t,
+            new CreateTrackingEvent("Contract Night", "Test field", startsAt, 1, 300000000, -970000000, "BARON"), ct));
+        Guid id = game.Id;
+
+        var platoon = await Call("unit create platoon", () => client.AddUnitAsync(t, id, "1st Platoon", "Platoon", null, ct));
+        var squad = await Call("unit create squad", () => client.AddUnitAsync(t, id, "Alpha", "Squad", platoon.WireId, ct));
+
+        var roster = await Call("roster send", () => client.ImportRosterAsync(t, id, [
+            new TrackingRosterRow("co.leader@example.com", "VIPER", null, "FactionLeader"),
+            new TrackingRosterRow("pl@example.com", "HAWK", "1st Platoon", "PlatoonLeader"),
+            new TrackingRosterRow("p1@example.com", "RAVEN", "1st Platoon/Alpha", "Soldier"),
+            new TrackingRosterRow("p2@example.com", "WOLF", "1st Platoon/Alpha", "Soldier"),
+        ], ct));
+
+        await Call("unit rename", () => client.RenameUnitAsync(t, id, platoon.WireId, "1st Platoon (Blue)", ct));
+
+        JsonElement boundary = JsonDocument.Parse("""{"type":"Polygon","coordinates":[[[-97.0,30.0],[-96.99,30.0],[-96.99,30.01],[-97.0,30.01],[-97.0,30.0]]]}""").RootElement.Clone();
+        await Call("map boundary", () => client.SetBoundaryAsync(t, id, boundary, ct));
+        await Call("map grid", () => client.SetGridAsync(t, id, new TrackingGrid("Military", 100, 300000000, -970000000, "Cell", "Medium", 2, 55, "white"), ct));
+        await Call("map base layer", () => client.SetBasemapAsync(t, id,
+            new TrackingBasemap("Imagery", "https://tiles.hexception.com/{z}/{x}/{y}.png", "Test", 0, 18, true), ct));
+
+        var members = await Call("roster read", () => client.GetRosterAsync(t, id, ct));
+        uint owner = game.MyWireId;
+        await Call("points send", () => client.CreatePoiAsync(t, id,
+            new CreateTrackingPoi("Rally", 0x22c55e, 300000000, -970000000, 25, "Faction", null, true, 0, owner, "Rally point"), ct));
+        await Call("zones send", () => client.CreateZoneAsync(t, id,
+            new CreateTrackingZone("NoFire", JsonDocument.Parse("""{"type":"Polygon","coordinates":[[[-97.0,30.0],[-96.995,30.0],[-96.995,30.005],[-97.0,30.0]]]}""").RootElement.Clone(), 0xff0000, 30, "Safe zone"), ct));
+        await Call("first order", () => client.CreateOrderAsync(t, id,
+            new CreateTrackingOrder("Download the map before you go.", "Faction", null, owner, null, 0, "contract-1"), ct));
+        await Call("walk-up join link", () => client.CreateJoinCodeAsync(t, id, new CreateTrackingJoinCode("invite", 5), ct));
+
+        // Reads. G03 = the send check (mine, detail), G05 = game day (roster, codes), G06 = units.
+        await Call("read mine (G03)", () => client.GetMineAsync(t, false, ct));
+        await Call("read game (G03)", () => client.GetEventAsync(t, id, ct));
+        await Call("read roster (G05)", () => client.GetRosterAsync(t, id, ct));
+        await Call("read join codes (G05)", () => client.ListJoinCodesAsync(t, id, ct));
+        await Call("read units (G06)", () => client.ListUnitsAsync(t, id, ct));
+        await Call("read map (G03)", () => client.GetAoConfigAsync(t, id, ct));
+        await Call("read points (G03)", () => client.ListPoisAsync(t, id, owner, ct));
+        await Call("read zones (G03)", () => client.ListZonesAsync(t, id, ct));
+        return seen;
+    }
+
+    private sealed class Factory(HttpMessageHandler h) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(h, disposeHandler: false);
+    }
+}
