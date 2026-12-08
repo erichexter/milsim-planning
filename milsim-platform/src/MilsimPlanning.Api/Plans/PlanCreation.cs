@@ -43,8 +43,9 @@ public sealed class PlanCreation(FactionPlanService plans, StaffService staff)
         {
             try
             {
-                await staff.InviteAsync(dto.Id, email, ct);
-                invited++;
+                // Count only mail that left. The reply says "invited", and nobody was invited by a failed send (#1225).
+                InviteMade made = await staff.InviteAsync(dto.Id, email, ct);
+                if (made.EmailSent) invited++;
             }
             catch (ApiProblemException)
             {

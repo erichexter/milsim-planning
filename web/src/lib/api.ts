@@ -759,6 +759,8 @@ export interface TrackingStatusView {
   runners: TrackingRunnersSetting
   /** Squads with a tracker. Null when every player runs Tracking: those sides keep the per-player counts. */
   coverage: TrackingCoverage | null
+  /** True after a withdraw. The game has ended, so "Review and send" is hidden and the server refuses an update (M1d M1, #1289). */
+  planEnded?: boolean
 }
 
 export type TrackingRunnersSetting = 'everyPlayer' | 'onePerSquad' | 'leadersOnly'

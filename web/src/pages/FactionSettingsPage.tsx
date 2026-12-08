@@ -50,11 +50,15 @@ export function FactionSettingsPage() {
   })
 
   const invite = useMutation({
-    mutationFn: (to: string) => post<{ email: string; resent: boolean }>(`/plans/${planId}/staff/invites`, { email: to }),
+    mutationFn: (to: string) => post<{ email: string; resent: boolean; emailSent: boolean }>(`/plans/${planId}/staff/invites`, { email: to }),
     onSuccess: (made) => {
-      setEmail('')
+      if (made.emailSent) setEmail('')
       setError(null)
-      setSaid(made.resent ? `A new link is on its way to ${made.email}.` : `Invitation sent to ${made.email}.`)
+      /* Say what happened. If the mail did not leave, the invitation exists but nobody has the link. */
+      if (!made.emailSent) {
+        setSaid(null)
+        setError(`The invitation for ${made.email} is saved, but the email did not send. Send it again.`)
+      } else setSaid(made.resent ? `A new link is on its way to ${made.email}.` : `Invitation sent to ${made.email}.`)
       void qc.invalidateQueries({ queryKey: key })
     },
     onError: (e: Error) => {

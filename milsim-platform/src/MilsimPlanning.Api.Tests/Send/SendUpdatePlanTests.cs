@@ -31,6 +31,32 @@ public class SendUpdatePlanTests
     }
 
     [Fact]
+    public void The_unit_now_comes_from_the_unit_id_when_the_text_is_stale()
+    {
+        TrackingUnit[] units = [new(1, "1st Platoon", "Platoon", null), new(2, "1-1 Viper", "Squad", 1), new(3, "2nd Platoon", "Platoon", null)];
+        TrackingMember stale = M(2, "RANGER", "1st Platoon/1-1 Viper") with { UnitWireId = 3 };   // moved to 2nd Platoon by id only
+        TrackingMember squad = M(3, "LYNX", "old text") with { UnitWireId = 2 };
+        TrackingMember none = M(4, "SAM", "kept") with { UnitWireId = null };                      // no id: the text stays
+        TrackingMember lost = M(5, "KAI", "kept too") with { UnitWireId = 99 };                    // an id not in the list: the text stays
+
+        IReadOnlyList<TrackingMember> r = TrackingUnitLabels.Resolve([stale, squad, none, lost], units);
+
+        r.Select(m => m.Unit).Should().Equal("2nd Platoon", "1st Platoon/1-1 Viper", "kept", "kept too");
+    }
+
+    [Fact]
+    public void A_field_move_by_id_is_a_conflict_once_the_unit_is_resolved_and_invisible_before()
+    {
+        SentState then = State(P("RANGER", "1st Platoon/1-1 Viper", Viper)), now = State(P("RANGER", "1st Platoon/1-2 Dagger", Dagger));
+        TrackingUnit[] units = [new(1, "1st Platoon", "Platoon", null), new(2, "1-1 Viper", "Squad", 1), new(3, "1-3 Saber", "Squad", 1)];
+        TrackingMember raw = M(2, "RANGER", "1st Platoon/1-1 Viper") with { UnitWireId = 3 };   // text stale, id moved
+
+        SendUpdatePlan.FindConflicts(then, now, [raw], 1).Should().BeEmpty("the stale text looks like 'never moved': the bug");
+        SendUpdatePlan.FindConflicts(then, now, TrackingUnitLabels.Resolve([raw], units), 1).Should().ContainSingle()
+            .Which.TrackingUnit.Should().Be("1st Platoon/1-3 Saber");
+    }
+
+    [Fact]
     public void The_boards_amber_row_names_both_units_and_is_a_conflict_only_when_Tracking_moved_the_player()
     {
         SentState then = State(P("RANGER", "1st/1-1 Viper", Viper)), now = State(P("RANGER", "1st/1-2 Dagger", Dagger));

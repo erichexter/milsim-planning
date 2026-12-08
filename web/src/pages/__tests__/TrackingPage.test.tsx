@@ -97,6 +97,12 @@ describe('G03: the side in Tracking (#1056)', () => {
     expect(screen.getByTestId('walk-up')).toHaveTextContent('Tracking shows the code once')
   })
 
+  it('hides "Review and send" for a withdrawn side', async () => {
+    show({ planEnded: true })
+    await screen.findByTestId('tracking-page')
+    expect(screen.queryByTestId('pending')).toBeNull()
+  })
+
   it('counts the changes not in Tracking yet and opens the list with "Review and send"', async () => {
     show()
     const banner = await screen.findByTestId('pending')

@@ -131,7 +131,7 @@ public sealed class SendCheckService(
             .FirstOrDefault(g => g.Id == gameId && g.OwnerIsMe && !string.Equals(g.State, "Ended", StringComparison.OrdinalIgnoreCase))
             ?? throw new ApiProblemException(400, "notYourGame", "That Tracking game is not one you own, or it has ended.");
         (List<TrackingRosterRow> rows, List<string> problems) = await SendRosterRows.BuildAsync(db, planId, me.Email, ct);
-        TrackingSendPlan.RosterMerge m = TrackingSendPlan.MergeRoster(rows, await tracking.GetRosterAsync(token, gameId, ct), game.MyWireId);
+        TrackingSendPlan.RosterMerge m = TrackingSendPlan.MergeRoster(rows, await TrackingUnitLabels.ReadRosterAsync(tracking, token, gameId, ct), game.MyWireId);
         return new MergePreview(game.Id, game.Name, m.Added, m.Updated, m.Unchanged, m.KeptHigherRole, m.OnlyInTracking, m.OwnerSkipped, problems);
     }
 

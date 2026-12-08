@@ -29,9 +29,20 @@ public sealed class SendUpdateService(
     AppDbContext db, IPlanAccess access, ICurrentUser me, ITrackingApi tracking, SenderTokenService tokens, SendJobService sends,
     SendChangesService changeList, SendJobQueue queue, IActivityLog activity, TimeProvider clock, IConfiguration config)
 {
+    /// <summary>
+    /// A withdrawn side's game has ended, so an update would write into a dead game (review M1d M1, #1289). The first
+    /// send has the same refusal (<c>SendJobService</c>, #1268). Same word, so the web and the assistant read one answer.
+    /// </summary>
+    public static void RequireNotEnded(FactionPlan plan)
+    {
+        if (plan.Status == PlanStatus.Ended)
+            throw new ApiProblemException(409, "planEnded", "This side was withdrawn from BLUFOR Tracking. Its game has ended, so changes cannot be sent.");
+    }
+
     private async Task<(SendJob Last, SentState Then, FactionPlan Plan)> BaselineAsync(Guid planId, CancellationToken ct)
     {
         FactionPlan plan = await db.FactionPlans.AsNoTracking().FirstAsync(p => p.Id == planId, ct);
+        RequireNotEnded(plan);
         SendJob? last = await db.SendJobs.AsNoTracking()
             .Where(j => j.FactionPlanId == planId && j.State == SendJobState.Done && j.SentSnapshotJson != null && j.TrackingEventId != null)
             .OrderByDescending(j => j.FinishedAt).FirstOrDefaultAsync(ct);
@@ -46,6 +57,7 @@ public sealed class SendUpdateService(
     {
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
         FactionPlan plan = await db.FactionPlans.AsNoTracking().FirstAsync(p => p.Id == planId, ct);
+        RequireNotEnded(plan);
         SendJob? last = await db.SendJobs.AsNoTracking()
             .Where(j => j.FactionPlanId == planId && j.State == SendJobState.Done && j.SentSnapshotJson != null && j.TrackingEventId != null)
             .OrderByDescending(j => j.FinishedAt).FirstOrDefaultAsync(ct);
@@ -57,7 +69,7 @@ public sealed class SendUpdateService(
             return new UpdateReview(false, "Allow Tracking access once in Send to Tracking. Then we can read the roster in Tracking and show field moves.", []);
         try
         {
-            IReadOnlyList<TrackingMember> roster = await tracking.GetRosterAsync(token.Value, last.TrackingEventId!.Value, ct);
+            IReadOnlyList<TrackingMember> roster = await TrackingUnitLabels.ReadRosterAsync(tracking, token.Value, last.TrackingEventId!.Value, ct);
             SentState now = await SentState.BuildAsync(db, plan, then.SenderEmail, ct);
             return new UpdateReview(true, null, SendUpdatePlan.FindConflicts(then, now, roster, last.SenderWireId is { } w ? (uint)w : null));
         }
@@ -76,6 +88,8 @@ public sealed class SendUpdateService(
         if (!config.GetValue("Send:Enabled", false))
             throw new ApiProblemException(503, "sendNotOpen", "Sending to BLUFOR Tracking is not open yet.");
 
+        // Before the lock check: a stopped job holds the lock for an ended plan too, and "locked" would hide the real reason.
+        RequireNotEnded(await db.FactionPlans.AsNoTracking().FirstAsync(p => p.Id == planId, ct));
         SendJob? live = await sends.LiveAsync(planId, ct);
         if (live is not null) throw await sends.LockedAsync(live, ct);
 
