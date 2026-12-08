@@ -213,6 +213,30 @@ async function signIn(page: Page, email = BARON.email, password = BARON.password
   await page.waitForFunction(() => !!window.localStorage.getItem('fc_token'))
 }
 
+/**
+ * The join link of Raven, as the server made it (P01, P02a, P02b, P04).
+ *
+ * ASKED FOR, NOT TYPED IN. The link was `raven-kestrel-ridge` until M7 (#1230) put a random tail on it,
+ * so a guess cannot find a side. The harness kept the old fixed slug, got "no such link" and shot
+ * nothing. It signs in as BARON to ask, so a caller that needs nobody signed in clears storage after.
+ */
+async function ravenSlug(page: Page): Promise<string> {
+  await signIn(page)
+  const slug = await page.evaluate(async () => {
+    const h = { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}` }
+    const res = await fetch('/plan/api/plans', { headers: h })
+    if (!res.ok) return null
+    const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+    const id = body.lead.find((x) => x.sideName.includes('Raven'))?.id
+    if (!id) return null
+    // POST makes the link, or returns the one that exists.
+    const link = await fetch(`/plan/api/plans/${id}/recruiting/link`, { method: 'POST', headers: h })
+    return link.ok ? ((await link.json()) as { slug: string | null }).slug : null
+  })
+  if (!slug) throw new Error('Raven has no join link, so there is no join page to shoot')
+  return slug
+}
+
 /** G01 and G02 (#1050, #1054): gives Raven an AO, a passed tile test and a start time once, so the send check has rows to show. */
 async function giveRavenACheck(page: Page): Promise<string | null> {
   return page.evaluate(async () => {
@@ -321,9 +345,17 @@ for (const { w, h } of WIDTHS) {
           body: JSON.stringify({ email }),
         })
         if (!res.ok) return null
-        return (await res.json()).token as string
+        /* READ THE LINK FROM THE EMAIL, as the invitee does. The reply carried the token until B2
+         * (#1225): now the token goes out only by email, and the development outbox holds it. */
+        const box = await fetch(`/plan/api/dev/outbox?to=${encodeURIComponent(email)}`)
+        const mails = box.ok ? ((await box.json()) as { text: string }[]) : []
+        for (const m of mails) {
+          const found = /staff-invite\/([A-Za-z0-9_-]+)/.exec(m.text)
+          if (found) return found[1]
+        }
+        return null
       }, invitee)
-      if (!token) throw new Error('the invitation was not made, so there is no A05 to shoot')
+      if (!token) throw new Error('the invitation was not made or not emailed, so there is no A05 to shoot')
 
       // Now as the invited person, who has no account until they sign in.
       await page.context().clearCookies()
@@ -1381,11 +1413,11 @@ for (const { w, h } of WIDTHS) {
       /* NOBODY IS SIGNED IN. That is the whole point of this page: it is a link in a Facebook
          group, opened by somebody who has no account yet. Signing in first would shoot a screen
          no new player ever sees. */
+      const slug = await ravenSlug(page)
       await page.context().clearCookies()
       await page.goto('/plan/')
       await page.evaluate(() => { window.localStorage.clear() })
 
-      const slug = 'raven-kestrel-ridge'
       await page.goto(`/plan/join/${slug}`)
       await expect(page.getByTestId('join-page')).toBeVisible()
 
@@ -1419,10 +1451,10 @@ for (const { w, h } of WIDTHS) {
 
       /* A REAL ACCOUNT THAT HAS NOT CONFIRMED. The board's whole subject is the screen between
          a person and a side, so an already-confirmed account would shoot the wrong screen. */
+      const slug = await ravenSlug(page)
       await page.goto('/plan/')
       await page.evaluate(() => { window.localStorage.clear() })
 
-      const slug = 'raven-kestrel-ridge'
       await page.goto(`/plan/join/${slug}`)
       await expect(page.getByTestId('join-form-fields')).toBeVisible()
 
@@ -1463,19 +1495,17 @@ for (const { w, h } of WIDTHS) {
          The default account is used because /me needs a CONFIRMED email, as the join itself
          does. An unconfirmed account gets 403 there, the page falls back to the form, and the
          shot would be of the wrong screen. */
-      await signIn(page)
-
-      const slug = 'raven-kestrel-ridge'
+      const slug = await ravenSlug(page)
       await page.goto(`/plan/join/${slug}`)
 
-      const state = await page.evaluate(async () => {
+      const state = await page.evaluate(async (s) => {
         const token = window.localStorage.getItem('fc_token')
-        const res = await fetch('/plan/api/join/raven-kestrel-ridge/me', {
+        const res = await fetch(`/plan/api/join/${s}/me`, {
           headers: { Authorization: `Bearer ${token}` },
         })
         if (!res.ok) return `me failed: ${res.status}`
         return (await res.json()) as { status: string }
-      })
+      }, slug)
       if (typeof state === 'string') throw new Error(state)
 
       /* NAME THE STATE IN THE FAILURE. "No card visible" does not say whether the fixture

@@ -376,3 +376,39 @@ The 12 Minors and 6 Nits do not block the release. BUILD-PLAN §6.2 asks only fo
 
 The issue names `design/2026-12/reviews/m1a-review.md`. The review was merged as `design/2026-12/REVIEW-M1A.md` in
 #1221, next to the other milestone reviews. I kept it here and did not copy it.
+
+### 8.8 Screenshots of every M1a board
+
+The shots are in `design/2026-12/m1a-screens/`, 62 files. I took them with the harness (`pnpm shots`) against a local
+stack of this branch. Each board has a 1440 shot, a 390 shot, or both. P02a also has a 320 shot.
+
+The harness could not shoot A05, P01, P02a, P02b and P04 on `master`. Two fixes broke it:
+
+- M7 (#1240) put a random tail on the join link. The harness still typed `raven-kestrel-ridge`. This PR asks the
+  server for Raven's link (`ravenSlug` in `web/e2e/screens.spec.ts`).
+- B2 (#1234) took the invite token out of the reply. The harness still read it there. This PR reads the link from
+  the development outbox, as the invitee does.
+
+Before the change, 6 harness tests failed. After it, all of them passed.
+
+I held each shot next to its board. The screens match the boards in layout and copy, except for these:
+
+| Board | Difference | Status |
+|---|---|---|
+| P01, P02a | No hero photo, no "About" or "Your ticket" block, no emergency contact field. | Known: m3, #1146, #1156. |
+| C04, E04 | No Messenger, WhatsApp or Discord target. C04 has no QR and no "Email the N players". | Known: m4. |
+| E01, E02 | "Send to Tracking opens in a later update" in place of "Review and send". | Known: m2. Comes with M1d. |
+| S03 | Tabs are Staff and Danger zone only. No General or Visibility tab. | Known: M8 part. Not a release blocker. |
+| R02 | One "No players yet" card in place of the three cards on the board. | New. Minor. |
+| P04 | The "You joined" card is on the join page. The board has a full screen with "Open my Raven page" and the Tracking card. | New. Minor. |
+| C05 | The phone form is the desktop form in one column. The board has a short phone header and fewer fields. | New. Minor. |
+| A05 | The code is entered on the confirm page, not on the invite card. | New. Minor. |
+| S01 | No "Email and notifications" or "Connected apps" in the side menu. | New. Minor. |
+
+No difference is a Blocker or a Major. None shows leaders-only data to a player.
+
+Boards with no shot:
+
+- X02 (empty states) is a sheet of many empty states. R02 is its roster part. Unit tests cover the others
+  (`MapPage.test.tsx`, `GameDayPage.test.tsx`, `RosterPage.test.tsx`). A machine cannot make one shot of the sheet.
+- P02 (join page, signed in) has no ID in the harness. P02a and P01 show the same form.
