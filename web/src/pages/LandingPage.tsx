@@ -185,7 +185,7 @@ export function LandingPage() {
             height={901}
             loading="lazy"
             alt="BLUFOR Planning overview for Task Force Raven: players signed up, players in a squad, change requests, and what is ready to send."
-            className="h-auto w-full rounded-[14px] border border-line"
+            className="h-auto w-full rounded-dialog border border-line"
           />
           <figcaption className="text-[14px] text-muted">
             Your side&rsquo;s overview: who signed up, who is in a squad, and what is left to do
