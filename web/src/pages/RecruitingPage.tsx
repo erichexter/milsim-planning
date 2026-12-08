@@ -141,7 +141,9 @@ function LinkCard({ view, onOpen, busy }: { view: RecruitingView; onOpen: () => 
           type="button"
           onClick={copy}
           aria-label="Copy the join link"
-          className="shrink-0 rounded-md p-1.5 text-muted hover:bg-raised hover:text-fg"
+          /* A TOUCH TARGET, not just an icon (review 2, Minor 25; WCAG 2.2 2.5.8). 16 px of icon plus
+             padding was 28 px square. 32 px with a mouse (the rule asks for 24), 44 px on a phone. */
+          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted hover:bg-raised hover:text-fg md:h-8 md:w-8"
         >
           {copied ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}
         </button>
