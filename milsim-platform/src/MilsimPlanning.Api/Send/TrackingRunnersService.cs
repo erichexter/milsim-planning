@@ -6,8 +6,12 @@ using MilsimPlanning.Api.Plans;
 
 namespace MilsimPlanning.Api.Send;
 
-/// <summary>The setting and the people a leader marked. <c>Marked</c> are the trackers who are not already leaders.</summary>
-public sealed record TrackingRunnersView(string Setting, IReadOnlyList<TrackerMark> Marked);
+/// <summary>
+/// The setting and the people a leader marked. <c>Marked</c> are the trackers who are not already leaders.
+/// <c>Coverage</c> is the squads and who a leader can mark in each, for "mark a tracker" on G01 before the send
+/// (M1c review M8). It lists only people with a confirmed email, because we send nobody else the app mail.
+/// </summary>
+public sealed record TrackingRunnersView(string Setting, IReadOnlyList<TrackerMark> Marked, TrackingCoverageView? Coverage = null);
 
 public sealed record TrackerMark(Guid PlayerId, string Name, string? Callsign, string? Squad);
 
@@ -64,6 +68,15 @@ public sealed class TrackingRunnersService(AppDbContext db, IPlanAccess access, 
             .OrderBy(p => p.Callsign).ThenBy(p => p.Name)
             .Select(p => new TrackerMark(p.Id, p.Name, p.Callsign, p.SquadId == null ? null : db.Squads.Where(s => s.Id == p.SquadId).Select(s => s.Name).FirstOrDefault()))
             .ToListAsync(ct);
-        return new TrackingRunnersView(TrackingRunnersPolicy.Word(setting), marked);
+
+        FactionPlan plan = await db.FactionPlans.AsNoTracking().FirstAsync(p => p.Id == planId, ct);
+        List<EventPlayer> onSide = await db.EventPlayers.AsNoTracking()
+            .Where(p => p.FactionPlanId == planId && p.Status == RosterStatus.OnTheSide && p.Email != null && p.AccountId != null).ToListAsync(ct);
+        List<Guid> ids = [.. onSide.Select(p => p.AccountId!.Value).Distinct()];
+        HashSet<Guid> confirmed = (await db.Accounts.AsNoTracking().Where(a => ids.Contains(a.Id)).ToListAsync(ct))
+            .Where(a => a.IsEmailConfirmed).Select(a => a.Id).ToHashSet();
+        TrackingCoverageView? coverage = plan.TrackingRunners == TrackingRunners.EveryPlayer ? null
+            : await TrackingRunnersPolicy.CoverageForPlanAsync(db, plan, onSide.Where(p => confirmed.Contains(p.AccountId!.Value)), null, ct);
+        return new TrackingRunnersView(TrackingRunnersPolicy.Word(setting), marked, coverage);
     }
 }

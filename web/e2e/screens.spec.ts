@@ -1272,6 +1272,10 @@ for (const { w, h } of WIDTHS) {
         await expect(page.getByTestId('send-changes')).toBeVisible()
         await expect(page.getByTestId('change-list')).toBeVisible()
         expect(await page.getByTestId('change').count()).toBeGreaterThanOrEqual(5)
+        /* The amber "moved in Tracking" row (#1219). It needs the fake Tracking game to answer the field-move read
+         * with Al Diaz in a different unit than the plan. If that read is empty the row is missing and this fails,
+         * so the shot can never quietly show a G06 without its conflict. */
+        await expect(page.getByTestId('conflict').first()).toBeVisible()
         await expect(page.getByTestId('send-changes-button')).toBeVisible()
         await page.waitForTimeout(500)
         await shotDialog(page, 'G06', w, 'send-changes')

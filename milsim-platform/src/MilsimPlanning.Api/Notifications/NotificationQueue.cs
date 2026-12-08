@@ -69,6 +69,17 @@ public sealed record SendOnHoldJob(string SenderEmail, string SideName, string R
 public sealed record SendReminderJob(string SideName, string HelpUrl, IReadOnlyList<string> RecipientEmails) : NotificationJob;
 
 /// <summary>
+/// The email that asks somebody to co-lead a side (#1225, board A05). It carries the one link that opens
+/// the accept page. The token is stored only as a hash, so this email is the only place the link exists.
+/// </summary>
+public sealed record CoLeaderInviteJob(
+    string RecipientEmail,
+    string SideName,
+    string InvitedBy,
+    DateTimeOffset ExpiresAt,
+    string AcceptUrl) : NotificationJob;
+
+/// <summary>
 /// A leader's answer, or a freed place, reaches somebody who joined through the link (#1232, M9).
 ///
 /// <para>The join screens say "we email you". This is that email. <see cref="Kind"/> is one of

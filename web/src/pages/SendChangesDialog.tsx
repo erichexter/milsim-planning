@@ -122,6 +122,9 @@ export function SendChangesDialog({ planId, onClose }: { planId: string; onClose
           <p className="mt-4 text-[14.5px]" data-testid="no-changes">Nothing has changed since the last send.</p>
         )}
 
+        {review.isError && hasMove && (
+          <Note tone="info" className="mt-4"><span data-testid="review-failed">Tracking did not answer, so field moves cannot be checked now. The send checks again before it writes.</span></Note>
+        )}
         {review.data && !review.data.available && review.data.reason && hasMove && (
           <Note tone="info" className="mt-4"><span data-testid="review-unavailable">{review.data.reason}</span></Note>
         )}

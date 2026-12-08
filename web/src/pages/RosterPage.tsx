@@ -18,6 +18,8 @@ type RosterRow = {
 
 type RosterCounts = {
   all: number
+  /** Holding a place (OnTheSide or Offered): the same count as the overview and Recruiting (#1229). */
+  onTheSide: number
   notAssigned: number
   emailNotConfirmed: number
   joinedByLink: number
@@ -117,7 +119,7 @@ export function RosterPage() {
           <h1 className="text-2xl font-bold text-fg">Roster</h1>
           {!isEmpty && (
             <p className="mt-1 text-sm text-muted">
-              {counts.all} on the side · {counts.notAssigned} not in a squad ·{' '}
+              {counts.onTheSide} on the side · {counts.notAssigned} not in a squad ·{' '}
               {counts.emailNotConfirmed} emails not confirmed.
               {showsEmails && ' Emails are shown to co-leaders and unit leaders only.'}
             </p>

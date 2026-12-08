@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import type { SquadCoverageRow } from '@/lib/api'
+import { useMutation } from '@tanstack/react-query'
+import { ApiError, api, type SquadCoverageRow } from '@/lib/api'
 
 /**
  * "Mark a tracker" for one squad (#1207), shared by G05 and G03 (#1219) so the two screens cannot drift.
@@ -30,3 +31,33 @@ export function MarkTracker({ q, busy, onMark }: { q: SquadCoverageRow; busy: bo
     </>
   )
 }
+
+/**
+ * After the send, marking a tracker only changes a flag: the person already got the event mail that says the
+ * app is optional (M1c review M8). This offers to mail them the app links now. It is the same call as
+ * "Resend our email to one player", and the server picks the app mail because the person is now a tracker.
+ * Before the send there is no offer: the send itself mails them.
+ */
+export function MailOffer({ planId, offer, onDone }: { planId: string; offer: { id: string; name: string } | null; onDone: () => void }) {
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
+  const mail = useMutation({
+    mutationFn: (id: string) => api(`/plans/${planId}/send/emails/${id}/resend`, { method: 'POST' }),
+    onSuccess: () => setResult({ ok: true, text: 'The app email went out.' }),
+    onError: (e) => setResult({ ok: false, text: e instanceof ApiError ? e.message : 'The email did not go out. Try again in a minute.' }),
+  })
+  if (!offer) return null
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2 text-[13.5px]" data-testid="mail-offer">
+      {result ? (
+        <p role={result.ok ? 'status' : 'alert'} className={`m-0 ${result.ok ? 'text-ok' : 'text-err'}`}>{result.text}</p>
+      ) : (
+        <>
+          <span>Marked {offer.name}. They got the event email, which says the app is optional. Mail them the app links now?</span>
+          <button disabled={mail.isPending} onClick={() => mail.mutate(offer.id)} className="rounded-[8px] border border-line bg-transparent px-3 py-1.5 text-[13px]">Mail {offer.name} the app links</button>
+        </>
+      )}
+      <button onClick={() => { setResult(null); onDone() }} className="bg-transparent p-0 text-link underline">{result ? 'Close' : 'Not now'}</button>
+    </div>
+  )
+}
+
