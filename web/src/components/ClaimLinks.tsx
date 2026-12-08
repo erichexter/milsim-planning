@@ -50,7 +50,7 @@ export function ClaimLinks({ links, title = 'Claim links' }: { links: ClaimLinkI
               <span className="font-medium">{l.name}</span>{' '}
               <span className="break-all text-[12.5px] text-muted">{claimUrl(l.token)}</span>
             </span>
-            <button type="button" className="text-[13.5px] font-semibold text-link"
+            <button type="button" className="inline-flex min-h-11 items-center px-2 text-[13.5px] font-semibold text-link md:min-h-8"
                     aria-label={`Copy the link for ${l.name}`}
                     onClick={() => copy(claimUrl(l.token), l.token)}>
               {copied === l.token ? 'Copied' : 'Copy'}

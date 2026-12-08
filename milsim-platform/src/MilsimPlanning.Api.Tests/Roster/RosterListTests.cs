@@ -449,4 +449,42 @@ public class RosterListTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
         (await NamesAsync(player, "?sort=email&dir=desc")).Should().Equal(
             ["Zed Owner", "Dee Dunn", "Cal Cole", "Ben Bell", "Ann Able"], "a player gets the plain name order");
     }
+
+    [Theory]
+    [InlineData("", "amy low,Bob Up,Cy Up")]
+    [InlineData("?dir=desc", "Cy Up,Bob Up,amy low")]
+    [InlineData("?sort=callsign", "Bob Up,amy low,Cy Up")]
+    [InlineData("?sort=team", "Bob Up,amy low,Cy Up")]
+    public async Task The_sort_does_not_put_lower_case_after_Z(string query, string expected)
+    {
+        /* Second review of #1082. Postgres on Alpine compares text byte by byte, so every capital
+         * came before every small letter: "Lima" before "kilo", "Bravo-6" before "alpha". Names
+         * pasted from a group chat are often all small letters. A leader who sorts A to Z must
+         * not find them under Z. */
+        string[] mine = ["amy low", "Bob Up", "Cy Up"];
+        var rows = new (string Name, string Callsign, string Team)[]
+        {
+            ("amy low", "kilo", "Bravo-6"),
+            ("Bob Up", "ALPHA", "alpha"),
+            ("Cy Up", "Lima", "charlie"),
+        };
+        foreach (var r in rows)
+        {
+            Guid id = await _f.AddRosterRowAsync(_planId, $"{r.Name.Replace(' ', '.')}@example.com", r.Name, r.Callsign);
+            await _f.DbAsync(async db =>
+            {
+                EventPlayer row = await db.EventPlayers.FirstAsync(p => p.Id == id);
+                row.TeamAffiliation = r.Team;
+                row.Status = RosterStatus.OnTheSide;
+                return await db.SaveChangesAsync();
+            });
+        }
+
+        string[] names = (await ListAsync(_owner, query)).GetProperty("players").EnumerateArray()
+            .Select(p => p.GetProperty("name").GetString()!)
+            .Where(n => mine.Contains(n))
+            .ToArray();
+
+        names.Should().Equal(expected.Split(','));
+    }
 }

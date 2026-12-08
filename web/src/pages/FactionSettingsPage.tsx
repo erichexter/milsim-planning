@@ -155,6 +155,8 @@ export function FactionSettingsPage() {
                       <>
                         <Button
                           variant="ghost"
+                          /* 44 px square on a phone, the Button's own 40 px high on a desktop (Minor 25). */
+                          className="h-11 min-w-11 px-3 md:h-10"
                           aria-label={`Actions for ${m.displayName ?? m.email}`}
                           aria-expanded={menuFor === m.accountId}
                           onClick={() => setMenuFor(menuFor === m.accountId ? null : m.accountId)}
