@@ -87,11 +87,11 @@ public class TrackingStatusTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
         int live = LiveEmails().Count();
         live.Should().BeGreaterThan(4, "the count is only meaningful if the game has more than the four players");
         j.GetProperty("inTracking").GetInt32().Should().Be(live);
-        // Dana + sam + kai + larry: the sender owns the game and is not mailed.
-        j.GetProperty("emailed").GetInt32().Should().Be(4);
+        // Only Dana is mailed: she confirmed. Sam, Kai and Larry are in the game with no role, and get no mail (M1c review M7). The sender owns the game and is not mailed.
+        j.GetProperty("emailed").GetInt32().Should().Be(1);
         // Sam, kai and larry have no confirmed account, so Tracking got them with no leader role. Dana confirmed.
         j.GetProperty("notConfirmed").GetInt32().Should().Be(3);
-        j.GetProperty("players").GetArrayLength().Should().Be(4);
+        j.GetProperty("players").GetArrayLength().Should().Be(1);
         j.GetProperty("players").EnumerateArray().Should().OnlyContain(p => p.GetProperty("email").GetString() == "sent");
     }
 
@@ -152,7 +152,7 @@ public class TrackingStatusTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
         j.GetProperty("readProblem").GetString().Should().NotBeNullOrEmpty();
         j.GetProperty("inTracking").ValueKind.Should().Be(JsonValueKind.Null, "no number is guessed");
         j.GetProperty("gameDay").ValueKind.Should().Be(JsonValueKind.Null);
-        j.GetProperty("emailed").GetInt32().Should().Be(4, "Planning's own count does not need Tracking");
+        j.GetProperty("emailed").GetInt32().Should().Be(1, "Planning's own count does not need Tracking");
     }
 
     [Fact]
@@ -162,7 +162,7 @@ public class TrackingStatusTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
         _game.Inject("GET events/{id}", 0, Fault.Error500);
         (JsonElement j, _) = await ReadAsync();
         j.GetProperty("read").GetString().Should().Be("unavailable");
-        j.GetProperty("emailed").GetInt32().Should().Be(4);
+        j.GetProperty("emailed").GetInt32().Should().Be(1);
     }
 
     [Fact]

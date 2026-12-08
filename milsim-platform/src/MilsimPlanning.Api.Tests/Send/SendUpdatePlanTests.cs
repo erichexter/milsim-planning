@@ -22,6 +22,41 @@ public class SendUpdatePlanTests
     private static readonly IReadOnlyDictionary<string, string> NoChoices = new Dictionary<string, string>();
 
     [Fact]
+    public void A_unit_rename_runs_before_the_roster_part_so_a_move_into_the_renamed_unit_finds_it()
+    {
+        // #1288 B2 (R7): roster first made a second unit with the new name, and the rename then stopped on it.
+        string[] order = SendUpdatePlan.PartOrder;
+        Array.IndexOf(order, "rename").Should().BeLessThan(Array.IndexOf(order, "roster"));
+        SendUpdatePlan.PartOf(new SendChange("unitRename:x", "unitRename", "", "")).Should().Be("rename");
+    }
+
+    [Fact]
+    public void The_unit_now_comes_from_the_unit_id_when_the_text_is_stale()
+    {
+        TrackingUnit[] units = [new(1, "1st Platoon", "Platoon", null), new(2, "1-1 Viper", "Squad", 1), new(3, "2nd Platoon", "Platoon", null)];
+        TrackingMember stale = M(2, "RANGER", "1st Platoon/1-1 Viper") with { UnitWireId = 3 };   // moved to 2nd Platoon by id only
+        TrackingMember squad = M(3, "LYNX", "old text") with { UnitWireId = 2 };
+        TrackingMember none = M(4, "SAM", "kept") with { UnitWireId = null };                      // no id: the text stays
+        TrackingMember lost = M(5, "KAI", "kept too") with { UnitWireId = 99 };                    // an id not in the list: the text stays
+
+        IReadOnlyList<TrackingMember> r = TrackingUnitLabels.Resolve([stale, squad, none, lost], units);
+
+        r.Select(m => m.Unit).Should().Equal("2nd Platoon", "1st Platoon/1-1 Viper", "kept", "kept too");
+    }
+
+    [Fact]
+    public void A_field_move_by_id_is_a_conflict_once_the_unit_is_resolved_and_invisible_before()
+    {
+        SentState then = State(P("RANGER", "1st Platoon/1-1 Viper", Viper)), now = State(P("RANGER", "1st Platoon/1-2 Dagger", Dagger));
+        TrackingUnit[] units = [new(1, "1st Platoon", "Platoon", null), new(2, "1-1 Viper", "Squad", 1), new(3, "1-3 Saber", "Squad", 1)];
+        TrackingMember raw = M(2, "RANGER", "1st Platoon/1-1 Viper") with { UnitWireId = 3 };   // text stale, id moved
+
+        SendUpdatePlan.FindConflicts(then, now, [raw], 1).Should().BeEmpty("the stale text looks like 'never moved': the bug");
+        SendUpdatePlan.FindConflicts(then, now, TrackingUnitLabels.Resolve([raw], units), 1).Should().ContainSingle()
+            .Which.TrackingUnit.Should().Be("1st Platoon/1-3 Saber");
+    }
+
+    [Fact]
     public void The_boards_amber_row_names_both_units_and_is_a_conflict_only_when_Tracking_moved_the_player()
     {
         SentState then = State(P("RANGER", "1st/1-1 Viper", Viper)), now = State(P("RANGER", "1st/1-2 Dagger", Dagger));
@@ -100,7 +135,7 @@ public class SendUpdatePlanTests
         UpdateActions gone = SendUpdatePlan.Compute(then, State(), [M(2, "SAM", "1st"), M(3, "KAI", "1st", revoked: true)], 1,
             ["remove:sam@example.com", "remove:kai@example.com"], NoChoices);
         gone.Revokes.Should().Equal([(2u, "SAM")]);
-        gone.Done.Should().Contain(["remove:sam@example.com", "remove:kai@example.com"], "Tracking already agrees about KAI");
+        gone.Done.Should().Contain(["remove:sam@example.com", "gone:kai@example.com"], "Tracking already agrees about KAI, but the removal was not Planning's, so it settles as gone");
         gone.Rows.Should().BeEmpty();
     }
 
@@ -144,5 +179,44 @@ public class SendUpdatePlanTests
         UpdateActions a = SendUpdatePlan.Compute(then, now, roster, 1, ["remove:baron@example.com", "remove:walkup@example.com"], NoChoices);
         a.Revokes.Should().BeEmpty();
         a.Done.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_ticked_add_for_a_removed_player_unrevokes_and_sends_the_row_but_other_changes_do_not()
+    {
+        SentState then = State() with { Removed = ["sam@example.com"] }, now = State(P("SAM", "1st", Viper));
+        IReadOnlyList<TrackingMember> roster = [M(1, "BARON", "1st", "FactionLeader"), M(2, "SAM", "1st", revoked: true)];
+        UpdateActions a = SendUpdatePlan.Compute(then, now, roster, 1, ["add:sam@example.com"], NoChoices);
+        a.Restores.Should().Equal([(2u, "SAM")]);
+
+        // The control: the same add when Planning did not send the removal (a marshal did) un-revokes nobody and sends no row.
+        UpdateActions field = SendUpdatePlan.Compute(State(), now, roster, 1, ["add:sam@example.com"], NoChoices);
+        field.Restores.Should().BeEmpty();
+        field.Rows.Should().BeEmpty();
+        field.Done.Should().BeEmpty("the row stays on the list");
+        field.Notes.Should().ContainSingle().Which.Should().Contain(SendUpdatePlan.FieldRemoval);
+        a.Rows.Should().ContainSingle().Which.Callsign.Should().Be("SAM");
+        a.Done.Should().Contain("add:sam@example.com");
+
+        // A callsign change for the same removed player does neither.
+        SentState was = State(P("SAM", "1st", Viper)), renamed = State(P("SAM2", "1st", Viper));
+        UpdateActions c = SendUpdatePlan.Compute(was, renamed, roster, 1, ["callsign:sam@example.com"], NoChoices);
+        c.Restores.Should().BeEmpty();
+        c.Rows.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Settling_a_new_point_adds_only_that_point_and_keeps_a_greyed_one_as_it_was()
+    {
+        Guid rally = Guid.NewGuid(), water = Guid.NewGuid();
+        SentPoint oldRally = new(rally, "Rally point", "Rally", 1, 1, 0, "Faction", null, false);
+        SentPoint movedRally = oldRally with { LatE7 = 2 }, newWater = new(water, "Water point", "Rally", 3, 3, 0, "Faction", null, false);
+        SentState then = State() with { Points = [oldRally] }, now = State() with { Points = [movedRally, newWater] };
+
+        SentState settled = SendUpdatePlan.Settle(then, now, [$"point:{water}"]);
+
+        settled.Points.Should().BeEquivalentTo([oldRally, newWater], "the moved point keeps its old record, so its greyed row stays on the list");
+        // The control: the old whole-area key still takes everything, which is the bug if an update uses it.
+        SendUpdatePlan.Settle(then, now, [SendUpdatePlan.AreaPoints]).Points.Should().Contain(movedRally);
     }
 }

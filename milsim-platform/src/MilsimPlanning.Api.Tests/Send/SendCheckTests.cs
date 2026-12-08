@@ -25,7 +25,7 @@ public class SendCheckTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
     private Person _owner = null!;
     private Guid _planId;
 
-    private static readonly string[] RequiredKeys = ["ao", "facts", "coLeaders", "tileTest", "pack", "callsigns", "names", "walkUp"];
+    private static readonly string[] RequiredKeys = ["ao", "facts", "coLeaders", "tileTest", "pack", "callsigns", "names", "walkUp", "storeLinks"];
 
     private const string Square = """{"type":"Polygon","coordinates":[[[-97.753,30.247],[-97.744,30.2462],[-97.7448,30.253],[-97.753,30.247]]]}""";
 
@@ -95,7 +95,7 @@ public class SendCheckTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
     // ── The control, and the shape ───────────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task A_ready_side_passes_all_eight_required_rows_and_may_send()
+    public async Task A_ready_side_passes_all_nine_required_rows_and_may_send()
     {
         await ReadyAsync();
         JsonElement check = await CheckAsync();
@@ -106,7 +106,7 @@ public class SendCheckTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
         check.GetProperty("recommended").GetArrayLength().Should().Be(0);
         JsonElement readiness = check.GetProperty("readiness");
         (readiness.GetProperty("requiredTotal").GetInt32(), readiness.GetProperty("requiredReady").GetInt32(), readiness.GetProperty("toLookAt").GetInt32(), readiness.GetProperty("text").GetString())
-            .Should().Be((8, 8, 0, "Ready"));
+            .Should().Be((9, 9, 0, "Ready"));
 
         // The board's own words.
         RowOf(check, "facts").GetProperty("detail").GetString().Should().Be("Sat Dec 12, 09:00 – Sun Dec 13, 13:00, Central");
@@ -179,7 +179,7 @@ public class SendCheckTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
         State(check, "pack").Should().Be("warn");
         check.GetProperty("canSend").GetBoolean().Should().BeTrue("Tracking warns a large pack; it does not refuse one");
         JsonElement r = check.GetProperty("readiness");
-        (r.GetProperty("requiredReady").GetInt32(), r.GetProperty("toLookAt").GetInt32(), r.GetProperty("text").GetString()).Should().Be((8, 1, "Ready · 1 to look at"));
+        (r.GetProperty("requiredReady").GetInt32(), r.GetProperty("toLookAt").GetInt32(), r.GetProperty("text").GetString()).Should().Be((9, 1, "Ready · 1 to look at"));
     }
 
     // ── Callsigns ────────────────────────────────────────────────────────────────────────────────
@@ -325,7 +325,7 @@ public class SendCheckTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
         JsonElement check = await CheckAsync();
         JsonElement row = RowOf(check, "unconfirmed");
         row.GetProperty("title").GetString().Should().Be("2 emails not confirmed");
-        row.GetProperty("detail").GetString().Should().Be("Sent as players with no role until they confirm.");
+        row.GetProperty("detail").GetString().Should().Be("Sent as players with no role, and we send them no email, until they confirm.");
         row.GetProperty("items").EnumerateArray().Select(i => i.GetString()).Should().BeEquivalentTo("VIPER", "MAKO");
         row.GetProperty("state").GetString().Should().Be("warn");
         check.GetProperty("canSend").GetBoolean().Should().BeTrue("an unconfirmed email is sent with no role; it does not block");
@@ -379,6 +379,37 @@ public class SendCheckTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
         JsonElement check = await CheckAsync();
         check.GetProperty("recommended").GetArrayLength().Should().Be(0, check.GetProperty("recommended").ToString());
         check.GetProperty("readiness").GetProperty("text").GetString().Should().Be("Ready");
+    }
+
+    // ── The store links (#1274) ──────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Before this row, a server with no store links answered canSend true. The send then built the whole
+    /// game in Tracking and stopped on the last part. The control is a side that is otherwise ready: with
+    /// both good links (the other tests) every row is ok, so only this row can be the cause.
+    /// </summary>
+    [Theory]
+    [InlineData("", "")]                                              // neither set
+    [InlineData("https://apps.example.invalid/blufor", "")]           // one of two
+    [InlineData("", "https://play.example.invalid/blufor")]
+    [InlineData("http://apps.example.invalid/blufor", "https://play.example.invalid/blufor")]   // not https
+    [InlineData("not a link", "https://play.example.invalid/blufor")]
+    public async Task A_missing_or_unsafe_store_link_blocks_the_send_and_nothing_is_built(string apple, string play)
+    {
+        await _f.DisposeAsync();
+        _f = new PlanningApiFactory(pg.ConnectionString, new Dictionary<string, string?> { ["Send:Enabled"] = "true", ["Send:AppStoreUrl"] = apple, ["Send:PlayStoreUrl"] = play });
+        var game = new FakeTrackingGame();
+        _f.TrackingApi.Game = game;
+        (_owner, _planId) = await _f.NewPlanAsync();
+        await ReadyAsync();
+
+        JsonElement check = await CheckAsync();
+        OnlyThisFails(check, "storeLinks");
+        RowOf(check, "storeLinks").GetProperty("detail").GetString().Should().Contain("Tell support");
+
+        HttpResponseMessage send = await _owner.Client.PostAsJsonAsync(Route("send"), new { });
+        send.StatusCode.Should().Be(HttpStatusCode.Conflict, "the start is refused, so no game is made first");
+        game.GameIds().Should().BeEmpty();
     }
 
     // ── One wording ──────────────────────────────────────────────────────────────────────────────

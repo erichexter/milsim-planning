@@ -19,6 +19,9 @@ public enum Fault
     /// case that makes a retry dangerous: the thing is there and the sender does not know it.
     /// </summary>
     DropAfter,
+
+    /// <summary>Tracking knows the token and refuses the person: not in the game, or too low a role (#1292). The 401 of a dead token is <see cref="FakeTrackingGame.RevokedBearers"/>.</summary>
+    Error403,
 }
 
 /// <summary>
@@ -137,17 +140,36 @@ public sealed class FakeTrackingGame
         }
     }
 
-    /// <summary>A marshal moves a player in Tracking's own app, after the send (the field move G06 must not undo).</summary>
+    /// <summary>
+    /// A marshal moves a player in Tracking's own app, after the send. Like the real route (<c>PUT /events/{id}/members/{w}/unit</c>,
+    /// airsoft-app CommandEndpoints.cs:128-140) it sets ONLY the unit id. The <c>unit</c> text stays as the last import wrote it (#1287).
+    /// </summary>
     public void MoveMember(Guid eventId, string email, string unitLabel)
     {
         lock (_gate)
         {
             Game g = Find(eventId);
             Member m = g.Members.Single(x => string.Equals(x.Email, email, StringComparison.OrdinalIgnoreCase));
-            string[] parts = unitLabel.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            Unit platoon = UnitFor(g, parts[0], "Platoon", null);
-            m.Unit = unitLabel; m.UnitWire = parts.Length == 1 ? platoon.Wire : UnitFor(g, parts[1], "Squad", platoon.Wire).Wire;
+            m.UnitWire = UnitWireOf(g, unitLabel);
         }
+    }
+
+    /// <summary>The OLD fake move: the text and the id change together. No real Tracking does this; it is the control for #1287.</summary>
+    public void MoveMemberTextAndId(Guid eventId, string email, string unitLabel)
+    {
+        lock (_gate)
+        {
+            Game g = Find(eventId);
+            Member m = g.Members.Single(x => string.Equals(x.Email, email, StringComparison.OrdinalIgnoreCase));
+            m.Unit = unitLabel; m.UnitWire = UnitWireOf(g, unitLabel);
+        }
+    }
+
+    private int UnitWireOf(Game g, string unitLabel)
+    {
+        string[] parts = unitLabel.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        Unit platoon = UnitFor(g, parts[0], "Platoon", null);
+        return parts.Length == 1 ? platoon.Wire : UnitFor(g, parts[1], "Squad", platoon.Wire).Wire;
     }
 
     /// <summary>A marshal removes a player in Tracking's own app.</summary>
@@ -162,8 +184,23 @@ public sealed class FakeTrackingGame
         lock (_gate)
         {
             Member? m = Find(eventId).Members.FirstOrDefault(x => string.Equals(x.Email, email, StringComparison.OrdinalIgnoreCase));
-            return m is null ? null : (m.Callsign, m.Unit, Roles[m.Role], m.Revoked);
+            // The unit a player is in NOW is the one the id names. The text may be stale after a field move (#1287).
+            return m is null ? null : (m.Callsign, LabelOfWire(Find(eventId), m.UnitWire) ?? m.Unit, Roles[m.Role], m.Revoked);
         }
+    }
+
+    /// <summary>The stale <c>unit</c> text of a member, as a roster read returns it next to <c>unitWireId</c>.</summary>
+    public string? UnitTextOf(Guid eventId, string email)
+    {
+        lock (_gate) return Find(eventId).Members.Single(x => string.Equals(x.Email, email, StringComparison.OrdinalIgnoreCase)).Unit;
+    }
+
+    private static string? LabelOfWire(Game g, int? wire)
+    {
+        Unit? u = g.Units.FirstOrDefault(x => x.Wire == wire);
+        if (u is null) return null;
+        Unit? parent = u.Parent is { } pw ? g.Units.FirstOrDefault(x => x.Wire == pw) : null;
+        return parent is null ? u.Name : $"{parent.Name}/{u.Name}";
     }
 
     /// <summary>Calls the fake has seen, so a test can say what was NOT sent.</summary>
@@ -188,6 +225,9 @@ public sealed class FakeTrackingGame
     /// <summary>Tokens Tracking has revoked: a call with one answers 401.</summary>
     public HashSet<string> RevokedBearers { get; } = [];
 
+    /// <summary>The caller is in none of the games (a co-leader added after the send, #1292): "mine" answers an empty list.</summary>
+    public bool MineEmpty { get; set; }
+
     public HttpResponseMessage Handle(string method, string path, string body, string? bearer = null)
     {
         if (bearer is not null && RevokedBearers.Contains(bearer)) return new HttpResponseMessage(HttpStatusCode.Unauthorized);
@@ -202,6 +242,7 @@ public sealed class FakeTrackingGame
             }
             if (fault == Fault.DropBefore) throw new HttpRequestException("Connection dropped before Tracking saw it");
             if (fault == Fault.Error500) return Json(500, new { error = "boom" });
+            if (fault == Fault.Error403) return Json(403, new { error = "forbidden" });
             HttpResponseMessage answer = Route(method, path, body);
             if (fault == Fault.DropAfter) throw new HttpRequestException("Connection dropped after Tracking applied it");
             return answer;
@@ -220,7 +261,7 @@ public sealed class FakeTrackingGame
     {
         string p = path.Split('?')[0];
         if (method == "POST" && p == "/events") return CreateEvent(body);
-        if (method == "GET" && p == "/events/mine") return Json(200, _games.Where(g => g.OwnerEmail == OwnerEmail).Select(Mine));
+        if (method == "GET" && p == "/events/mine") return Json(200, _games.Where(g => !MineEmpty && g.OwnerEmail == OwnerEmail).Select(Mine));
 
         Match m = Regex.Match(p, @"^/events/(?<id>[0-9a-f-]{36})(?<rest>/.*)?$");
         if (!m.Success) return new HttpResponseMessage(HttpStatusCode.NotFound);
@@ -233,6 +274,9 @@ public sealed class FakeTrackingGame
 
         Match rv = Regex.Match(rest, @"^/members/(?<w>\d+)/revoke$");
         if (method == "POST" && rv.Success) return Revoke(g, int.Parse(rv.Groups["w"].Value), body);
+
+        Match ur = Regex.Match(rest, @"^/members/(?<w>\d+)/unrevoke$");
+        if (method == "POST" && ur.Success) return Unrevoke(g, int.Parse(ur.Groups["w"].Value));
 
         Match rr = Regex.Match(rest, @"^/members/(?<w>\d+)/role$");
         if (method == "PUT" && rr.Success) return SetRole(g, int.Parse(rr.Groups["w"].Value), body);
@@ -464,6 +508,16 @@ public sealed class FakeTrackingGame
         m.Revoked = true;
         string? reason = JsonDocument.Parse(body).RootElement.TryGetProperty("reason", out JsonElement r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null;
         return Json(200, new { wireId = m.Wire, revokedAt = DateTimeOffset.UtcNow, reason });
+    }
+
+    /// <summary>Tracking's unrevoke (EventAccess.cs, NeedsAdmin): clears the removal. A member who is not removed is a 409.</summary>
+    private HttpResponseMessage Unrevoke(Game g, int wire)
+    {
+        Member? m = g.Members.FirstOrDefault(x => x.Wire == wire);
+        if (m is null) return new HttpResponseMessage(HttpStatusCode.NotFound);
+        if (!m.Revoked) return Json(409, new { error = "Not removed." });
+        m.Revoked = false;
+        return Json(200, MemberJson(m));
     }
 
     private object Ao(Game g) => new { boundary = g.Boundary, grid = g.Grid, basemap = g.Basemap };

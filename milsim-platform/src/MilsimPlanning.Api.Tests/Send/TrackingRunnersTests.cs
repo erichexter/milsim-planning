@@ -39,6 +39,8 @@ public class TrackingRunnersTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         (_owner, _planId) = await _f.NewPlanAsync();
         _game.OwnerEmail = _owner.Email.ToLowerInvariant();
         _side = await SendFixture.ReadyAsync(_f, _owner, _planId);
+        // We mail confirmed players only (M1c review M7). The ready side leaves these three unconfirmed, as an import does.
+        foreach (string e in new[] { "sam@example.com", "kai@example.com", "larry@example.com" }) await SendFixture.ConfirmRowAsync(_f, _planId, e);
     }
 
     public async Task DisposeAsync() => await _f.DisposeAsync();
@@ -170,6 +172,58 @@ public class TrackingRunnersTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         (await _owner.Client.PostAsync(Route($"emails/{kai}/resend"), null)).StatusCode.Should().Be(HttpStatusCode.OK);
         EventMailTo().Count(t => t == "kai@example.com").Should().Be(2, "a resend to a person who does not run Tracking is the event email again");
         AppMailTo().Should().NotContain("kai@example.com");
+    }
+
+    // ── M1c review M8: mark a tracker before the send, and mail them after it ───────────────────
+
+    [Fact]
+    public async Task G01_can_list_the_squads_with_no_tracker_and_the_confirmed_people_to_mark_before_any_send()
+    {
+        await SetAsync("onePerSquad");
+        // An address from a ticket export, in Cobra. They are not confirmed, so the send mails them nothing: marking them would do nothing.
+        Guid ticket = await _f.AddRosterRowAsync(_planId, "ticket@example.com", "Tia Ticket", "TICKET");
+        await _f.DbAsync(async db => { (await db.EventPlayers.SingleAsync(p => p.Id == ticket)).SquadId = _side.CobraSquad; await db.SaveChangesAsync(); return 0; });
+
+        JsonElement view = await _owner.Client.GetFromJsonAsync<JsonElement>(Route("tracking-runners"));
+        JsonElement cobra = view.GetProperty("coverage").GetProperty("squads").EnumerateArray().Single(s => s.GetProperty("squad").GetString() == "1-2 Cobra");
+        cobra.GetProperty("covered").GetBoolean().Should().BeFalse();
+        string[] names = [.. cobra.GetProperty("members").EnumerateArray().Select(m => m.GetProperty("name").GetString()!)];
+        names.Should().Contain("KITE", "control: a confirmed player is offered");
+        names.Should().NotContain("TICKET", "an unconfirmed person gets no app mail, so they are not offered");
+
+        // The mark made here is the one the send reads: Kai gets the app mail in the first send.
+        await MarkAsync("kai@example.com");
+        (await _owner.Client.GetFromJsonAsync<JsonElement>(Route("tracking-runners"))).GetProperty("coverage").GetProperty("covered").GetInt32().Should().Be(2);
+        await SendAsync();
+        AppMailTo().Should().Contain("kai@example.com");
+
+        await SetAsync("everyPlayer");
+        (await _owner.Client.GetFromJsonAsync<JsonElement>(Route("tracking-runners"))).GetProperty("coverage").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task A_player_cannot_read_the_squad_list_that_G01_uses_and_a_leader_can()
+    {
+        (Person player, _) = await _f.NewPlayerAsync(_planId, "Pat Player", "PAT", UnitRole.Player);
+        (await player.Client.GetAsync(Route("tracking-runners"))).StatusCode.Should().BeOneOf(HttpStatusCode.Forbidden, HttpStatusCode.NotFound);
+        (await _owner.Client.GetAsync(Route("tracking-runners"))).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task A_tracker_marked_after_the_send_gets_the_app_mail_on_a_resend_and_not_before()
+    {
+        await SetAsync("onePerSquad");
+        await SendAsync();
+        EventMailTo().Should().Contain("kai@example.com", "Kai ran no tracker at the send, so they got the event mail");
+        AppMailTo().Should().NotContain("kai@example.com");
+
+        await MarkAsync("kai@example.com");
+        AppMailTo().Should().NotContain("kai@example.com", "marking changes a flag and mails nobody: the UI offers the mail");
+
+        _f.Clock.Advance(TimeSpan.FromMinutes(2));
+        (await _owner.Client.PostAsync(Route($"emails/{await RowOf("kai@example.com")}/resend"), null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        AppMailTo().Should().Contain("kai@example.com");
+        _f.Email.Sent.Single(m => m.To == "kai@example.com" && m.Subject.Contains(AppMail)).Text.Should().Contain("apps.example.invalid");
     }
 
     // ── G03 ─────────────────────────────────────────────────────────────────────────────────────
