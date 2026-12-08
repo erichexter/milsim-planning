@@ -296,6 +296,12 @@ for (const { w, h } of WIDTHS) {
       test.skip(!wanted('M01') && !wanted('M02'), 'not in SHOTS_BOARDS')
       await page.goto('/plan/')
       await expect(page.getByTestId('landing')).toBeVisible()
+
+      /* #1085: the product picture must have LOADED, not just be in the page. A 404 or a CSP block
+       * leaves a broken-image box that still counts as visible. */
+      const pic = page.getByTestId('landing-product').locator('img')
+      await pic.scrollIntoViewIfNeeded()
+      await expect.poll(() => pic.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0)
       await expect(page.getByRole('heading', { name: 'Run your side like a unit.' })).toBeVisible()
       // M01 is the desktop board, M02 the mobile one, and they carry DIFFERENT copy.
       if (wanted('M01')) await shot(page, 'M01', w)
