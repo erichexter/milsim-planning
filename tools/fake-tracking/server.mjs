@@ -175,6 +175,11 @@ createServer(async (req, res) => {
   /* The field-move read (#1219): Planning's send review asks Tracking who is in which unit now. Without this route
    * the read answered 404, the review had nothing to compare, and G06 could not show its amber row. */
   if (req.method === 'GET' && path === `/events/${GAME}/roster`) return caller(req) ? json(res, 200, gameMembers()) : json(res, 401, {})
+  /* The unit list (#1309). Planning builds each member's unit label from the unit id and this list before it compares
+   * (TrackingUnitLabels.ReadRosterAsync). Without the route that read answered 404, the review said "Tracking did not
+   * answer", and G06 lost its amber row again. The fake's members carry their unit as text and no unit id, so an empty
+   * list leaves that text as it is. */
+  if (req.method === 'GET' && path === `/events/${GAME}/units`) return caller(req) ? json(res, 200, []) : json(res, 401, {})
   if (req.method === 'GET' && path === `/events/${GAME}/join-codes`) return caller(req) ? json(res, 200, []) : json(res, 401, {})
 
   json(res, 404, { error: 'Not found' })
