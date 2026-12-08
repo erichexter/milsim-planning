@@ -37,5 +37,9 @@ public class DevSeedTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtur
         roster.Single(p => p.Callsign == "KNOX").UnitRole.Should().Be(UnitRole.PlatoonLeader);
         roster.Single(p => p.Callsign == "VIPER").Should().Match<EventPlayer>(p => p.UnitRole == UnitRole.SquadLeader && p.SquadId != null);
         roster.Single(p => p.Callsign == "BARON").AccountId.Should().Be(DevSeed.Baron);
+        // SHADE is the plain player the player boards are shot as (#1047): a place, no unit role, no staff role.
+        roster.Single(p => p.Callsign == "SHADE").Should().Match<EventPlayer>(p =>
+            p.AccountId == DevSeed.Shade && p.UnitRole == UnitRole.Player && p.Status == RosterStatus.OnTheSide);
+        (await _f.DbAsync(db => db.FactionStaff.CountAsync(s => s.AccountId == DevSeed.Shade))).Should().Be(0);
     }
 }

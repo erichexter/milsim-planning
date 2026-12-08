@@ -18,6 +18,7 @@ public static class DevSeed
     public static Guid Baron => RavenFixture.Account("BARON").Id;
     public static Guid Atlas => RavenFixture.Account("ATLAS").Id;
     public static Guid Viper => RavenFixture.Account("VIPER").Id;
+    public static Guid Shade => RavenFixture.Account("SHADE").Id;
     public static Guid RavenPlan => RavenFixture.Plan("RAVEN").Id;
     public static Guid ColdSteelPlan => RavenFixture.Plan("COLD_STEEL").Id;
 
@@ -36,12 +37,17 @@ public static class DevSeed
         RavenFixture.FixtureAccount baron = RavenFixture.Account("BARON");
         RavenFixture.FixtureAccount atlas = RavenFixture.Account("ATLAS");
         RavenFixture.FixtureAccount viper = RavenFixture.Account("VIPER");
+        RavenFixture.FixtureAccount shade = RavenFixture.Account("SHADE");
         RavenFixture.FixturePlan ravenSide = RavenFixture.Plan("RAVEN");
         db.Accounts.AddRange(
             new Account { Id = baron.Id, Email = baron.Email, DisplayName = baron.DisplayName, EmailConfirmedAt = now, EmailConfirmedFor = baron.Email, CreatedAt = now.AddMonths(-8), LastSeenAt = now },
             new Account { Id = atlas.Id, Email = atlas.Email, DisplayName = atlas.DisplayName, EmailConfirmedAt = now, EmailConfirmedFor = atlas.Email, CreatedAt = now.AddMonths(-3), LastSeenAt = now },
             // A unit leader, not staff: VIPER signs in to shoot E03. The confirmed address binds the roster row.
-            new Account { Id = viper.Id, Email = viper.Email, DisplayName = viper.DisplayName, EmailConfirmedAt = now, EmailConfirmedFor = viper.Email, CreatedAt = now.AddMonths(-2), LastSeenAt = now });
+            new Account { Id = viper.Id, Email = viper.Email, DisplayName = viper.DisplayName, EmailConfirmedAt = now, EmailConfirmedFor = viper.Email, CreatedAt = now.AddMonths(-2), LastSeenAt = now },
+            /* A PLAIN PLAYER (#1047, review M1b m2). No staff role and no unit role. Every player board was shot as
+             * BARON, the owner, so the screenshots could not show what a player gets, and B1 (no player could open
+             * any player page) never showed in one. SHADE signs in to shoot P05, P06, P08, B02, B03 and MP3. */
+            new Account { Id = shade.Id, Email = shade.Email, DisplayName = shade.DisplayName, EmailConfirmedAt = now, EmailConfirmedFor = shade.Email, CreatedAt = now.AddMonths(-1), LastSeenAt = now });
 
         var raven = new FactionPlan
         {
@@ -140,7 +146,7 @@ public static class DevSeed
             Row(atlas.DisplayName, atlas.Email, atlas.Callsign, command, role: atlas.Role, accountId: atlas.Id),
             Row("Marcus Lee", "marcus.lee@example.com", "KNOX", hammer, unit: UnitRole.PlatoonLeader, role: "Platoon leader"),
             Row("Dana Ruiz", "dana.ruiz@example.com", "VIPER", squad: viper, unit: UnitRole.SquadLeader, role: "Squad leader", accountId: Viper),
-            Row("Ed Cole", "ed.cole@example.com", "SHADE", squad: viper),
+            Row("Ed Cole", "ed.cole@example.com", "SHADE", squad: viper, accountId: Shade),
             Row("Rae Lin", "rae.lin@example.com", "MAKO", squad: viper),
             wren,
             Row("Sam Patel", "sam.patel@example.com", "DUKE", squad: dagger, unit: UnitRole.SquadLeader, role: "Squad leader"),
