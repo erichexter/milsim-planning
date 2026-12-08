@@ -39,7 +39,7 @@ public class SendMcpToolTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
         await SendFixture.ReadyAsync(_f, _owner, _planId);
     }
 
-    public async Task DisposeAsync() => await _f.DisposeAsync();
+    public async Task DisposeAsync() => await SendFixture.DisposeSettledAsync(_f);
 
     private HttpClient Bot(string scope = "write", Person? who = null) =>
         _f.ClientWith(_f.Tracking.ApiToken((who ?? _owner).Id, (who ?? _owner).Email, name: "Claude", scope: scope));

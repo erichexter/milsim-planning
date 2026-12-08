@@ -53,7 +53,7 @@ public class SendPlanningLinkTests(PostgreSqlFixture pg) : IClassFixture<Postgre
     public async Task With_the_feature_the_game_holds_the_plan_link()
     {
         (PlanningApiFactory f, FakeTrackingGame game, Guid planId, Guid eventId) = await FirstSendAsync(true, Real);
-        await using var cleanup = f;
+        await using var cleanup = SendFixture.Drained(f);
         var link = game.PlanningOf(eventId);
         link["planningEventId"].Should().Be(planId.ToString());
         link["planningUrl"].Should().Be($"{Real}/plans/{planId}");
@@ -65,7 +65,7 @@ public class SendPlanningLinkTests(PostgreSqlFixture pg) : IClassFixture<Postgre
     public async Task Without_the_feature_nothing_planning_is_sent_and_the_send_is_done()
     {
         (PlanningApiFactory f, FakeTrackingGame game, _, Guid eventId) = await FirstSendAsync(false, Real);
-        await using var cleanup = f;
+        await using var cleanup = SendFixture.Drained(f);
         game.PlanningOf(eventId).Should().BeEmpty();
         // A body with no planning field is what an older Tracking has always been sent.
         SeenRequest create = f.TrackingApi.Requests.Single(r => r.Method == "POST" && r.PathAndQuery == "/events");
@@ -77,7 +77,7 @@ public class SendPlanningLinkTests(PostgreSqlFixture pg) : IClassFixture<Postgre
     {
         // The test factory's own address is not under blufor.hexception.com/plan/, so Tracking would refuse it.
         (PlanningApiFactory f, FakeTrackingGame game, _, Guid eventId) = await FirstSendAsync(true, "https://blufor.example.invalid");
-        await using var cleanup = f;
+        await using var cleanup = SendFixture.Drained(f);
         game.PlanningOf(eventId).Should().BeEmpty();
         f.TrackingApi.Requests.Single(r => r.Method == "POST" && r.PathAndQuery == "/events").Body.Should().NotContain("planning");
     }
