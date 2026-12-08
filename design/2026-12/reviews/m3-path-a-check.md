@@ -62,7 +62,7 @@ Both are fixed. The test passes now, and it failed before each fix.
 - **Check-in and a walk-up add in airplane mode, synced later.** This is K04 and T4 in Tracking (`airsoft-app`). It needs a real phone. Not done here.
 - **A player with no app plays.** Planning gives this player the sign-up page (K03) and the print briefing (B04). Neither needs the app. Playing a game without the app is a field test, so a machine cannot check it.
 - **Screenshots of every touched screen.** This PR changes no screen. The K00 to K03 PRs have their own shots in `m3-screens`.
-- The result for K02 and K03 depends on #1349 and #1355 as they are now. If they change before they merge, run the check again.
+- #1349 and #1355 merged after this run. #1355 merged at `2502bc8`, the head that this check tested.
 
 ## Run it again
 
