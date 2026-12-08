@@ -203,7 +203,8 @@ public class SendJobTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtur
         JsonElement grid = JsonDocument.Parse(TrackingCalls.Single(c => c.Method == "PUT" && c.PathAndQuery.EndsWith("/grid")).Body!).RootElement;
         (grid.GetProperty("mode").GetString(), grid.GetProperty("cellMeters").GetInt32()).Should().Be(("Military", 100));
         JsonElement order = JsonDocument.Parse(TrackingCalls.Single(c => c.Method == "POST" && c.PathAndQuery.EndsWith("/orders")).Body!).RootElement;
-        order.GetProperty("text").GetString().Should().Be("Download the event map before you drive out.");
+        // #1060: the order links Tracking's help page, at the site root (the factory's base is https://blufor.example.invalid/plan).
+        order.GetProperty("text").GetString().Should().Be("Download the event map before you drive out. Help page: https://blufor.example.invalid/airsoft/help/download-map");
         order.GetProperty("audienceScope").GetString().Should().Be("Faction");
         order.GetProperty("clientId").GetString().Should().StartWith("send-").And.EndWith("-first-order");
     }

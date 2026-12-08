@@ -60,9 +60,9 @@ public sealed record OwnedGame(Guid Id, string Name, DateTimeOffset StartsAt, st
 /// uses, and the limits from <see cref="TrackingCaps"/>, which the Tracking client enforces on send.
 /// So a check that passes here is a send that Tracking's limits will not refuse.</para>
 ///
-/// <para><b>WHAT IS LEFT OUT ON PURPOSE</b> (a number Planning cannot compute is not shown): the Event
-/// briefing (no section has a "in Tracking" mark yet) and "players with no BLUFOR account" (Tracking owns
-/// the accounts; Planning only knows who signed in to Planning).</para>
+/// <para><b>WHAT IS LEFT OUT ON PURPOSE</b> (a number Planning cannot compute is not shown): "players with no
+/// BLUFOR account" (Tracking owns the accounts; Planning only knows who signed in to Planning). The Event
+/// briefing IS listed: since #1249 the first send carries it, and a preview that leaves out a sent part is wrong.</para>
 /// </summary>
 public sealed class SendCheckService(
     AppDbContext db, IPlanAccess access, MapCheckService mapCheck, RadioService radio, ITrackingApi tracking,
@@ -345,6 +345,26 @@ public sealed class SendCheckService(
         int points = await db.MapPois.CountAsync(x => x.FactionPlanId == p.Id && !x.LeadersOnly, ct);
         int zones = await db.MapZones.CountAsync(x => x.FactionPlanId == p.Id && !x.LeadersOnly, ct);
         string layer = p.BasemapJson is null ? "Satellite" : "your event map";
+        // The same sections the send job's briefing part reads (SendJobExecutor.BriefingAsync): marked "In the Event
+        // briefing", never "co-leaders only", and only the published ones are sent.
+        var marked = await db.InfoSections.AsNoTracking()
+            .Where(s => s.FactionPlanId == p.Id && s.InTracking && s.PublishedAudience != BriefingAudience.CoLeaders)
+            .Select(s => new { Published = s.PublishedAt != null, s.PublishedAudience, Files = s.Attachments.Count }).ToListAsync(ct);
+        var sentSections = marked.Where(s => s.Published).ToList();
+        int forEveryone = sentSections.Count(s => s.PublishedAudience == BriefingAudience.Everyone);
+        int forLeaders = sentSections.Count - forEveryone;
+        int files = sentSections.Where(s => s.PublishedAudience == BriefingAudience.Everyone).Sum(s => s.Files);
+        int unpublished = marked.Count - sentSections.Count;
+        string briefing = sentSections.Count == 0
+            ? marked.Count == 0
+                ? "Nothing: no section is marked \"In the Event briefing\"."
+                : $"Nothing: {Count(marked.Count, "section")} marked \"In the Event briefing\" but not published."
+            : string.Join(" ", new[]
+            {
+                $"{Count(sentSections.Count, "section")}: {forEveryone} for everyone, {forLeaders} for leaders only.",
+                files > 0 ? $"{Count(files, "file")} from the sections for everyone." : null,
+                unpublished > 0 ? $"{Count(unpublished, "marked section")} not published, so not sent." : null,
+            }.OfType<string>());
 
         return
         [
@@ -356,13 +376,14 @@ public sealed class SendCheckService(
             new("map", "Map", hasMap
                 ? $"{side}'s AO, {layer} base layer, {Count(points, "point")} and {Count(zones, "zone")} for everyone, a platoon or a squad."
                 : "No AO drawn yet."),
+            new("briefing", "Event briefing", briefing),
             new("runners", "Who runs Tracking", p.TrackingRunners switch
             {
                 TrackingRunners.EveryPlayer => "Every player.",
                 TrackingRunners.LeadersOnly => "Leaders only: squad leaders and up.",
                 _ => "At least one per squad: squad leaders, and anyone you mark as a tracker.",
             }),
-            new("firstOrder", "First order", "\"Download the event map before you drive out.\" A plain order, sent after everything else."),
+            new("firstOrder", "First order", $"\"{TrackingSendPlan.FirstOrderLead}\" A plain order with a link to the help page, sent after everything else."),
             new("emails", "Emails and walk-up code",
                 (p.TrackingRunners == TrackingRunners.EveryPlayer
                     ? "Planning emails each player: app links and how to sign in (resend for each player)."
