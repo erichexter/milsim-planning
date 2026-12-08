@@ -58,7 +58,7 @@ public sealed class FakeTrackingApiServer : HttpMessageHandler
         Requests.Enqueue(new SeenRequest(request.Method.Method, path, request.Headers.Authorization?.ToString(),
             request.Content is null ? null : body, request.Content?.Headers.ContentType?.ToString()));
         if (Drop) throw new HttpRequestException("Connection refused");
-        if (Game is not null && Game.Handles(path)) return Game.Handle(request.Method.Method, path, body, request.Headers.Authorization?.Parameter);
+        if (Game is not null && Game.Handles(path)) return await Game.HandleAsync(request.Method.Method, path, body, request.Headers.Authorization?.Parameter, ct);
         if (Tokens is not null && path.StartsWith("/auth/tokens", StringComparison.Ordinal))
             return await Tokens.HandleAsync(request.Method.Method, path, request.Headers.Authorization?.Parameter, body);
 
