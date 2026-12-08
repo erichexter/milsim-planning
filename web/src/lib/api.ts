@@ -726,6 +726,10 @@ export interface SendJobView {
   /** The caller started it. Only the sender may retry: the send runs as them. */
   mine: boolean
   canRetry: boolean
+  /** 'send' is the first send; 'update' is "Send changes" after it (#1290). The words differ: an update has no invite or first order waiting. */
+  kind: 'send' | 'update'
+  /** A stopped update the caller (its sender or the faction leader) may drop. */
+  canDrop: boolean
   senderName: string
   error: string | null
   steps: SendStepView[]
@@ -761,6 +765,8 @@ export interface TrackingStatusView {
   runners: TrackingRunnersSetting
   /** Squads with a tracker. Null when every player runs Tracking: those sides keep the per-player counts. */
   coverage: TrackingCoverage | null
+  /** True after a withdraw. The game has ended, so "Review and send" is hidden and the server refuses an update (M1d M1, #1289). */
+  planEnded?: boolean
 }
 
 export type TrackingRunnersSetting = 'everyPlayer' | 'onePerSquad' | 'leadersOnly'
@@ -785,6 +791,8 @@ export interface TrackingCoverage {
 export interface TrackingRunnersView {
   setting: TrackingRunnersSetting
   marked: { playerId: string; name: string; callsign: string | null; squad: string | null }[]
+  /** Squads and the confirmed people a leader can mark in each (G01 "mark a tracker"). Null when every player runs Tracking. */
+  coverage: TrackingCoverage | null
 }
 
 /** G05 (#1069). Before game day `gameDay` is false and there are no rows and no counts (null, not zero). */

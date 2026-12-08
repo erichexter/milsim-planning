@@ -36,22 +36,27 @@ public sealed partial class PlanningMcpTools
         CancellationToken ct = default) =>
         Run(async () => await Service<HierarchyService>().GetRosterHierarchyAsync(planId, ct));
 
+    /// <summary>What the confirm token is bound to: the plan, the player and the target. A changed argument is refused.</summary>
+
     /// <summary>
     /// H02 for an assistant (#1022): move one player, through the same <see cref="HierarchyService"/> the
     /// Units page calls, so the same checks and the same "your squad changed" email.
     ///
-    /// <para><b>NO CONFIRM STEP, LIKE THE WEB.</b> A leader on the Units page drags a player and the email
-    /// goes; this is the same move. Moving a player with a confirmed account emails them their new squad,
-    /// which the description says. It needs a write token, is audited, and lands in the plan's activity.</para>
+    /// <para><b>A MOVE THAT EMAILS NEEDS A CONFIRM (#1251, M5).</b> One move sends one email to a real person,
+    /// and a looping assistant could mail the whole roster, one move at a time. So when the move would send
+    /// the "your squad changed" email, the first call changes nothing and returns a preview and a token
+    /// (#1016); the second call must bring the token and the same arguments. A move that sends no email (an
+    /// unclaimed place, a platoon HQ, no change) goes straight through, as before.</para>
     /// </summary>
     [McpServerTool(Name = MovePlayerTool, Title = "Move a player", ReadOnly = false, Destructive = true, Idempotent = true)]
     [Description("Moves one player to a squad, to a platoon's HQ, or out of all units. Give toSquadId for a squad, " +
                  "toPlatoonId for the platoon HQ, or neither to unassign. Give one, not both. A player with a confirmed " +
                  "BLUFOR account is emailed that their squad changed, the same as a move on the Units page. Returns the " +
-                 "side's units after the move. A call that makes or removes a squad or platoon leader CHANGES ACCESS (leaders read " +
-                 "leaders-only briefing, points and the overview), so it is two calls: the first changes NOTHING and returns who gains " +
-                 "or loses leader access and a confirmToken. Show that to the person. If they agree, call again with the same arguments " +
-                 "and the confirmToken, within 10 minutes. A move that changes nobody's unit role needs no confirmToken. " +
+                 "side's units after the move. Two kinds of move need two calls: a move that EMAILS the player, and a move that makes " +
+                 "or removes a squad or platoon leader (that CHANGES ACCESS: leaders read leaders-only briefing, points and the overview). " +
+                 "The first call changes NOTHING and returns a preview (who is emailed, who gains or loses leader access) and a " +
+                 "confirmToken. Show it to the person. If they agree, call again with the same arguments and the confirmToken, within " +
+                 "10 minutes. A move that emails nobody and changes nobody's unit role needs no confirmToken. " +
                  "Faction leader and co-leaders only; needs a token with write access.")]
     public Task<CallToolResult> MovePlayer(
         [Description("The plan's id, from list_my_plans.")] Guid planId,
@@ -61,7 +66,7 @@ public sealed partial class PlanningMcpTools
         [Description("Optional. \"squadLeader\", \"platoonLeader\" or \"player\": the player's unit role after the move. " +
                      "A squad leader must be moved into a squad, and a platoon leader into a platoon or one of its squads. " +
                      "Naming a leader replaces the unit's old leader. Without this, a moved leader becomes a plain player.")] string? unitRole = null,
-        [Description("The confirmToken from the first call, when the move changes a unit role. Leave it out to get the preview.")] string? confirmToken = null,
+        [Description("The confirmToken from the first call, when the move emails the player or changes a unit role. Leave it out to get the preview.")] string? confirmToken = null,
         CancellationToken ct = default) =>
         Run(async () =>
         {
@@ -71,15 +76,34 @@ public sealed partial class PlanningMcpTools
 
             var units = Service<HierarchyService>();
 
-            /* A role change is an ACCESS change, so it goes through preview-and-confirm (BUILD-PLAN 3.3).
-             * This counts a leader who is dropped by the move too, not only a role the call names. */
+            /* Preview-and-confirm (BUILD-PLAN 3.3) for a move that EMAILS the player (#1251) or CHANGES ACCESS through a
+             * unit role (#1247). One token covers both, because the arguments are the same. A role change counts a leader
+             * the move drops, not only a role the call names. */
             List<HierarchyService.RoleChange> roleChanges = await units.PreviewMoveRolesAsync(planId, playerId, toSquadId, toPlatoonId, unitRole, ct);
-            if (roleChanges.Count > 0)
-            {
-                var args = new MovePlayerArgs(planId, playerId, toSquadId, toPlatoonId, unitRole);
-                if (string.IsNullOrWhiteSpace(confirmToken))
-                    return await RoleConfirmPreviewAsync(MovePlayerTool, planId, args, roleChanges, ct);
+            MovePreview move = await units.PreviewMoveAsync(planId, playerId, toSquadId, toPlatoonId, ct);
+            var args = new MovePlayerArgs(planId, playerId, toSquadId, toPlatoonId, unitRole);
+            /* A token, when given, is ALWAYS redeemed against these exact arguments: a call that changes the
+             * arguments (another squad, no squad) must fail confirmMismatch, not slip through as a move that
+             * "needs no confirm". */
+            if (!string.IsNullOrWhiteSpace(confirmToken))
                 await Service<McpConfirm>().RedeemAsync(confirmToken, MovePlayerTool, planId, args, ct);
+            else if (roleChanges.Count > 0 || move.WillEmail)
+            {
+                if (roleChanges.Count > 0)
+                    return await RoleConfirmPreviewAsync(MovePlayerTool, planId, args, roleChanges, ct);
+                ConfirmTicket ticket = await Service<McpConfirm>().IssueAsync(MovePlayerTool, planId, args, ct);
+                return new
+                {
+                    status = "needsConfirm",
+                    moved = false,
+                    confirmToken = ticket.ConfirmToken,
+                    expiresAt = ticket.ExpiresAt,
+                    player = move.Player,
+                    from = move.From,
+                    to = move.To,
+                    willEmail = 1,
+                    message = "Nothing is moved yet. Moving this player emails them that their squad changed. Show this to the person, then call move_player again with the same arguments and the confirmToken.",
+                };
             }
 
             if (toSquadId is { } sid) await units.AssignSquadAsync(planId, playerId, sid, ct);

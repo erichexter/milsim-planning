@@ -310,7 +310,7 @@ public class HandoffContractTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
     {
         await SendAndWaitAsync();
         var mails = _f.Email.Sent.Where(m => m.Subject.Contains("is in BLUFOR Tracking")).ToList();
-        mails.Should().HaveCount(4);
+        mails.Should().HaveCount(1, "only Dana is confirmed; the three imported players get no mail (M1c review M7)");
         mails.Select(m => m.To.ToLowerInvariant()).Should().OnlyHaveUniqueItems();
 
         // Planning mails; Tracking only marks rows. Every mailed person is a member Tracking holds, and the sender is mailed no one.

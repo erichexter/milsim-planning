@@ -413,6 +413,25 @@ public class SendScheduleTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlF
     }
 
     [Fact]
+    public async Task No_reminder_goes_for_a_side_that_was_withdrawn_in_between()
+    {
+        await ScheduleAsync(new { when = "evening", remindPlayers = true });
+        ClockTo(EveningOfDec11);
+        await TickAsync();
+        (await WaitAsync("done", "stopped")).GetProperty("state").GetString().Should().Be("done");
+
+        // The leader withdraws the side. (Review M1d M2, #1289.)
+        string side = await _f.DbAsync(db => db.FactionPlans.Where(p => p.Id == _planId).Select(p => p.ShortName ?? p.SideName).SingleAsync());
+        (await _owner.Client.PostAsJsonAsync($"api/plans/{_planId}/withdraw", new { confirmName = side })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        ClockTo(ReminderTime);
+        await TickAsync(); await TickAsync();
+        await Task.Delay(500);
+        _f.Email.Sent.Should().NotContain(m => m.Subject.Contains("download the map"), "the game ended; a map reminder after that is wrong");
+        (await _f.DbAsync(db => db.SendLog.CountAsync(l => l.Text.Contains("map reminder sent") && db.SendJobs.Any(j => j.Id == l.SendJobId && j.FactionPlanId == _planId)))).Should().Be(0);
+    }
+
+    [Fact]
     public async Task No_reminder_goes_when_the_box_was_not_ticked()
     {
         await ScheduleAsync();   // control: the same flow without remindPlayers

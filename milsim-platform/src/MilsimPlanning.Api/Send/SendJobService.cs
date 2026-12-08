@@ -35,7 +35,7 @@ public sealed record SendLogView(DateTimeOffset At, string Text);
 public sealed record SendJobView(
     Guid Id, string State, bool Mine, bool CanRetry, string SenderName, string? Error,
     IReadOnlyList<SendStepView> Steps, IReadOnlyList<SendLogView> Log, DateTimeOffset CreatedAt, DateTimeOffset? FinishedAt,
-    SendScheduleView? Schedule = null, int Emailed = 0);
+    SendScheduleView? Schedule = null, int Emailed = 0, string Kind = SendJobKinds.Send, bool CanDrop = false);
 
 /// <summary>The runner's in-box: ids of jobs to do.</summary>
 public sealed class SendJobQueue
@@ -244,6 +244,29 @@ public sealed class SendJobService(
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>
+    /// Drops a STOPPED UPDATE (#1290, M9). Only the sender can retry an update, and only a stranded send could be cancelled,
+    /// so a stopped update whose sender stays on staff had one exit: a retry that may fail the same way, and the send lock
+    /// held meanwhile. The sender or the faction leader may drop it. Nothing is lost: the baseline moves only when an update
+    /// is Done, so every change still shows in the list, and the next update reads Tracking again before it writes.
+    /// A first send is not dropped here: it made the game, and cancelling it has its own rules (<see cref="CancelScheduledAsync"/>).
+    /// </summary>
+    public async Task DropStoppedUpdateAsync(Guid planId, CancellationToken ct)
+    {
+        if (me.IsApiToken) throw new InteractiveSessionRequiredException();
+        PlanRole role = await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        SendJob job = await db.SendJobs.FirstOrDefaultAsync(j => j.FactionPlanId == planId && j.State == SendJobState.Stopped && j.Kind == SendJobKinds.Update, ct)
+            ?? throw new ApiProblemException(409, "nothingToDrop", "No stopped update is waiting on this side.");
+        if (job.SenderAccountId != me.AccountId && role < PlanRole.Owner)
+        {
+            string name = await SenderNameAsync(planId, job.SenderAccountId, ct);
+            throw new ApiProblemException(403, "notYourSend", $"Only {name} or the faction leader can drop this update.");
+        }
+        db.SendJobs.Remove(job);   // its parts and log go with it (cascade)
+        activity.Record(planId, "send.updateDropped");
+        await db.SaveChangesAsync(ct);
+    }
+
     /// <summary>A stopped send whose sender is no longer on this side's staff, or null.</summary>
     private async Task<SendJob?> StrandedAsync(Guid planId, CancellationToken ct)
     {
@@ -424,13 +447,15 @@ public sealed class SendJobService(
             schedule = new SendScheduleView(due, due is { } d && plan.TimeZone is { Length: > 0 } z ? SendSchedule.Label(d, z) : null, job.FollowsDate, plan.TimeZone,
                 job.HoldReason, job.HoldRow, job.HoldAt, job.RemindPlayers, await SenderNameAsync(job.FactionPlanId, job.SenderAccountId, ct));
         }
+        bool stoppedUpdate = job.State == SendJobState.Stopped && job.Kind == SendJobKinds.Update;
+        bool canDrop = stoppedUpdate && (job.SenderAccountId == me.AccountId || await access.RoleAsync(job.FactionPlanId, ct) >= PlanRole.Owner);
         return new SendJobView(
             job.Id, job.State.ToString().ToLowerInvariant(), job.SenderAccountId == me.AccountId,
             job.State == SendJobState.Stopped && job.SenderAccountId == me.AccountId,
             await SenderNameAsync(job.FactionPlanId, job.SenderAccountId, ct), job.Error,
             job.Steps.OrderBy(s => s.Order).Select(s => new SendStepView(s.Key, SendJobExecutor.Title(s.Key), s.State.ToString().ToLowerInvariant(), s.Detail, s.Error)).ToList(),
             job.Log.OrderBy(l => l.Id).Select(l => new SendLogView(l.At, l.Text)).ToList(), job.CreatedAt, job.FinishedAt, schedule,
-            await db.SendEmails.AsNoTracking().CountAsync(x => x.FactionPlanId == job.FactionPlanId && x.SentAt != null, ct));
+            await db.SendEmails.AsNoTracking().CountAsync(x => x.FactionPlanId == job.FactionPlanId && x.SentAt != null, ct), job.Kind, canDrop);
     }
 
     public async Task<string> SenderNameAsync(Guid planId, Guid accountId, CancellationToken ct)

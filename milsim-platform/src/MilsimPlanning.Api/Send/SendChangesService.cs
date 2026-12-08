@@ -38,6 +38,7 @@ public sealed class SendChangesService(AppDbContext db, IPlanAccess access, ICur
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
         FactionPlan plan = await db.FactionPlans.AsNoTracking().FirstAsync(p => p.Id == planId, ct);
         string side = plan.ShortName ?? plan.SideName;
+        SendUpdateService.RequireNotEnded(plan);
 
         SendJob? live = await db.SendJobs.AsNoTracking().FirstOrDefaultAsync(j => j.FactionPlanId == planId && j.State != SendJobState.Done, ct);
         SendLockView? gate = live is null ? null

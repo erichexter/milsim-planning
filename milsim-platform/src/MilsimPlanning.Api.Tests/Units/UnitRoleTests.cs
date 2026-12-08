@@ -372,8 +372,12 @@ public class UnitRoleTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtu
 
         (JsonElement answer, bool isError) = await ToolAsync("move_player", new Dictionary<string, object?> { ["planId"] = _planId, ["playerId"] = row, ["toSquadId"] = squad });
         isError.Should().BeFalse(answer.ToString());
-        answer.TryGetProperty("status", out _).Should().BeFalse("a plain move is applied at once, as before");
-        (await _f.RowAsync(row)).SquadId.Should().Be(squad);
+        /* Kai has an account, so the move emails him (#1251): it asks for the EMAIL confirm only. No role changes,
+         * so the preview names nobody who gains or loses leader access. */
+        answer.GetProperty("status").GetString().Should().Be("needsConfirm");
+        answer.GetProperty("willEmail").GetInt32().Should().Be(1);
+        answer.TryGetProperty("roleChanges", out _).Should().BeFalse("this move changes no unit role");
+        (await _f.RowAsync(row)).SquadId.Should().NotBe(squad, "nothing moves before the confirm");
     }
 
     [Fact]

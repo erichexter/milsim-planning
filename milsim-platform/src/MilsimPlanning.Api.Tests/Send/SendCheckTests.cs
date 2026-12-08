@@ -325,7 +325,7 @@ public class SendCheckTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
         JsonElement check = await CheckAsync();
         JsonElement row = RowOf(check, "unconfirmed");
         row.GetProperty("title").GetString().Should().Be("2 emails not confirmed");
-        row.GetProperty("detail").GetString().Should().Be("Sent as players with no role until they confirm.");
+        row.GetProperty("detail").GetString().Should().Be("Sent as players with no role, and we send them no email, until they confirm.");
         row.GetProperty("items").EnumerateArray().Select(i => i.GetString()).Should().BeEquivalentTo("VIPER", "MAKO");
         row.GetProperty("state").GetString().Should().Be("warn");
         check.GetProperty("canSend").GetBoolean().Should().BeTrue("an unconfirmed email is sent with no role; it does not block");

@@ -67,7 +67,12 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
     public async Task RunAsync(Guid jobId, CancellationToken ct)
     {
         SendJob job = await db.SendJobs.Include(j => j.Steps).FirstAsync(j => j.Id == jobId, ct);
-        if (job.State == SendJobState.Done) return;
+        /* ONLY A JOB THE QUEUE OWNS RUNS (#1282). The queue holds job ids, and an id can be in it twice: the start-up
+         * scan reads the table while a request enqueues the same new job, and a scheduler tick can race a "send now".
+         * The second run then meets a job in another state. A DONE job has nothing left. A STOPPED job waits for its
+         * sender to press Retry, which sets it Queued first. Running it here would be a retry nobody asked for, and
+         * it would repeat every call of the part that stopped. Scheduled and on-hold jobs are not due yet. */
+        if (job.State is not (SendJobState.Queued or SendJobState.Running)) return;
         FactionPlan plan = await db.FactionPlans.FirstAsync(p => p.Id == job.FactionPlanId, ct);
 
         job.State = SendJobState.Running;
@@ -107,7 +112,9 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
             {
                 /* Tracking refused the sender's token: it was revoked, or the account is gone. It is no use again, so it is
                  * marked for replacement, and the retry (made in the sender's session) makes a new one instead of reusing it. */
-                if (ex is TrackingApiException { Status: 401 or 403 })
+                // ONLY A 401. A 403 means Tracking knows the token and the person may not do this (they are not in the game, or
+                // their rank is too low). That token is good, and marking it lost sent them round the sign-in loop (#1292, M7).
+                if (ex is TrackingApiException { Status: 401 })
                     await SenderTokenService.QueueRevokeAsync(db, plan.Id, job.SenderAccountId, SenderTokenService.ReasonLost, clock.GetUtcNow(), ct);
                 await StopAsync(job, step, plan, Explain(ex), ct);
                 return;
@@ -157,8 +164,10 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
             case TrackingCapException c: return c.Message;
             case TrackingUnavailableException: return "BLUFOR Tracking did not answer. Nothing was lost. Retry the failed part.";
             case TrackingFeatureMissingException f: return $"BLUFOR Tracking does not have '{f.Feature}' yet.";
-            case TrackingApiException { Status: 401 or 403 }:
+            case TrackingApiException { Status: 401 }:
                 return "BLUFOR Tracking no longer accepts the sender's access. Open Send to Tracking and send again.";
+            case TrackingApiException { Status: 403 }:
+                return "BLUFOR Tracking does not let the sender change this game. They may not be in it, or their role is too low. Ask the leader who sent it to send the \"co-leader added\" change first.";
             case TrackingApiException a: return $"BLUFOR Tracking refused it: {a.Message}";
             default:
                 log.LogError(ex, "A send job part failed with an unexpected error");
@@ -350,7 +359,7 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
         List<string> keys = [.. req.Keys.Where(current.Contains)];
 
         // Tracking's roster is read FIRST, now, not when the leader looked: a marshal may have moved someone since.
-        IReadOnlyList<TrackingMember> roster = await tracking.GetRosterAsync(r.Token, r.EventId, r.Ct);
+        IReadOnlyList<TrackingMember> roster = await TrackingUnitLabels.ReadRosterAsync(tracking, r.Token, r.EventId, r.Ct);
         // T11: use the role route when /meta lists it. If /meta cannot be read, take the import, which every Tracking has.
         bool roleRoute = (await tracking.ReadMetaAsync(r.Ct))?.Features.Contains(TrackingFeatures.MembersRole, StringComparer.OrdinalIgnoreCase) == true;
         UpdateActions plan = SendUpdatePlan.Compute(then, now, roster, r.Job.SenderWireId is { } w ? (uint)w : null, keys, req.Choices, roleRoute);
@@ -370,7 +379,7 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
         }
 
         // Read it back: every row says what was asked, and every removal is revoked.
-        IReadOnlyList<TrackingMember> after = await tracking.GetRosterAsync(r.Token, r.EventId, r.Ct);
+        IReadOnlyList<TrackingMember> after = await TrackingUnitLabels.ReadRosterAsync(tracking, r.Token, r.EventId, r.Ct);
         foreach (TrackingRosterRow row in plan.Rows)
         {
             TrackingMember? m = after.FirstOrDefault(x => string.Equals(x.Email, row.Email, StringComparison.OrdinalIgnoreCase));
@@ -498,23 +507,8 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
 
     private async Task<List<(string Email, string Callsign)>> CoLeadersAsync(Run r)
     {
-        List<Guid> staff = await db.FactionStaff.AsNoTracking()
-            .Where(s => s.FactionPlanId == r.Plan.Id && s.Role == StaffRole.CoLeader && s.AccountId != r.Job.SenderAccountId)
-            .Select(s => s.AccountId).ToListAsync(r.Ct);
-        if (staff.Count == 0) return [];
-        List<Account> accounts = await db.Accounts.AsNoTracking().Where(a => staff.Contains(a.Id)).ToListAsync(r.Ct);
-        var rows = await db.EventPlayers.AsNoTracking().Where(p => p.FactionPlanId == r.Plan.Id && p.Callsign != null)
-            .Select(p => new { p.AccountId, p.Callsign }).ToListAsync(r.Ct);
-        var taken = rows.Select(p => MilsimPlanning.Import.Rules.CallsignRules.NormalizeForComparison(p.Callsign!)).ToHashSet();
-        var result = new List<(string, string)>();
-        foreach (Account a in accounts.Where(a => a.IsEmailConfirmed).OrderBy(a => a.Email))
-        {
-            string? own = rows.FirstOrDefault(p => p.AccountId == a.Id)?.Callsign;
-            // A callsign already on the roster is theirs and is not "taken" against themselves.
-            if (own is not null) taken.Remove(MilsimPlanning.Import.Rules.CallsignRules.NormalizeForComparison(own));
-            result.Add((a.Email, TrackingSendPlan.CoLeaderCallsign(own, a.DisplayName, a.Email, taken)));
-        }
-        return result;
+        string? senderEmail = await db.Accounts.AsNoTracking().Where(a => a.Id == r.Job.SenderAccountId).Select(a => a.Email).FirstOrDefaultAsync(r.Ct);
+        return [.. (await SendRosterRows.CoLeadersAsync(db, r.Plan.Id, r.Job.SenderAccountId, senderEmail, r.Ct)).Select(c => (c.Email, c.Callsign))];
     }
 
     // ── 2. Units, then the roster ───────────────────────────────────────────────────────────────
@@ -548,7 +542,7 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
         // Merged with who is in the game already (Q23), by the same function G01's preview counts with: only
         // new and changed rows go, nobody is lowered, and the owner's row never goes.
         TrackingSendPlan.RosterMerge merge = TrackingSendPlan.MergeRoster(wanted,
-            await tracking.GetRosterAsync(r.Token, r.EventId, r.Ct), r.Job.SenderWireId is { } sw ? (uint)sw : null);
+            await TrackingUnitLabels.ReadRosterAsync(tracking, r.Token, r.EventId, r.Ct), r.Job.SenderWireId is { } sw ? (uint)sw : null);
         List<TrackingRosterRow> rows = [.. merge.All];
         if (merge.ToSend.Count > 0)
         {
@@ -565,7 +559,7 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
             if (tp is null || p.Squads.Any(s => !after.Any(u => u.Kind == "Squad" && u.ParentUnitWireId == tp.WireId && Same(u.Name, s.Name))))
                 throw new StepFailure($"Tracking does not show every unit of {p.Name}.");
         }
-        IReadOnlyList<TrackingMember> roster = await tracking.GetRosterAsync(r.Token, r.EventId, r.Ct);
+        IReadOnlyList<TrackingMember> roster = await TrackingUnitLabels.ReadRosterAsync(tracking, r.Token, r.EventId, r.Ct);
         int missing = rows.Count(row => !roster.Any(m => string.Equals(m.Email, row.Email, StringComparison.OrdinalIgnoreCase)));
         if (missing > 0) throw new StepFailure($"Tracking does not show {missing} of the {rows.Count} players. Retry the failed part.");
 
@@ -618,7 +612,7 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
         List<Platoon> platoons = await db.Platoons.AsNoTracking().Include(p => p.Squads).Where(p => p.FactionPlanId == r.Plan.Id).ToListAsync(r.Ct);
         IReadOnlyList<TrackingUnit> units = await tracking.ListUnitsAsync(r.Token, r.EventId, r.Ct);
         Dictionary<Guid, uint> wire = UnitWires(units, platoons);
-        IReadOnlyList<TrackingMember> roster = await tracking.GetRosterAsync(r.Token, r.EventId, r.Ct);
+        IReadOnlyList<TrackingMember> roster = await TrackingUnitLabels.ReadRosterAsync(tracking, r.Token, r.EventId, r.Ct);
 
         // LEADERS-ONLY NEVER GOES: dropped here, before anything else looks at the list.
         List<MapPoi> pois = await db.MapPois.AsNoTracking().Where(x => x.FactionPlanId == r.Plan.Id && !x.LeadersOnly && !x.Retracted).OrderBy(x => x.WireId).ToListAsync(r.Ct);

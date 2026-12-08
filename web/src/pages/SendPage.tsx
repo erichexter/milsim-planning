@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Check, Circle, Clock, Flag, Hourglass, Info, ListOrdered, Map as MapIcon, Minus, QrCode, RotateCw, Shield, Smartphone, Users, X, XCircle, type LucideIcon } from 'lucide-react'
 import { Button, Card, Note } from '@/components/ui'
+import { MarkTracker } from '@/components/MarkTracker'
 import { ApiError, del, get, post, put, type MergePreview, type OwnedGame, type SendCheck, type SendCheckRow, type SendJobView, type SendScheduleView, type SendStepView, type TrackingRunnersSetting, type TrackingRunnersView } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
@@ -358,6 +359,11 @@ function RunnersSetting({ planId, side }: { planId: string; side: string }) {
   const qc = useQueryClient()
   const [error, setError] = useState<string | null>(null)
   const runners = useQuery({ queryKey: ['send-runners', planId], queryFn: () => get<TrackingRunnersView>(`/plans/${planId}/send/tracking-runners`), enabled: !!planId })
+  const mark = useMutation({
+    mutationFn: (a: { id: string; isTracker: boolean }) => put<TrackingRunnersView>(`/plans/${planId}/send/trackers/${a.id}`, { isTracker: a.isTracker }),
+    onSuccess: async (view) => { setError(null); qc.setQueryData(['send-runners', planId], view); await qc.invalidateQueries({ queryKey: ['send-check', planId] }) },
+    onError: (e) => setError(e instanceof ApiError ? e.message : 'The mark did not save. Try again.'),
+  })
   async function choose(setting: TrackingRunnersSetting) {
     setError(null)
     try {
@@ -379,6 +385,21 @@ function RunnersSetting({ planId, side }: { planId: string; side: string }) {
         ))
       ) : (
         <div className="h-16" aria-busy="true" aria-label="Loading the setting" />
+      )}
+      {/* Before the send: the send mails each tracker the app links, so this is the time to name them (M1c review M8). */}
+      {runners.data?.coverage && runners.data.coverage.squads.some((q) => !q.covered) && (
+        <div className="mt-3" data-testid="runners-squads">
+          <p className="m-0 mb-1 text-[13px] text-muted">Squads with no tracker yet. Mark a player, and the send mails them the app links.</p>
+          <ul className="m-0 list-none p-0 text-[14px]">
+            {runners.data.coverage.squads.filter((q) => !q.covered).map((q) => (
+              <li key={q.squadId} className="flex flex-wrap items-center gap-2 border-l-[3px] border-warn py-1 pl-3">
+                <span className="font-semibold">{q.squad}</span>
+                <span className="text-muted">· {q.platoon}</span>
+                <MarkTracker q={q} busy={mark.isPending} onMark={(id, isTracker) => mark.mutate({ id, isTracker })} />
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {error && <p role="alert" className="mt-1 text-[13px] text-err" data-testid="runners-error">{error}</p>}
     </div>
@@ -440,17 +461,39 @@ function SendProgress({ planId, job }: { planId: string; job: SendJobView }) {
     }
   }
 
-  /* The emails part runs last and mails people one by one, so it can stop after some mails went out. "Not
-   * told yet" is then false (#1274). Say how many were emailed, from the count the server read. */
+  /* AN UPDATE IS NOT A FIRST SEND (#1290, M8). Its parts may already have moved players in Tracking, and no invite or
+   * first order is waiting, so "Players have not been told yet" is false for it. It also has a way out: drop it. */
+  const update = job.kind === 'update'
+  const partsIn = job.steps.filter((s) => s.state === 'done').length
+  async function drop() {
+    setError(null)
+    setBusy(true)
+    try {
+      await del(`/plans/${planId}/send/update`)
+      qc.setQueryData(['send-job', planId], null)
+      qc.invalidateQueries({ queryKey: ['send-changes', planId] })
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'The update was not dropped. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const emailsFailed = job.steps.some((s) => s.key === 'emails' && s.state === 'failed')
   const someEmailed = emailsFailed && job.emailed > 0
   const told = someEmailed ? `${job.emailed === 1 ? '1 player was' : `${job.emailed} players were`} emailed.` : 'Players have not been told yet.'
   const heading =
-    job.state === 'stopped' ? `${failed === 1 ? '1 part' : `${failed} parts`} did not arrive. ${told}`
+    update && job.state === 'stopped' ? `${partsIn} of ${job.steps.length} parts are in. The rest is not sent.`
+    : update && job.state === 'done' ? `The changes are in ${side}'s game.`
+    : job.state === 'stopped' ? `${failed === 1 ? '1 part' : `${failed} parts`} did not arrive. ${told}`
     : job.state === 'done' ? `${side} is in BLUFOR Tracking.`
     : `Sending ${side} to BLUFOR Tracking…`
   const sub =
-    job.state === 'stopped'
+    update && job.state === 'stopped'
+      ? job.mine
+        ? 'Retry, or leave it. Parts that arrived stay in Tracking. Nothing is made twice.'
+        : `${job.senderName}'s update stopped. ${job.senderName} can retry it${job.canDrop ? ', or you can drop it' : ''}.`
+      : job.state === 'stopped'
       ? job.mine
         ? 'Retry the failed part. The invites and the first order go out when every part is in; no game is created twice.'
         : `${job.senderName}'s send stopped on a part that did not arrive. ${job.senderName} can retry it.`
@@ -487,12 +530,15 @@ function SendProgress({ planId, job }: { planId: string; job: SendJobView }) {
                   <RotateCw size={16} aria-hidden /> Retry the failed part
                 </Button>
               )}
+              {job.canDrop && (
+                <Button variant="ghost" onClick={drop} disabled={busy} data-testid="drop-update">Drop this update</Button>
+              )}
               <span className="text-[13.5px] text-muted">
-                {job.canRetry
-                  ? someEmailed
-                    ? 'A retry mails only the players who have no email yet. Nobody is mailed twice.'
-                    : 'Players have not seen anything yet, so they do not need to download again.'
-                  : 'Only the person who started the send can retry it, because it runs as them.'}
+                {!job.canRetry
+                  ? 'Only the person who started the send can retry it, because it runs as them.'
+                  : update ? 'Dropping it frees the send lock. The changes stay on the list.'
+                  : someEmailed ? 'A retry mails only the players who have no email yet. Nobody is mailed twice.'
+                  : 'Players have not seen anything yet, so they do not need to download again.'}
               </span>
             </div>
           )}
