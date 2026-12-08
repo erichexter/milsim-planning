@@ -240,7 +240,9 @@ function PlanTabs({ planId, view }: { planId: string; view: OverviewView }) {
           <span className={cn('h-1.5 w-1.5 rounded-full', chip.dot)} aria-hidden /> {chip.label}
         </span>
       </div>
-      <nav aria-label="Plan sections" className="mt-3 flex gap-5 overflow-x-auto">
+      {/* `relative` is load-bearing: the badge's sr-only text is position:absolute. Without a positioned
+          ancestor inside this scroller it escapes the clip and the whole page scrolls sideways at 390. */}
+      <nav aria-label="Plan sections" className="relative mt-3 flex gap-5 overflow-x-auto">
         {(view.myRole === 'player' ? PLAYER_NAV : NAV).map(({ to, label, end, badge }) => (
           <NavLink
             key={label}
