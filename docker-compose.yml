@@ -69,6 +69,14 @@ services:
       Files__Root: /data/files
       # The key ring that seals the sender's Tracking token (#1049), on its own volume so a restart keeps it.
       DataProtection__KeysPath: /data/keys
+      # The screenshot harness (tools/shots.mjs) signs in as one account and takes about 100 shots in
+      # under four minutes. That is more than the 300 requests a minute a real account gets, so the
+      # later shots got 429 and failed (#1191). A person clicking on this stack never gets near either.
+      RateLimit__GlobalPerMinute: "3000"
+      # The send check fails its store-links row when these are empty (#1274), so no send could pass the
+      # check on this stack and G02 could not open its dialog (#1191). Placeholders: the outbox never mails.
+      Send__AppStoreUrl: "https://apps.example.invalid/blufor"
+      Send__PlayStoreUrl: "https://play.example.invalid/blufor"
     volumes:
       - planning-files:/data/files
       - planning-keys:/data/keys

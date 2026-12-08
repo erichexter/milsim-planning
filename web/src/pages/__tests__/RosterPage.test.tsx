@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { ACCOUNT, json, renderAt, routeFetch } from '@/test/render'
+import { ACCOUNT, DEFAULT_OVERVIEW, json, renderAt, routeFetch } from '@/test/render'
 import { saveTokens } from '@/lib/session'
 
 const ROUTE = '/plans/p1/roster'
@@ -119,5 +119,75 @@ describe('Roster R01 R02 (#1007)', () => {
     // all is 5 (waiting, waitlisted and declined rows too); onTheSide is 2.
     expect(await screen.findByText(/2 on the side/)).toBeInTheDocument()
     expect(screen.queryByText(/5 on the side/)).not.toBeInTheDocument()
+  })
+})
+
+describe('R01 column sort (#1082)', () => {
+  const names = () =>
+    within(screen.getByTestId('roster-rows')).getAllByRole('row').map((r) => within(r).getAllByRole('cell')[0].textContent)
+
+  it('sorts on every column, A to Z and then Z to A, on the server', async () => {
+    /* The roster comes 50 to a page, so the page asks the server for the order and shows the rows
+     * as they come. Each URL below has its own reply: a click that sent the wrong query would hit
+     * "Unexpected fetch" and fail here. */
+    const asked: string[] = []
+    const reply = (url: string, players: unknown[]) => () => {
+      asked.push(url)
+      return json({ ...PAGE, players })
+    }
+    const routes: Record<string, () => Response> = {}
+    for (const key of ['callsign', 'team', 'unit', 'role', 'email']) {
+      routes[`${API}?sort=${key}`] = reply(`sort=${key}`, [WAITING, ROW])
+      routes[`${API}?sort=${key}&dir=desc`] = reply(`sort=${key}&dir=desc`, [ROW, WAITING])
+    }
+    routes[`${API}?dir=desc`] = reply('player desc', [WAITING, ROW])
+    mock(PAGE, routes)
+    renderAt(ROUTE)
+    const user = userEvent.setup()
+    await screen.findByTestId('roster-rows')
+    expect(screen.getByRole('columnheader', { name: /Player/ })).toHaveAttribute('aria-sort', 'ascending')
+
+    for (const key of ['callsign', 'team', 'unit', 'role', 'email']) {
+      await user.click(screen.getByTestId(`sort-${key}`))
+      await vi.waitFor(() => { expect(names()[0]).toContain('Alex Moreno') })
+      const header = screen.getByTestId(`sort-${key}`).closest('th')!
+      expect(header).toHaveAttribute('aria-sort', 'ascending')
+      await user.click(screen.getByTestId(`sort-${key}`))
+      await vi.waitFor(() => { expect(names()[0]).toContain('Dana Ruiz') })
+      expect(header).toHaveAttribute('aria-sort', 'descending')
+    }
+    await user.click(screen.getByTestId('sort-player'))
+    await user.click(screen.getByTestId('sort-player'))
+    await vi.waitFor(() => { expect(asked).toContain('player desc') })
+
+    expect(asked).toEqual([
+      'sort=callsign', 'sort=callsign&dir=desc', 'sort=team', 'sort=team&dir=desc',
+      'sort=unit', 'sort=unit&dir=desc', 'sort=role', 'sort=role&dir=desc',
+      'sort=email', 'sort=email&dir=desc', 'player desc',
+    ])
+  })
+
+  it('keeps the filter tab when it sorts', async () => {
+    mock(PAGE, {
+      [`${API}?tab=notAssigned`]: () => json(PAGE),
+      [`${API}?tab=notAssigned&sort=team`]: () => json({ ...PAGE, players: [WAITING] }),
+    })
+    renderAt(ROUTE)
+    const user = userEvent.setup()
+    await user.click(await screen.findByTestId('tab-notAssigned'))
+    await user.click(screen.getByTestId('sort-team'))
+    await vi.waitFor(() => { expect(names()).toHaveLength(1) })
+  })
+
+  it('does not offer the email sort to a unit leader', async () => {
+    /* The email column sorts on confirmed or not. Only staff see that state, and the server
+     * refuses the sort to anyone else, so a unit leader gets no button that does nothing.
+     * Control: the other columns still sort for them. */
+    mock({ ...PAGE, players: [ROW] })
+    renderAt(ROUTE, { overview: { ...DEFAULT_OVERVIEW, myRole: 'squadLeader' } })
+    await screen.findByTestId('roster-rows')
+    expect(screen.queryByTestId('sort-email')).not.toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Email' })).toBeInTheDocument()
+    expect(screen.getByTestId('sort-callsign')).toBeInTheDocument()
   })
 })

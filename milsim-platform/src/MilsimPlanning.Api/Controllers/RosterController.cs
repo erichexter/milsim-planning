@@ -24,8 +24,10 @@ public sealed class RosterController(RosterService roster, RosterListService lis
         [FromQuery] string? search,
         [FromQuery] int page = 1,
         [FromQuery] int perPage = 50,
+        [FromQuery] string? sort = null,
+        [FromQuery] string? dir = null,
         CancellationToken ct = default) =>
-        list.ListAsync(planId, tab, search, page, perPage, ct);
+        list.ListAsync(planId, tab, search, page, perPage, ct, sort, dir);
 
     /// <summary>
     /// The roster as a CSV. Staff only: it carries every address in one file.

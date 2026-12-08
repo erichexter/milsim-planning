@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { get, post, del, API_BASE } from '../lib/api'
+import { usePlan } from '@/hooks/usePlan'
 
 type RosterRow = {
   id: string
@@ -63,6 +64,20 @@ function roleLabel(unitRole: string): string {
   return ROLE_LABELS[unitRole] ?? unitRole
 }
 
+/* R01 column sort (#1082, Review 2 Minor 24). The keys are the server's: the roster comes 50 to a
+ * page, so the server sorts the whole side and the page only says which column. */
+type SortKey = 'player' | 'callsign' | 'team' | 'unit' | 'role' | 'email'
+type Sort = { key: SortKey; dir: 'asc' | 'desc' }
+
+const COLUMNS: { key: SortKey; label: string }[] = [
+  { key: 'player', label: 'Player' },
+  { key: 'callsign', label: 'Callsign' },
+  { key: 'team', label: 'Team' },
+  { key: 'unit', label: 'Unit' },
+  { key: 'role', label: 'Role' },
+  { key: 'email', label: 'Email' },
+]
+
 function unitOf(row: RosterRow): string | null {
   if (row.platoon && row.squad) return `${row.platoon} · ${row.squad}`
   return row.platoon ?? row.squad
@@ -71,6 +86,12 @@ function unitOf(row: RosterRow): string | null {
 export function RosterPage() {
   const { planId = '' } = useParams()
   const navigate = useNavigate()
+  const { myRole } = usePlan()
+  /* The email column sorts on confirmed or not, and only staff see that state. The server refuses
+   * the sort to anyone else, so the header is not a button for them: a button that does nothing
+   * reads as broken. */
+  const sortsEmail = myRole === 'owner' || myRole === 'coLeader'
+  const [sort, setSort] = useState<Sort>({ key: 'player', dir: 'asc' })
   const [data, setData] = useState<RosterPage | null>(null)
   const [tab, setTab] = useState('')
   const [search, setSearch] = useState('')
@@ -81,13 +102,20 @@ export function RosterPage() {
     const q = new URLSearchParams()
     if (tab) q.set('tab', tab)
     if (search.trim()) q.set('search', search.trim())
+    if (sort.key !== 'player') q.set('sort', sort.key)
+    if (sort.dir === 'desc') q.set('dir', 'desc')
     const suffix = q.toString() ? `?${q}` : ''
     setData(await get<RosterPage>(`/plans/${planId}/roster${suffix}`))
-  }, [planId, tab, search])
+  }, [planId, tab, search, sort])
 
   useEffect(() => {
     load().catch((e: unknown) => { setError(e instanceof Error ? e.message : 'Could not load the roster.') })
   }, [load])
+
+  /* The first click on a column sorts it A to Z, the next one Z to A. */
+  function sortBy(key: SortKey) {
+    setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }))
+  }
 
   async function decide(row: RosterRow, approve: boolean) {
     setBusy(row.id)
@@ -201,12 +229,30 @@ export function RosterPage() {
             <table className="w-full text-left text-sm">
               <thead className="bg-raised text-xs uppercase tracking-wide text-muted">
                 <tr>
-                  <th className="px-4 py-3 font-medium">Player</th>
-                  <th className="px-4 py-3 font-medium">Callsign</th>
-                  <th className="px-4 py-3 font-medium">Team</th>
-                  <th className="px-4 py-3 font-medium">Unit</th>
-                  <th className="px-4 py-3 font-medium">Role</th>
-                  <th className="px-4 py-3 font-medium">Email</th>
+                  {COLUMNS.map((c) => {
+                    const active = sort.key === c.key
+                    return (
+                      <th
+                        key={c.key}
+                        className="px-4 py-3 font-medium"
+                        aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}
+                      >
+                        {c.key === 'email' && !sortsEmail ? (
+                          c.label
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => { sortBy(c.key) }}
+                            data-testid={`sort-${c.key}`}
+                            className={`inline-flex items-center gap-1 uppercase tracking-wide hover:text-fg ${active ? 'text-fg' : ''}`}
+                          >
+                            {c.label}
+                            {active && <span aria-hidden="true">{sort.dir === 'asc' ? '↑' : '↓'}</span>}
+                          </button>
+                        )}
+                      </th>
+                    )
+                  })}
                   <th className="px-4 py-3 font-medium"> </th>
                 </tr>
               </thead>
