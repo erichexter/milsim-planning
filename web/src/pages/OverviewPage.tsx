@@ -35,7 +35,7 @@ export function OverviewPage() {
       <Header view={view} isStaff={isStaff} />
       {isStaff && <FactsBanner view={view} />}
 
-      <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="mt-4 grid grid-cols-1 gap-3 min-[400px]:grid-cols-2 lg:grid-cols-4">
         <Stat label={`Signed up for ${f.shortName}`} value={view.counts.signedUp}
           foot={view.counts.cap !== null ? `of ${view.counts.cap} ${f.shortName} places (your cap)` : 'no cap set'}
           bar={view.counts.cap !== null ? view.counts.signedUp / view.counts.cap : null} testid="stat-signed-up" />
@@ -50,7 +50,7 @@ export function OverviewPage() {
           foot={eventFoot(f)} />
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_340px]">
+      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[1fr_340px] [&>*]:min-w-0">
         <Readiness view={view} />
         <div className="flex flex-col gap-4">
           <Leaders view={view} isStaff={isStaff} />
@@ -77,7 +77,7 @@ function Header({ view, isStaff }: { view: OverviewView; isStaff: boolean }) {
         <p className="mt-1 text-[13px] text-muted">{subtitle(f)}</p>
       </div>
       {isStaff && (
-        <div className="flex shrink-0 flex-wrap gap-2">
+        <div className="flex max-w-full flex-wrap gap-2">
           {f.joinSlug && <CopyLink slug={f.joinSlug} shortName={f.shortName} />}
           <Link
             to={`/plans/${view.planId}/roster`}

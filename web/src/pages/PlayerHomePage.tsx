@@ -117,14 +117,16 @@ export function PlayerHomePage() {
         </Card>
       )}
 
-      <div className="mt-6 grid gap-4 lg:grid-cols-[1.4fr_1fr]">
+      {/* min-w-0 on every child: a grid item will not shrink below its content, so one long callsign
+          or net name pushed the whole page sideways at 320 and 360 (#1080). */}
+      <div className="mt-6 grid gap-4 lg:grid-cols-[1.4fr_1fr] [&>*]:min-w-0">
         <Card className="border-t-4 border-t-blufor p-5" data-testid="unit-card">
           <div className="flex items-start gap-4">
             <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-note bg-teal-chip" aria-hidden>
               <Shield size={20} className="text-blufor" />
             </span>
             <div className="min-w-0">
-              <div className="text-[24px] font-bold">{unit}</div>
+              <div className="break-words text-[24px] font-bold">{unit}</div>
               <div className="text-[14.5px] text-muted">{where}</div>
             </div>
           </div>
@@ -137,7 +139,7 @@ export function PlayerHomePage() {
 
         <Card className="p-5" data-testid="countdown">
           <div className="text-[12px] font-bold uppercase tracking-wide text-muted">Gate opens in</div>
-          <div className="mt-2 font-mono text-[32px] font-bold">{gateMs === null ? '—' : left(gateMs)}</div>
+          <div className="mt-2 font-mono text-[26px] font-bold min-[400px]:text-[32px]">{gateMs === null ? '—' : left(gateMs)}</div>
           <div className="text-[14px] text-muted">
             {gateDay(data.startsOn, hhmm(data.gateOpensAtTime) ?? hhmm(data.startsAtTime)) ?? 'Dates not set'}
             {data.gateOpensAtTime && data.startsAtTime && ` · game starts ${hhmm(data.startsAtTime)}`}
@@ -149,9 +151,9 @@ export function PlayerHomePage() {
             <h2 className="m-0 text-[17px] font-semibold">Your squad · {data.squadName}</h2>
             <ul className="m-0 mt-2 list-none p-0" data-testid="squad">
               {data.squad.map((m, i) => (
-                <li key={i} className="flex items-center justify-between gap-3 border-b border-line py-2.5 last:border-b-0">
+                <li key={i} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line py-2.5 last:border-b-0">
                   <span>
-                    <span className="inline-block w-24 font-mono text-[14px] font-bold">{m.callsign ?? '—'}</span>
+                    <span className="inline-block w-24 break-words font-mono text-[14px] font-bold">{m.callsign ?? '—'}</span>
                     <span className="text-[14.5px] text-muted">{m.name}{m.isMe ? ' (you)' : ''}</span>
                   </span>
                   <span className="text-[13.5px]">
@@ -169,19 +171,19 @@ export function PlayerHomePage() {
             {data.nets.length === 0 ? (
               <p className="mb-0 mt-2 text-[14px] text-muted">No nets yet.</p>
             ) : (
-              <table className="mt-2 w-full text-[14.5px]">
-                <tbody>
-                  {data.nets.map((n) => (
-                    <tr key={n.name}>
-                      <td className="py-1">
-                        {n.name} <span className="text-muted">({n.unitName})</span>
-                      </td>
-                      <td className="py-1 font-mono font-bold">{n.primary}</td>
-                      <td className="py-1 font-mono text-muted">{n.alternate ?? '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <ul className="m-0 mt-2 list-none p-0">
+                {data.nets.map((n) => (
+                  <li key={n.name} className="flex flex-wrap items-baseline justify-between gap-x-3 py-1 text-[14.5px]">
+                    <span className="min-w-0 break-words">
+                      {n.name} <span className="text-muted">({n.unitName})</span>
+                    </span>
+                    <span className="font-mono">
+                      <span className="font-bold">{n.primary}</span>
+                      <span className="ml-3 text-muted">{n.alternate ?? '—'}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
             )}
           </Card>
 
