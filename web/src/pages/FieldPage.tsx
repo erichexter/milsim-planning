@@ -298,7 +298,7 @@ function EventsCard({ field }: { field: FieldView }) {
           {field.events.map((e) => (
             <li key={e.planId}>
               <div className="text-[15px] font-semibold">
-                {e.canOpen ? <Link to={`/plans/${e.planId}`} className="text-fg no-underline hover:underline">{e.eventName}</Link> : e.eventName}
+                {e.canOpen ? <Link to={e.eventId ? `/fields/${field.id}/events/${e.eventId}` : `/plans/${e.planId}`} className="text-fg no-underline hover:underline">{e.eventName}</Link> : e.eventName}
               </div>
               <div className="text-[13px] text-muted">{eventLine(e)}</div>
             </li>

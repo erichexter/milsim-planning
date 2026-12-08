@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { eventLine, hoursLine, keptRows, nextName, sameWeekdayNextYear, sourceLabel, waiverLabel } from '@/lib/fieldEvents'
+import { briefingLine, daysToGo, eventLine, eventSubtitle, friendsLine, hoursLine, keptRows, mapLine, nextName, radioLine, sameWeekdayNextYear, sendLine, sourceLabel, waiverLabel, walkUpsExpected } from '@/lib/fieldEvents'
 import type { FieldEvent, FieldEventSource } from '@/lib/api'
 
 const ev = (over: Partial<FieldEvent>): FieldEvent => ({
@@ -63,5 +63,37 @@ describe('nextName (K01)', () => {
     expect(nextName('Winter Op 2026', '2026', '2027')).toBe('Winter Op 2027')
     expect(nextName('Cedar Hill Winter Op', '2026', '2027')).toBe('Cedar Hill Winter Op 2027')
     expect(nextName('Op 12026', '2026', '2027')).toBe('Op 12026 2027')
+  })
+})
+
+/* ── K02, the event page (#1089) ───────────────────────────────────────────────────────────── */
+
+describe('K02 lines', () => {
+  it('counts the days to the event from today, never below zero', () => {
+    expect(daysToGo('2027-01-16', new Date(2026, 11, 5))).toBe(42)
+    expect(daysToGo('2027-01-16', new Date(2027, 0, 17))).toBe(0)
+  })
+  it('expects last year and ten percent of walk-ups, as the board does', () => {
+    expect(walkUpsExpected(18)).toBe(20)
+    expect(walkUpsExpected(0)).toBe(0)
+  })
+  it('writes the subtitle from what the event has', () => {
+    const sides = [{}, {}] as never[]
+    expect(eventSubtitle({ copiedFrom: 'Winter Op 2026', imported: 58, sides })).toBe('Copied from Winter Op 2026 · 58 imported from your ticket export · 2 sides')
+    expect(eventSubtitle({ copiedFrom: null, imported: 0, sides })).toBe('2 sides')
+  })
+  it('says pairs when every moved group is two, groups otherwise, and nothing moved before a balance', () => {
+    const lead = 'Friends who asked to play together stay in one squad.'
+    expect(friendsLine({ moved: 4, pairs: true }, 0)).toBe(`${lead} 4 pairs moved to keep them together.`)
+    expect(friendsLine({ moved: 1, pairs: false }, 0)).toBe(`${lead} 1 group moved to keep them together.`)
+    expect(friendsLine(null, 3)).toBe(`${lead} 3 players are not in a squad yet. Auto-balance places them.`)
+    expect(friendsLine(null, 0)).toBe(lead)
+  })
+  it('writes the cards as the board does', () => {
+    expect(briefingLine({ sections: 2, published: 0, copied: true })).toBe("One page · last year's text, dates updated · not published")
+    expect(mapLine('Cedar Hill Airsoft', { hasAo: true, points: 6 })).toBe('Cedar Hill Airsoft AO and 6 points')
+    expect(radioLine(0)).toBe('Optional · not set')
+    expect(sendLine([{ name: 'BLUFOR', send: 'notSent' }, { name: 'OPFOR', send: 'notSent' }])).toBe('Two games, BLUFOR and OPFOR, the evening before')
+    expect(sendLine([{ name: 'BLUFOR', send: 'inTracking' }, { name: 'OPFOR', send: 'scheduled' }])).toBe('BLUFOR in Tracking · OPFOR scheduled')
   })
 })

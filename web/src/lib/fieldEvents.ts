@@ -1,4 +1,4 @@
-import type { FieldEvent, FieldEventSource, FieldView } from '@/lib/api'
+import type { BalanceDone, EventSide, FieldEvent, FieldEventPage, FieldEventSource, FieldView, SideSendState } from '@/lib/api'
 
 const WEEKDAY: Intl.DateTimeFormatOptions = { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }
 
@@ -88,4 +88,74 @@ export function nextName(name: string, oldYear: string, newYear: string): string
   if (!newYear) return name
   const year = new RegExp(`\\b${oldYear}\\b`)
   return year.test(name) ? name.replace(year, newYear) : `${name} ${newYear}`
+}
+
+/* ── K02, the event page (#1089) ───────────────────────────────────────────────────────────── */
+
+/** Whole days from today to the event, both as dates with no zone. Never below 0. */
+export function daysToGo(startsOn: string, today: Date): number {
+  const start = Date.parse(`${startsOn}T00:00:00Z`)
+  const now = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())
+  return Math.max(0, Math.round((start - now) / 86_400_000))
+}
+
+/** "Sat Jan 16", as K02 writes the date under the days. */
+export function shortDay(iso: string): string {
+  return new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', WEEKDAY).replace(',', '')
+}
+
+/** K02's walk-up guess: last year's walk-ups and ten percent, as the walk-up code is sized. */
+export function walkUpsExpected(lastYear: number): number {
+  return Math.ceil(lastYear * 1.1)
+}
+
+/** The line under the page's title: "Copied from Winter Op 2026 · 58 imported from your ticket export · 2 sides". */
+export function eventSubtitle(e: Pick<FieldEventPage, 'copiedFrom' | 'imported' | 'sides'>): string {
+  return [
+    e.copiedFrom ? `Copied from ${e.copiedFrom}` : null,
+    e.imported > 0 ? `${e.imported} imported from your ticket export` : null,
+    `${e.sides.length} ${e.sides.length === 1 ? 'side' : 'sides'}`,
+  ].filter(Boolean).join(' · ')
+}
+
+/**
+ * The line under the sides. After an auto-balance it says what moved, in the board's words; before
+ * one, how many still need a squad.
+ */
+export function friendsLine(done: Pick<BalanceDone, 'moved' | 'pairs'> | null, notInSquad: number): string {
+  const lead = 'Friends who asked to play together stay in one squad.'
+  if (done && done.moved > 0) {
+    const word = done.pairs ? (done.moved === 1 ? 'pair' : 'pairs') : (done.moved === 1 ? 'group' : 'groups')
+    return `${lead} ${done.moved} ${word} moved to keep them together.`
+  }
+  if (notInSquad > 0) return `${lead} ${notInSquad} ${notInSquad === 1 ? 'player is' : 'players are'} not in a squad yet. Auto-balance places them.`
+  return lead
+}
+
+export function briefingLine(b: FieldEventPage['briefing']): string {
+  if (b.sections === 0) return 'One page · not written yet'
+  const state = b.published === 0 ? 'not published' : b.published === b.sections ? 'published' : `${b.published} of ${b.sections} sections published`
+  return ['One page', b.copied ? "last year's text, dates updated" : null, state].filter(Boolean).join(' · ')
+}
+
+export function mapLine(fieldName: string | null, m: FieldEventPage['map']): string {
+  if (!m.hasAo) return 'No AO yet'
+  const where = fieldName ? `${fieldName} AO` : 'The AO'
+  return m.points > 0 ? `${where} and ${m.points} ${m.points === 1 ? 'point' : 'points'}` : where
+}
+
+export function radioLine(nets: number): string {
+  return nets === 0 ? 'Optional · not set' : `${nets} ${nets === 1 ? 'net' : 'nets'}`
+}
+
+const SEND_WORD: Record<SideSendState, string> = {
+  notSent: 'not sent', scheduled: 'scheduled', sending: 'sending', stopped: 'stopped, retry on its send page', inTracking: 'in Tracking',
+}
+
+/** K02's send card: "Two games, BLUFOR and OPFOR, the evening before", then each side's state once one has moved. */
+export function sendLine(sides: Pick<EventSide, 'name' | 'send'>[]): string {
+  const names = sides.map((s) => s.name)
+  const games = sides.length === 2 ? `Two games, ${names[0]} and ${names[1]}` : `${sides.length} games, ${names.join(', ')}`
+  if (sides.every((s) => s.send === 'notSent')) return `${games}, the evening before`
+  return sides.map((s) => `${s.name} ${SEND_WORD[s.send]}`).join(' · ')
 }

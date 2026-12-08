@@ -17,6 +17,7 @@ import {
   setRouteLayers, RouteMarkers, setZoneLayers, ZoneMarkers,
   setStructureLayers, StructureMarkers, setStreetLayers, StreetMarkers,
 } from './ao';
+import { readMapDraft, writeMapDraft, clearMapDraft, type MapDraft } from '@/lib/mapDraft'; // PLANNING CHANGE: drafts on the device (#1083)
 import { OBJECTIVE_STATES, objectiveStateName, AFFILIATIONS, affiliationRingHex, type AffiliationName } from './objectiveState'; // PLANNING CHANGE: type-only
 
 // Webmap editor (E3 / WEB-5): faction leader builds the gameplan. Base = free rasters (no key). POIs
@@ -331,11 +332,15 @@ export default function Editor({ planningPanel, onMap, transformRequest }: Edito
   const next = useRef(1);
 
   // --- WEB-5 state: AO boundary + grid ---
+  // PLANNING CHANGE (#1083, M2 review M2): a shape left half drawn (Done, the side menu, a reload, a failed
+  // save) comes back from the device. Read once, before the draw state below takes its first values.
+  const [restored] = useState<MapDraft | null>(() => readMapDraft(id));
+  const was = (k: MapDraft['kind']) => restored?.kind === k;
   const [boundary, setBoundary] = useState<GeoPolygon | null>(null);
   const [grid, setGrid] = useState<GridConfig>({ mode: 'None', cellMeters: 100, originLatE7: null, originLonE7: null });
-  const [drawing, setDrawing] = useState(false);
-  const [verts, setVerts] = useState<[number, number][]>([]);
-  const [status, setStatus] = useState('');
+  const [drawing, setDrawing] = useState(was('boundary')); // PLANNING CHANGE: restored draft
+  const [verts, setVerts] = useState<[number, number][]>(was('boundary') ? restored!.verts : []);
+  const [status, setStatus] = useState(restored ? `Your unfinished ${restored.kind} is back. Finish it or cancel it.` : ''); // PLANNING CHANGE
   // Owner-supplied event basemap ("Event map"): the saved one, plus the form that edits it.
   const [eventBase, setEventBase] = useState<EventBasemap | null>(null);
   const bases = withEventMap(eventBase);
@@ -345,21 +350,22 @@ export default function Editor({ planningPanel, onMap, transformRequest }: Edito
 
   // --- movement routes (axis of advance): stored per-event, REST-fetched like the boundary ---
   const [routes, setRoutes] = useState<Route[]>([]);
-  const [routeDrawing, setRouteDrawing] = useState(false);
-  const [routeVerts, setRouteVerts] = useState<[number, number][]>([]);
-  const [routeLabel, setRouteLabel] = useState('Axis Red');
-  const [routeColor, setRouteColor] = useState('#ff4d4d');
+  const [routeDrawing, setRouteDrawing] = useState(was('route')); // PLANNING CHANGE: restored draft
+  const [routeVerts, setRouteVerts] = useState<[number, number][]>(was('route') ? restored!.verts : []);
+  const [routeLabel, setRouteLabel] = useState((was('route') && restored!.label) || 'Axis Red');
+  const [routeColor, setRouteColor] = useState((was('route') && restored!.color) || '#ff4d4d');
   const routeDrawRef = useRef(false);
   useEffect(() => { routeDrawRef.current = routeDrawing; }, [routeDrawing]);
 
   // --- out-of-play / tactical zones: typed polygons, stored per-event, REST-fetched like the boundary ---
   const [zones, setZones] = useState<Zone[]>([]);
-  const [zoneDrawing, setZoneDrawing] = useState(false);
-  const [zoneVerts, setZoneVerts] = useState<[number, number][]>([]);
-  const [zoneType, setZoneType] = useState<ZoneType>('OutOfPlay');
-  const [zoneColor, setZoneColor] = useState(zoneDefaultHex('OutOfPlay'));
-  const [zoneOpacity, setZoneOpacity] = useState(25);   // percent, 0–100
-  const [zoneLabel, setZoneLabel] = useState('');
+  const [zoneDrawing, setZoneDrawing] = useState(was('zone')); // PLANNING CHANGE: restored draft
+  const [zoneVerts, setZoneVerts] = useState<[number, number][]>(was('zone') ? restored!.verts : []);
+  const restoredZoneType = was('zone') && ZONE_TYPES.some((z) => z.type === restored!.zoneType) ? (restored!.zoneType as ZoneType) : 'OutOfPlay';
+  const [zoneType, setZoneType] = useState<ZoneType>(restoredZoneType);
+  const [zoneColor, setZoneColor] = useState((was('zone') && restored!.color) || zoneDefaultHex(restoredZoneType));
+  const [zoneOpacity, setZoneOpacity] = useState(was('zone') && restored!.opacity != null ? restored!.opacity : 25);   // percent, 0–100
+  const [zoneLabel, setZoneLabel] = useState((was('zone') && restored!.label) || '');
   const zoneDrawRef = useRef(false);
   useEffect(() => { zoneDrawRef.current = zoneDrawing; }, [zoneDrawing]);
 
@@ -372,11 +378,25 @@ export default function Editor({ planningPanel, onMap, transformRequest }: Edito
   const structureLabelRef = useRef('');
   useEffect(() => { structurePlaceRef.current = structurePlacing; }, [structurePlacing]);
   useEffect(() => { structureLabelRef.current = structureLabel; }, [structureLabel]);
-  const [streetDrawing, setStreetDrawing] = useState(false);
-  const [streetVerts, setStreetVerts] = useState<[number, number][]>([]);
-  const [streetName, setStreetName] = useState('Main St');
+  const [streetDrawing, setStreetDrawing] = useState(was('street')); // PLANNING CHANGE: restored draft
+  const [streetVerts, setStreetVerts] = useState<[number, number][]>(was('street') ? restored!.verts : []);
+  const [streetName, setStreetName] = useState((was('street') && restored!.label) || 'Main St');
   const streetDrawRef = useRef(false);
   useEffect(() => { streetDrawRef.current = streetDrawing; }, [streetDrawing]);
+
+  // PLANNING CHANGE (#1083, M2 review M2): write the open draw to the device on every vertex. When no draw
+  // is open, leave the stored draft alone: a finished shape is cleared from the device only once its save
+  // succeeds, so a reload while the save is in flight, or a save that fails, still has it.
+  useEffect(() => {
+    const d: MapDraft | null =
+      drawing ? { kind: 'boundary', verts }
+      : routeDrawing ? { kind: 'route', verts: routeVerts, label: routeLabel, color: routeColor }
+      : zoneDrawing ? { kind: 'zone', verts: zoneVerts, zoneType, color: zoneColor, opacity: zoneOpacity, label: zoneLabel }
+      : streetDrawing ? { kind: 'street', verts: streetVerts, label: streetName }
+      : null;
+    if (!d) return;
+    if (d.verts.length) writeMapDraft(id, d); else clearMapDraft(id);
+  }, [id, drawing, verts, routeDrawing, routeVerts, routeLabel, routeColor, zoneDrawing, zoneVerts, zoneType, zoneColor, zoneOpacity, zoneLabel, streetDrawing, streetVerts, streetName]);
   const [osmBusy, setOsmBusy] = useState(false);   // Import-from-OSM in flight (Overpass can be slow)
   // #40 building-numbering strategy the leader picks for the import.
   const [numbering, setNumbering] = useState<'sequential' | 'streetBlock'>('streetBlock');
@@ -611,14 +631,15 @@ export default function Editor({ planningPanel, onMap, transformRequest }: Edito
 
   // --- WEB-5 boundary drawing ---
   const startDraw = () => { if (routeDrawing || zoneDrawing || streetDrawing || structurePlacing) return; setVerts([]); setDrawing(true); setStatus('Click the map to add boundary vertices.'); };
-  const cancelDraw = () => { setDrawing(false); setVerts([]); setStatus(''); };
+  const cancelDraw = () => { setDrawing(false); setVerts([]); setStatus(''); clearMapDraft(id); }; // PLANNING CHANGE: drop the draft
   const undoVert = () => setVerts((v) => v.slice(0, -1));
   const finishDraw = async () => {
     if (verts.length < 3) { setStatus('Need at least 3 vertices.'); return; }
     const ring = [...verts, verts[0]];   // close it
     const poly: GeoPolygon = { type: 'Polygon', coordinates: [ring] };
+    const before = boundary, drawn = verts; // PLANNING CHANGE: to give the shape back if the save fails
     setBoundary(poly); setDrawing(false); setVerts([]);
-    if (id) { try { await api.putBoundary(id, poly); setStatus('Boundary saved.'); } catch (e) { setStatus('Save failed: ' + (e instanceof Error ? e.message : e)); } }
+    if (id) { try { await api.putBoundary(id, poly); clearMapDraft(id); setStatus('Boundary saved.'); } catch (e) { setBoundary(before); setVerts(drawn); setDrawing(true); setStatus('Save failed: ' + (e instanceof Error ? e.message : e) + '. Your boundary is still here: try Finish again.'); } }
     else setStatus('Boundary set (no event id — not persisted).');
   };
   const clearBoundary = async () => {
@@ -643,7 +664,7 @@ export default function Editor({ planningPanel, onMap, transformRequest }: Edito
     if (drawing || zoneDrawing || streetDrawing || structurePlacing) return;   // one draw mode at a time — boundary/zone draw owns the clicks otherwise
     setRouteVerts([]); setRouteDrawing(true); setStatus('Click the map to add route waypoints (in order).');
   };
-  const cancelRoute = () => { setRouteDrawing(false); setRouteVerts([]); setStatus(''); };
+  const cancelRoute = () => { setRouteDrawing(false); setRouteVerts([]); setStatus(''); clearMapDraft(id); }; // PLANNING CHANGE: drop the draft
   const undoRouteVert = () => setRouteVerts((v) => v.slice(0, -1));
   const finishRoute = async () => {
     if (routeVerts.length < 2) { setStatus('A route needs at least 2 waypoints.'); return; }
@@ -651,8 +672,9 @@ export default function Editor({ planningPanel, onMap, transformRequest }: Edito
     const points = routeVerts.map(([lng, lat]) => ({ latE7: Math.round(lat * 1e7), lonE7: Math.round(lng * 1e7) }));
     setRouteDrawing(false); setRouteVerts([]);
     if (!id) { setStatus('Route drawn (no event id — not persisted).'); return; }
-    try { await api.createRoute(id, { label: routeLabel.trim(), color: packColor(routeColor), points }); reloadRoutes(); setStatus('Route saved.'); }
-    catch (e) { setStatus('Route save failed: ' + (e instanceof Error ? e.message : e)); }
+    const drawn = routeVerts; // PLANNING CHANGE: give the route back if the save fails
+    try { await api.createRoute(id, { label: routeLabel.trim(), color: packColor(routeColor), points }); clearMapDraft(id); reloadRoutes(); setStatus('Route saved.'); }
+    catch (e) { setRouteVerts(drawn); setRouteDrawing(true); setStatus('Route save failed: ' + (e instanceof Error ? e.message : e) + '. Your route is still here: try Finish again.'); }
   };
   const deleteRoute = async (wireId: number) => {
     if (!id) return;
@@ -679,12 +701,13 @@ export default function Editor({ planningPanel, onMap, transformRequest }: Edito
     if (drawing || routeDrawing || streetDrawing || structurePlacing) return;   // one draw mode owns the clicks at a time
     setZoneVerts([]); setZoneDrawing(true); setStatus('Click the map to add zone vertices (3+). Then finish to close + save.');
   };
-  const cancelZone = () => { setZoneDrawing(false); setZoneVerts([]); setStatus(''); };
+  const cancelZone = () => { setZoneDrawing(false); setZoneVerts([]); setStatus(''); clearMapDraft(id); }; // PLANNING CHANGE: drop the draft
   const undoZoneVert = () => setZoneVerts((v) => v.slice(0, -1));
   const finishZone = async () => {
     if (zoneVerts.length < 3) { setStatus('A zone needs at least 3 vertices.'); return; }
     const ring = [...zoneVerts, zoneVerts[0]];   // close it
     const polygon: GeoPolygon = { type: 'Polygon', coordinates: [ring] };
+    const drawn = zoneVerts; // PLANNING CHANGE: give the zone back if the save fails
     setZoneDrawing(false); setZoneVerts([]);
     if (!id) { setStatus('Zone drawn (no event id — not persisted).'); return; }
     try {
@@ -693,8 +716,8 @@ export default function Editor({ planningPanel, onMap, transformRequest }: Edito
         fillOpacityPct: zoneOpacity, label: zoneLabel.trim() || null,
         audience: parseAudience(audience), // PLANNING CHANGE: who sees the zone
       });
-      reloadZones(); setStatus('Zone saved.');
-    } catch (e) { setStatus('Zone save failed: ' + (e instanceof Error ? e.message : e)); }
+      clearMapDraft(id); reloadZones(); setStatus('Zone saved.');
+    } catch (e) { setZoneVerts(drawn); setZoneDrawing(true); setStatus('Zone save failed: ' + (e instanceof Error ? e.message : e) + '. Your zone is still here: try Finish again.'); }
   };
   const deleteZone = async (zoneId: string) => {
     if (!id) return;
@@ -755,7 +778,7 @@ export default function Editor({ planningPanel, onMap, transformRequest }: Edito
     if (drawing || routeDrawing || zoneDrawing || structurePlacing) return;   // one draw mode owns the clicks
     setStreetVerts([]); setStreetDrawing(true); setStatus('Click the map to add street waypoints (in order). Finish to save (needs 2+).');
   };
-  const cancelStreet = () => { setStreetDrawing(false); setStreetVerts([]); setStatus(''); };
+  const cancelStreet = () => { setStreetDrawing(false); setStreetVerts([]); setStatus(''); clearMapDraft(id); }; // PLANNING CHANGE: drop the draft
   const undoStreetVert = () => setStreetVerts((v) => v.slice(0, -1));
   const finishStreet = async () => {
     if (streetVerts.length < 2) { setStatus('A street needs at least 2 waypoints.'); return; }
@@ -763,8 +786,9 @@ export default function Editor({ planningPanel, onMap, transformRequest }: Edito
     const geometry = { type: 'LineString' as const, coordinates: streetVerts.map(([lng, lat]) => [lng, lat]) };
     setStreetDrawing(false); setStreetVerts([]);
     if (!id) { setStatus('Street drawn (no event id — not persisted).'); return; }
-    try { await api.createStreet(id, { geometry, name: streetName.trim() }); reloadStreets(); setStatus('Street saved.'); }
-    catch (e) { setStatus('Street save failed: ' + (e instanceof Error ? e.message : e)); }
+    const drawn = streetVerts; // PLANNING CHANGE: give the street back if the save fails
+    try { await api.createStreet(id, { geometry, name: streetName.trim() }); clearMapDraft(id); reloadStreets(); setStatus('Street saved.'); }
+    catch (e) { setStreetVerts(drawn); setStreetDrawing(true); setStatus('Street save failed: ' + (e instanceof Error ? e.message : e) + '. Your street is still here: try Finish again.'); }
   };
   const renameStreet = async (s: Street) => {
     if (!id) return;

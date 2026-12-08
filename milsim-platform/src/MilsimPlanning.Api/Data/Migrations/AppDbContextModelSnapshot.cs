@@ -182,6 +182,10 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Property<string>("Email")
                         .HasColumnType("text");
 
+                    b.Property<string>("EmergencyContact")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<Guid>("FactionPlanId")
                         .HasColumnType("uuid");
 
@@ -207,6 +211,10 @@ namespace MilsimPlanning.Api.Data.Migrations
 
                     b.Property<Guid?>("PlatoonId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("PlayWith")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<string>("Role")
                         .HasColumnType("text");
