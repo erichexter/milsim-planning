@@ -22,6 +22,12 @@ public enum Fault
 
     /// <summary>Tracking knows the token and refuses the person: not in the game, or too low a role (#1292). The 401 of a dead token is <see cref="FakeTrackingGame.RevokedBearers"/>.</summary>
     Error403,
+
+    /// <summary>
+    /// Tracking APPLIES the write, but answers only after the client gave up waiting: a slow, loaded
+    /// Tracking (#1282). Unlike <see cref="DropAfter"/> this goes through the client's real timeout.
+    /// </summary>
+    Late,
 }
 
 /// <summary>
@@ -231,8 +237,33 @@ public sealed class FakeTrackingGame
     /// <summary>The caller is in none of the games (a co-leader added after the send, #1292): "mine" answers an empty list.</summary>
     public bool MineEmpty { get; set; }
 
-    public HttpResponseMessage Handle(string method, string path, string body, string? bearer = null)
+    /// <summary>
+    /// How long every call waits before Tracking reads it, as on a loaded machine (#1282). The flake in #1282
+    /// showed only when the send ran slowly, so a test can make it slow on purpose and on every run.
+    /// </summary>
+    public TimeSpan Latency { get; set; }
+
+    /// <summary>
+    /// The handler's way in: waits <see cref="Latency"/>, answers, and for a <see cref="Fault.Late"/> holds the
+    /// answer until the client's timeout cancels <paramref name="ct"/>. The cap only stops a test that set no timeout from hanging.
+    /// </summary>
+    public async Task<HttpResponseMessage> HandleAsync(string method, string path, string body, string? bearer, CancellationToken ct)
     {
+        if (Latency > TimeSpan.Zero) await Task.Delay(Latency, ct);
+        HttpResponseMessage answer = Handle(method, path, body, bearer, out bool late);
+        if (late)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(60), ct);
+            throw new InvalidOperationException("Fault.Late needs a client timeout under 60 s; the client waited for the answer.");
+        }
+        return answer;
+    }
+
+    public HttpResponseMessage Handle(string method, string path, string body, string? bearer = null) => Handle(method, path, body, bearer, out _);
+
+    private HttpResponseMessage Handle(string method, string path, string body, string? bearer, out bool late)
+    {
+        late = false;
         if (bearer is not null && RevokedBearers.Contains(bearer)) return new HttpResponseMessage(HttpStatusCode.Unauthorized);
         string route = RouteKey(method, path);
         lock (_gate)
@@ -248,6 +279,7 @@ public sealed class FakeTrackingGame
             if (fault == Fault.Error403) return Json(403, new { error = "forbidden" });
             HttpResponseMessage answer = Route(method, path, body);
             if (fault == Fault.DropAfter) throw new HttpRequestException("Connection dropped after Tracking applied it");
+            late = fault == Fault.Late;
             return answer;
         }
     }
@@ -281,6 +313,9 @@ public sealed class FakeTrackingGame
         Match ur = Regex.Match(rest, @"^/members/(?<w>\d+)/unrevoke$");
         if (method == "POST" && ur.Success) return Unrevoke(g, int.Parse(ur.Groups["w"].Value));
 
+        Match au = Regex.Match(rest, @"^/members/(?<w>\d+)/unit$");
+        if (method == "PUT" && au.Success) return AssignUnit(g, int.Parse(au.Groups["w"].Value), body);
+
         Match rr = Regex.Match(rest, @"^/members/(?<w>\d+)/role$");
         if (method == "PUT" && rr.Success) return SetRole(g, int.Parse(rr.Groups["w"].Value), body);
 
@@ -293,7 +328,7 @@ public sealed class FakeTrackingGame
             ("POST", "/units") => AddUnit(g, body),
             ("GET", "/units") => Json(200, g.Units.Select(UnitJson)),
             ("POST", "/roster") => Import(g, body),
-            ("GET", "/roster") => Json(200, g.Members.Select(MemberJson)),
+            ("GET", "/roster") => Json(200, g.Members.Select(m => MemberJson(g, m))),
             ("PUT", "/boundary") => SetBoundary(g, body),
             ("PUT", "/grid") => SetGrid(g, body),
             ("PUT", "/basemap") => SetBasemap(g, body),
@@ -343,12 +378,16 @@ public sealed class FakeTrackingGame
     private object Detail(Game g) => new
     {
         id = g.Id, wireId = g.Wire, name = g.Name, location = g.Location, startsAt = g.StartsAt, state = g.State,
-        session = new { index = 0, count = 1, clockRunning = false }, members = g.Members.Select(MemberJson), boundary = g.Boundary, grid = g.Grid, basemap = g.Basemap,
+        session = new { index = 0, count = 1, clockRunning = false }, members = g.Members.Select(m => MemberJson(g, m)), boundary = g.Boundary, grid = g.Grid, basemap = g.Basemap,
     };
 
-    private static object MemberJson(Member m) => new
+    /// <summary>
+    /// The roster text is built from the unit record, as Tracking does since #1287: a field move or a rename changes the label.
+    /// A member with no unit record keeps the stored text. (<see cref="UnitTextOf"/> still reads the stale text, for the #1287 control.)
+    /// </summary>
+    private static object MemberJson(Game g, Member m) => new
     {
-        wireId = m.Wire, email = m.Email, emailHidden = false, callsign = m.Callsign, unit = m.Unit, kind = "Player", unitWireId = m.UnitWire, role = Roles[m.Role],
+        wireId = m.Wire, email = m.Email, emailHidden = false, callsign = m.Callsign, unit = LabelOfWire(g, m.UnitWire) ?? m.Unit, kind = "Player", unitWireId = m.UnitWire, role = Roles[m.Role],
         platoonColor = (int?)null, keyed = false, revoked = m.Revoked, canSign = false, signedUp = m.SignedUp, checkedIn = m.CheckedIn, keyIssuedAt = (DateTimeOffset?)null, invitedAt = (DateTimeOffset?)null,
     };
 
@@ -499,7 +538,7 @@ public sealed class FakeTrackingGame
         if (at < 0) return Json(400, new { error = "Unknown role." });
         if (m.Wire == 1) return Json(400, new { error = "You cannot change the owner's role." });
         m.Role = at;
-        return Json(200, MemberJson(m));
+        return Json(200, MemberJson(g, m));
     }
 
     private HttpResponseMessage Revoke(Game g, int wire, string body)
@@ -513,14 +552,31 @@ public sealed class FakeTrackingGame
         return Json(200, new { wireId = m.Wire, revokedAt = DateTimeOffset.UtcNow, reason });
     }
 
-    /// <summary>Tracking's unrevoke (EventAccess.cs, NeedsAdmin): clears the removal. A member who is not removed is a 409.</summary>
+    /// <summary>
+    /// Tracking's unrevoke (EventLifecycleEndpoints.cs): clears the removal and answers <c>{wireId, revoked:false}</c>.
+    /// A member who is not removed is NOT an error: the real route answers 200 with the same body.
+    /// </summary>
     private HttpResponseMessage Unrevoke(Game g, int wire)
     {
         Member? m = g.Members.FirstOrDefault(x => x.Wire == wire);
         if (m is null) return new HttpResponseMessage(HttpStatusCode.NotFound);
-        if (!m.Revoked) return Json(409, new { error = "Not removed." });
         m.Revoked = false;
-        return Json(200, MemberJson(m));
+        return Json(200, new { wireId = m.Wire, revoked = false });
+    }
+
+    /// <summary>A marshal's field move over HTTP (PUT members/{w}/unit): sets the unit id, or clears it with null. 400 for a unit the game does not have.</summary>
+    private HttpResponseMessage AssignUnit(Game g, int wire, string body)
+    {
+        Member? m = g.Members.FirstOrDefault(x => x.Wire == wire);
+        if (m is null) return new HttpResponseMessage(HttpStatusCode.NotFound);
+        JsonElement u = JsonDocument.Parse(body).RootElement.TryGetProperty("unitWireId", out JsonElement e) ? e : default;
+        if (u.ValueKind == JsonValueKind.Number)
+        {
+            if (!g.Units.Any(x => x.Wire == u.GetInt32())) return Json(400, new { error = $"unit {u.GetInt32()} not found in this event" });
+            m.UnitWire = u.GetInt32();
+        }
+        else { m.UnitWire = null; m.Unit = null; }
+        return Json(200, MemberJson(g, m));
     }
 
     private object Ao(Game g) => new { boundary = g.Boundary, grid = g.Grid, basemap = g.Basemap };
