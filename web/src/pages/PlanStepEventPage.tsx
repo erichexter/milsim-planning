@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { Button, Field, Input, Note } from '@/components/ui'
 import { useDraft } from '@/hooks/useUnsavedChanges'
 import {
@@ -8,6 +8,7 @@ import {
 } from '@/lib/planDraft'
 import { ZONE_CHOICES, guessZone, zoneLabel } from '@/lib/timezone'
 import { cn } from '@/lib/utils'
+import { get, type FieldView } from '@/lib/api'
 import { CopyFromPastPlan } from '@/components/CopyFromPastPlan'
 import { COPY_DRAFT_KEY, describeCopy, readCopyChoice, type CopyChoice } from '@/lib/copyChoice'
 
@@ -53,6 +54,22 @@ export function PlanStepEventPage() {
   useEffect(() => {
     saveDraft(JSON.stringify(draft))
   }, [draft, saveDraft])
+
+  /* "New event at this field" on K00 (#1087) opens this step with ?field=<id>. A draft for another
+   * field, or for none, is a different event, so it starts fresh with the field's name. The plan
+   * gets the field's map when step 2 makes it. */
+  const [params] = useSearchParams()
+  const fieldParam = params.get('field')
+  useEffect(() => {
+    if (!fieldParam || draft.fieldId === fieldParam) return
+    let live = true
+    get<FieldView>(`/fields/${fieldParam}`)
+      .then((f) => {
+        if (live) setDraft({ ...EMPTY_DRAFT, fieldId: f.id, fieldName: f.location ? `${f.name}, ${f.location}` : f.name })
+      })
+      .catch(() => { /* Not on its staff, or gone: carry on as a plain plan. */ })
+    return () => { live = false }
+  }, [fieldParam, draft.fieldId])
 
   const set = <K extends keyof PlanDraft>(key: K, value: PlanDraft[K]) =>
     setDraft((d) => ({ ...d, [key]: value }))

@@ -2,6 +2,7 @@ import { useRef, useState, type DragEvent, type FormEvent, type ReactNode } from
 import { Link, useParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Check, Eye, File, Image, Layers, Link as LinkIcon, Map as MapIcon, Pencil, Upload } from 'lucide-react'
+import { AoPreview } from '@/components/AoPreview'
 import { buttonClass } from '@/components/buttonStyle'
 import { Button, Card, Chip, Field, Input, Note } from '@/components/ui'
 import { usePlan } from '@/hooks/usePlan'
@@ -11,7 +12,6 @@ import {
   featuresLine,
   gridLine,
   packLine,
-  preview,
   resourceLine,
   uploadType,
   type MapResource,
@@ -224,20 +224,6 @@ function ZoomSlider({ s, value, onValue, saving, onSave }: { s: MapSummary; valu
           {saving ? 'Saving…' : 'Save and test'}
         </Button>
       )}
-    </div>
-  )
-}
-
-/** The AO over Satellite tiles, drawn as one SVG so it scales. Tiles come from tiles.hexception.com, the one map host the page allows. */
-function AoPreview({ ring }: { ring: [number, number][] | null }) {
-  const W = 560, H = 342
-  const p = ring ? preview(ring, W, H) : null
-  return (
-    <div className="self-start overflow-hidden rounded-[10px] border border-line bg-raised" data-testid="ao-preview">
-      <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full" role="img" aria-label="The AO over satellite imagery">
-        {p?.tiles.map((t) => <image key={t.key} href={t.href} x={t.x} y={t.y} width={256} height={256} />)}
-        {p && <polygon points={p.ring} fill="rgba(250, 204, 21, 0.08)" stroke="#FACC15" strokeWidth={3} strokeLinejoin="round" />}
-      </svg>
     </div>
   )
 }

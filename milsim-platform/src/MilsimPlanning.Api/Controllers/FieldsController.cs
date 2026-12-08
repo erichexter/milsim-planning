@@ -28,7 +28,7 @@ public sealed class FieldsController(FieldService fields) : ControllerBase
     public Task<FieldView> Update(Guid fieldId, FieldDetails body, CancellationToken ct) => fields.UpdateAsync(fieldId, body, ct);
 
     /// <summary>Keep the AO of an event the caller leads as the field's map.</summary>
-    [HttpPost("{fieldId:guid}/map/from-plan/{planId:guid}")]
+    [HttpPost("{fieldId:guid}/map/copy/{planId:guid}")]
     public Task<FieldView> MapFromPlan(Guid fieldId, Guid planId, CancellationToken ct) => fields.MapFromPlanAsync(fieldId, planId, ct);
 
     [HttpPost("{fieldId:guid}/staff")]

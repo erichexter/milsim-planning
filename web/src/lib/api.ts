@@ -925,3 +925,29 @@ export interface WithdrawResult {
   emailProblem: string | null
   tokensQueued: number
 }
+
+/** The field page, K00 (#1087). */
+export type FieldRole = 'owner' | 'staff'
+export interface MyField { id: string; name: string; location: string | null; role: FieldRole }
+export interface FieldStaffRow { accountId: string; name: string; role: FieldRole }
+export interface FieldEvent {
+  planId: string
+  eventName: string
+  startsOn: string | null
+  status: 'draft' | 'signUpOpen' | 'inTracking' | 'ended'
+  players: number
+  cap: number | null
+  canOpen: boolean
+}
+export interface FieldView {
+  id: string
+  name: string
+  location: string | null
+  role: FieldRole
+  map: { boundary: { coordinates: [number, number][][] }; points: number; basemap: string } | null
+  fpsLimits: string | null
+  eyeProtection: string | null
+  waiverUrl: string | null
+  staff: FieldStaffRow[]
+  events: FieldEvent[]
+}

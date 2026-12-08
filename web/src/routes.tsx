@@ -46,6 +46,8 @@ import { UnitsPage } from '@/pages/UnitsPage'
 import { BriefingPage } from '@/pages/BriefingPage'
 import { BriefingRoute } from '@/pages/BriefingRoute'
 import { BriefingPrintPage } from '@/pages/BriefingPrintPage'
+import { FieldsPage } from '@/pages/FieldsPage'
+import { FieldPage } from '@/pages/FieldPage'
 
 export const makeQueryClient = () =>
   new QueryClient({
@@ -161,6 +163,10 @@ export const routes: RouteObject[] = [
           /* AI assistant access (#1015). No board: it follows the DS2 controls. */
           { path: '/settings/tokens', element: <ApiTokensPage /> },
           { path: '/help', element: <HelpPage /> },
+          /* Path B (#1087): your fields, and the field page K00. Not plan pages: a field outlives each
+           * year's plan. The API answers 404 to anybody not on the field's staff. */
+          { path: '/fields', element: <FieldsPage /> },
+          { path: '/fields/:fieldId', element: <FieldPage /> },
           { path: '*', element: <NotFoundPage /> },
         ],
       },

@@ -1028,3 +1028,56 @@ test.describe('After the send, on the real stack', () => {
     await expect(page.getByTestId('briefing-sub')).toContainText('Task Force Raven')
   })
 })
+
+/* K00, the field page (#1087): a field owner adds the field, its rules and waiver link, adds staff,
+ * and hands the field over. A fresh account owns it, so BARON's plans are not touched. */
+test('K00: add a field, set its rules, add staff and hand the field over', async ({ page }) => {
+  const email = `field.owner.${Date.now() % 1000000}@example.com`
+  await signIn(page, email, 'field-owner-password')
+  await expect(page.getByRole('heading', { name: 'Account made' })).toBeVisible()
+  await page.getByLabel('Name').fill('Dee Marsh')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page).not.toHaveURL(/welcome/)
+
+  // The way in is the account menu.
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  await page.getByRole('menuitem', { name: 'Your fields' }).click()
+  await page.getByLabel('Field name').fill('Cedar Hill Airsoft')
+  await page.getByLabel('Where it is').fill('Bastrop, TX')
+  await page.getByRole('button', { name: 'Add the field' }).click()
+
+  const fieldPage = page.getByTestId('field-page')
+  await expect(fieldPage.getByRole('heading', { name: 'Cedar Hill Airsoft' })).toBeVisible()
+  await expect(fieldPage).toContainText('Bastrop, TX · your field')
+
+  // Rules and the waiver link. The page says plainly that BLUFOR records nothing.
+  const rules = page.getByTestId('field-rules')
+  await rules.getByRole('button', { name: 'Edit' }).click()
+  await page.getByLabel('FPS limits').fill('AEG 400 · DMR 450, 30 m')
+  await page.getByLabel('Eye protection').fill('Full seal, ANSI Z87.1+')
+  await page.getByLabel('Waiver').fill('cedarhill.example/waiver')
+  await rules.getByRole('button', { name: 'Save' }).click()
+  await expect(rules).toContainText('cedarhill.example/waiver (a link; signed at the gate)')
+
+  // Staff, then the hand-over.
+  const staff = page.getByTestId('field-staff')
+  await staff.getByRole('button', { name: 'Add' }).click()
+  await page.getByLabel('Their email').fill(BARON.email)
+  await staff.getByRole('button', { name: 'Add to staff' }).click()
+  await expect(staff).toContainText('Staff · can run events')
+
+  await staff.getByRole('button', { name: 'Transfer ownership' }).click()
+  await page.getByLabel('New owner').selectOption({ label: BARON.displayName })
+  await staff.getByRole('button', { name: 'Hand over the field' }).click()
+  await expect(fieldPage).toContainText('Bastrop, TX · you are on the staff')
+  await expect(staff.getByRole('button', { name: 'Transfer ownership' })).toHaveCount(0)
+  await expect(staff.getByRole('button', { name: 'Add' })).toHaveCount(0)
+
+  // No internal labels on the page: no board ids, no issue numbers, no enum names.
+  const text = await fieldPage.innerText()
+  expect(text).not.toMatch(/\bK0\d\b|#\d{3,}|signUpOpen|inTracking|FieldRole/)
+
+  // "New event at this field" starts C01 at this field.
+  await page.getByRole('link', { name: 'New event at this field' }).click()
+  await expect(page.locator('#fieldName')).toHaveValue('Cedar Hill Airsoft, Bastrop, TX')
+})

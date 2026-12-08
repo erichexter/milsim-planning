@@ -57,7 +57,7 @@ public class FieldTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture>
     [
         ("GET", $"api/fields/{fieldId}", null),
         ("PUT", $"api/fields/{fieldId}", new { name = "Cedar Hill Airsoft", fpsLimits = "AEG 400" }),
-        ("POST", $"api/fields/{fieldId}/map/from-plan/{planId}", null),
+        ("POST", $"api/fields/{fieldId}/map/copy/{planId}", null),
         ("POST", $"api/fields/{fieldId}/staff", new { email = "nobody-new@example.com" }),
         ("DELETE", $"api/fields/{fieldId}/staff/{staffId}", null),
         ("POST", $"api/fields/{fieldId}/staff/{staffId}/ownership", null),
@@ -260,7 +260,7 @@ public class FieldTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture>
         (await owner.Client.PutAsJsonAsync($"api/plans/{lastYear}/map/boundary", new { type = "Polygon", coordinates = new[] { Ring } }))
             .EnsureSuccessStatusCode();
 
-        JsonElement view = await (await owner.Client.PostAsync($"api/fields/{fieldId}/map/from-plan/{lastYear}", null)).JsonAsync();
+        JsonElement view = await (await owner.Client.PostAsync($"api/fields/{fieldId}/map/copy/{lastYear}", null)).JsonAsync();
         view.GetProperty("map").GetProperty("points").GetInt32().Should().Be(4);
         view.GetProperty("map").GetProperty("basemap").GetString().Should().Be("Satellite");
 
@@ -299,11 +299,11 @@ public class FieldTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture>
         (await owner.Client.PutAsJsonAsync($"api/plans/{ownersPlan}/map/boundary", new { type = "Polygon", coordinates = new[] { Ring } }))
             .EnsureSuccessStatusCode();
 
-        (await sam.Client.PostAsync($"api/fields/{fieldId}/map/from-plan/{ownersPlan}", null))
+        (await sam.Client.PostAsync($"api/fields/{fieldId}/map/copy/{ownersPlan}", null))
             .StatusCode.Should().Be(HttpStatusCode.NotFound, "Sam is not on that side, so its map is not his to read");
 
         // CONTROL: the plan's leader can.
-        (await owner.Client.PostAsync($"api/fields/{fieldId}/map/from-plan/{ownersPlan}", null))
+        (await owner.Client.PostAsync($"api/fields/{fieldId}/map/copy/{ownersPlan}", null))
             .StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
