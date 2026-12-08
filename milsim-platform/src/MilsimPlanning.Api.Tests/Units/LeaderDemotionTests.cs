@@ -121,8 +121,8 @@ public class LeaderDemotionTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
         (JsonElement preview, bool err) = await McpCreatePlanTests.CallAsync(_bot, "set_units", args);
         err.Should().BeFalse(preview.ToString());
         preview.GetProperty("status").GetString().Should().Be("needsConfirm");
-        preview.GetProperty("changed").GetBoolean().Should().BeFalse();
-        string named = preview.GetProperty("leadersLosingAccess").GetRawText();
+        preview.GetProperty("applied").GetBoolean().Should().BeFalse();
+        string named = preview.GetProperty("roleChanges").GetRawText();
         named.Should().Contain("Dana Ruiz").And.Contain("Doomed Squad").And.NotContain("Lee Moss", "the kept leader is not named");
         named.Should().NotContain("@", "no email in the preview");
         (await _f.DbAsync(db => db.Platoons.AnyAsync(p => p.Id == dropP))).Should().BeTrue("the preview deleted nothing");

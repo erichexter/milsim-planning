@@ -31,6 +31,8 @@ export PLANNING_NAS_ALLOW_ROOTFS=1
 # their own volume. Test 5b turns this back off to prove the guard fires.
 export PLANNING_FILES_ALLOW_ROOTFS=1
 mkdir -p "$PLANNING_FILES_DIR"
+export PLANNING_KEYS_DIR="$tmp/keys"
+mkdir -p "$PLANNING_KEYS_DIR"
 echo "sample briefing" > "$PLANNING_FILES_DIR/brief.pdf"
 
 start_pg() {
@@ -157,4 +159,31 @@ kept="$(ls -1 "$PLANNING_NAS_DIR"/db/planning-*.sql.gz | wc -l)"
 [ -f "$PLANNING_NAS_DIR/db/IMPORTANT-manual-dump.sql.gz" ] || fail "retention deleted a file that is not ours"
 pass "retention keeps 14 and leaves other files alone"
 
-echo "backup: 10 checks passed"
+# ── 7. The key ring is backed up, apart from the database dumps (#1267) ───────────────────────
+echo '<key id="old"/>' > "$PLANNING_KEYS_DIR/key-old.xml"
+PLANNING_PG_CONTAINER="$PG" bash "$BACKUP" >/dev/null
+KEYS_NAS="$tmp/blufor-planning-keys"
+[ -f "$KEYS_NAS/key-old.xml" ] || fail "the key ring was not copied to $KEYS_NAS"
+# Apart: nothing of the ring is inside the folder that holds the dumps.
+[ -z "$(find "$PLANNING_NAS_DIR" -name 'key-*.xml')" ] || fail "a key file is inside the database backup folder"
+[ "$(stat -c %a "$KEYS_NAS")" = 700 ] || fail "the key backup folder is not mode 700"
+pass "the key ring is copied to its own folder, mode 700, outside the dump folder"
+
+# A key that vanished from the source stays in the backup: an old key may still open an old token.
+rm "$PLANNING_KEYS_DIR/key-old.xml"
+echo '<key id="new"/>' > "$PLANNING_KEYS_DIR/key-new.xml"
+PLANNING_PG_CONTAINER="$PG" bash "$BACKUP" >/dev/null
+[ -f "$KEYS_NAS/key-old.xml" ] || fail "a key removed from the source was removed from the backup"
+[ -f "$KEYS_NAS/key-new.xml" ] || fail "a new key did not reach the backup"
+pass "a removed key stays in the backup and a new key is added"
+
+# The refusal: a key backup place inside the dump folder must fail, and must say why.
+set +e
+PLANNING_PG_CONTAINER="$PG" PLANNING_KEYS_NAS_DIR="$PLANNING_NAS_DIR/db/keys" bash "$BACKUP" >"$tmp/keys-inside.log" 2>&1
+k=$?
+set -e
+[ "$k" = 5 ] || fail "a key backup inside the dump folder should exit 5, got $k"
+grep -q "kept apart from the database dumps" "$tmp/keys-inside.log" || fail "exit 5 came from the wrong guard: $(tail -1 "$tmp/keys-inside.log")"
+pass "a key backup folder inside the dump folder is refused"
+
+echo "backup: 13 checks passed"

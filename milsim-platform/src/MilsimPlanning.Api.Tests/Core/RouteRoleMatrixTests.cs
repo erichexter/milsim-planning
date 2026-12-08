@@ -115,6 +115,7 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
               "hasBoundary":false,"leaderCallsign":"BARON","ownerIsMe":true}]
             """);
         _f.TrackingApi.On($"GET events/{OwnedGameId}/roster", 200, "[]");
+        _f.TrackingApi.On($"GET events/{OwnedGameId}/units", 200, "[]");   // the merge preview reads units too (#1287)
         (Person owner, Guid planId) = await _f.NewPlanAsync(confirmOwner: true);
 
         Guid sectionId = (await (await owner.Client.PostAsJsonAsync($"api/plans/{planId}/info-sections",
@@ -269,6 +270,7 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         ["POST api/plans/{planId:guid}/send/retry"] = _ => null,
         // G06 (#1065): an empty pick is a valid body; the access check runs before the "nothing ticked" answer.
         ["POST api/plans/{planId:guid}/send/update"] = _ => new { keys = Array.Empty<string>(), choices = new Dictionary<string, string>() },
+        ["DELETE api/plans/{planId:guid}/send/update"] = _ => null,
         // Scheduled sends (#1054): a valid body, so a 400 for a bad time cannot pass as a refusal.
         ["PUT api/plans/{planId:guid}/send/schedule"] = _ => new { when = "evening" },
         ["DELETE api/plans/{planId:guid}/send/schedule"] = _ => null,
@@ -320,6 +322,7 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         ["PUT api/plans/{planId:guid}/players/{playerId:guid}/platoon"] = s => new { platoonId = s.PlatoonId },
         ["PUT api/plans/{planId:guid}/players/{playerId:guid}/squad"] = s => new { squadId = s.SquadId },
         ["PATCH api/plans/{planId:guid}/players/{playerId:guid}/role"] = _ => new { role = "SquadLeader" },
+        ["PATCH api/plans/{planId:guid}/players/{playerId:guid}/unit-role"] = _ => new { unitRole = "player" },
         ["POST api/plans/{planId:guid}/players/bulk-assign"] = s =>
             new { playerIds = new[] { s.PlayerRowId }, destination = s.SquadId.ToString() },
         ["POST api/plans/{planId:guid}/change-requests"] = _ => new { note = "Please move me." },

@@ -121,7 +121,11 @@ public static class TrackingSendPlan
     public sealed record RosterMerge(IReadOnlyList<TrackingRosterRow> ToSend, IReadOnlyList<TrackingRosterRow> All,
         int Added, int Updated, int Unchanged, int OwnerSkipped, int KeptHigherRole, int OnlyInTracking, int RevokedSkipped = 0);
 
-    public static RosterMerge MergeRoster(IReadOnlyList<TrackingRosterRow> rows, IReadOnlyList<TrackingMember> members, uint? ownerWireId)
+    /// <summary>True for Faction leader and above: the role a co-leader must have in Tracking.</summary>
+    public static bool AtLeastFactionLeader(string role) => Rank(role) >= Rank("FactionLeader");
+
+    public static RosterMerge MergeRoster(IReadOnlyList<TrackingRosterRow> rows, IReadOnlyList<TrackingMember> members, uint? ownerWireId,
+        bool keepNameAndUnitOnHigherRole = false)
     {
         Dictionary<string, TrackingMember> byEmail = members.Where(m => !string.IsNullOrEmpty(m.Email))
             .GroupBy(m => m.Email!.Trim().ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First());
@@ -136,7 +140,11 @@ public static class TrackingSendPlan
             if (!byEmail.TryGetValue(key, out TrackingMember? m)) { toSend.Add(row); all.Add(row); added++; continue; }
             if (ownerWireId is { } o && m.WireId == o) { owner++; continue; }
             if (m.Revoked) { revoked++; continue; }   // never un-revoke: the import would put them back
-            TrackingRosterRow final = Rank(m.Role) > Rank(row.Role) ? row with { Role = m.Role } : row;
+            // A co-leader is not a roster row: a higher role in Tracking comes with its own callsign and unit, which stay too (#1269).
+            bool higher = keepNameAndUnitOnHigherRole ? Rank(m.Role) >= Rank(row.Role) : Rank(m.Role) > Rank(row.Role);
+            TrackingRosterRow final = higher
+                ? (keepNameAndUnitOnHigherRole ? row with { Role = m.Role, Callsign = m.Callsign, Unit = m.Unit } : row with { Role = m.Role })
+                : row;
             if (!string.Equals(final.Role, row.Role, StringComparison.OrdinalIgnoreCase)) kept++;
             all.Add(final);
             bool same1 = string.Equals(m.Callsign, final.Callsign, StringComparison.OrdinalIgnoreCase)

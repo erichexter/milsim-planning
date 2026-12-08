@@ -63,6 +63,12 @@ public sealed class RosterListService(AppDbContext db, IPlanAccess access, ICurr
          * being held back, and "email not confirmed" tells them whose address is unchecked. */
         var counts = new RosterCounts(
             All: await all.CountAsync(ct),
+            /* "ON THE SIDE" HAS ONE MEANING: holding a place (OnTheSide or Offered), the same rule
+             * Recruiting and the overview use. `All` also counts waiting, waitlisted, declined and
+             * lapsed rows, so printing it as "on the side" showed BARON 230 here against 200 of 200
+             * on the overview (M6, #1229). `All` stays for the empty state and the tab. */
+            OnTheSide: await all.CountAsync(
+                p => p.Status == RosterStatus.OnTheSide || p.Status == RosterStatus.Offered, ct),
             NotAssigned: await all.CountAsync(p => p.SquadId == null, ct),
             EmailNotConfirmed: staffView ? await all.CountAsync(p => p.AccountId == null, ct) : 0,
             JoinedByLink: staffView ? await all.CountAsync(p => p.JoinedByLinkAt != null, ct) : 0,
@@ -215,7 +221,7 @@ public sealed record RosterRow(
     bool EmailConfirmed, bool JoinedByLink, string? Status, Guid? AccountIdForRole = null);
 
 public sealed record RosterCounts(
-    int All, int NotAssigned, int EmailNotConfirmed, int JoinedByLink, int WaitingApproval, int Waitlisted);
+    int All, int OnTheSide, int NotAssigned, int EmailNotConfirmed, int JoinedByLink, int WaitingApproval, int Waitlisted);
 
 public sealed record RosterPage(
     IReadOnlyList<RosterRow> Players, RosterCounts Counts,

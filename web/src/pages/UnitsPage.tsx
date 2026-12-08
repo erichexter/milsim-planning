@@ -4,6 +4,7 @@ import { ChevronDown, GripVertical, Plus } from 'lucide-react'
 import {
   get,
   put,
+  patch,
   post,
   del,
   ApiError,
@@ -31,6 +32,8 @@ type Dest =
   | { kind: 'squad'; id: string }
   | { kind: 'platoon'; id: string }
   | { kind: 'none' }
+
+type UnitRoleChoice = 'player' | 'squadLeader' | 'platoonLeader'
 
 const playersOfSquad = (s: UnitSquad) => s.players.length
 
@@ -363,9 +366,12 @@ function PlayerRow(props: {
   onMove: (ids: string[], dest: Dest) => void | Promise<void>
   onDragState: (on: boolean) => void
   selectionSize: number
+  /** Set the real unit role (#1247). Only passed for a player who is in a squad, because a leader needs a unit. */
+  onUnitRole?: (id: string, unitRole: UnitRoleChoice) => void | Promise<void>
 }) {
   const { player, selected } = props
-  const isSquadLeader = (player.role ?? '').toLowerCase().includes('squad leader')
+  const isSquadLeader = player.unitRole === 'SquadLeader'
+  const isPlatoonLeader = player.unitRole === 'PlatoonLeader'
   return (
     <li
       draggable
@@ -390,12 +396,28 @@ function PlayerRow(props: {
       <GripVertical size={13} className="shrink-0 text-muted/50" aria-hidden />
       <PlayerLabel player={player} />
       {isSquadLeader && <span className="ml-auto rounded bg-ok/15 px-1 text-[10px] font-bold uppercase text-ok">SL</span>}
+      {isPlatoonLeader && <span className="ml-auto rounded bg-ok/15 px-1 text-[10px] font-bold uppercase text-ok">PL</span>}
+      {/* Desktop only: at 390 this select sat under the centre of the row and swallowed the tap that opens the move sheet (H02). On a phone the role is set in the sheet. */}
+      {props.onUnitRole && (
+        <select
+          data-testid={`unit-role-${player.id}`}
+          aria-label={`Unit role of ${player.callsign ?? player.name}`}
+          value={player.unitRole === 'SquadLeader' ? 'squadLeader' : player.unitRole === 'PlatoonLeader' ? 'platoonLeader' : 'player'}
+          onClick={(e) => { e.stopPropagation() }}
+          onChange={(e) => { void props.onUnitRole?.(player.id, e.target.value as UnitRoleChoice) }}
+          className={cn('hidden rounded border border-line bg-bg px-1 py-0.5 text-[11px] text-link md:block', !isSquadLeader && !isPlatoonLeader && 'ml-auto')}
+        >
+          <option value="player">Player</option>
+          <option value="squadLeader">Squad leader</option>
+          <option value="platoonLeader">Platoon leader</option>
+        </select>
+      )}
       <button
         type="button"
         data-testid={`move-${player.id}`}
         aria-label={`Move ${player.callsign ?? player.name} to a unit`}
         onClick={(e) => { e.stopPropagation(); props.onMenu(props.menuOpen ? null : player.id) }}
-        className={cn('ml-auto flex items-center gap-0.5 rounded px-1 text-[11px] text-link', isSquadLeader && 'ml-1')}
+        className={cn('ml-1 flex items-center gap-0.5 rounded px-1 text-[11px] text-link')}
       >
         Move to <ChevronDown size={12} aria-hidden />
       </button>
@@ -404,6 +426,7 @@ function PlayerRow(props: {
           tree={props.tree}
           player={player}
           count={props.selectionSize}
+          onUnitRole={props.onUnitRole}
           onPick={(dest) => { void props.onMove(props.idsFor(player.id), dest) }}
           onClose={() => { props.onMenu(null) }}
         />
@@ -501,6 +524,7 @@ function MoveSheet(props: {
   tree: UnitsHierarchy
   player: UnitPlayer
   count: number
+  onUnitRole?: (id: string, unitRole: UnitRoleChoice) => void | Promise<void>
   onPick: (dest: Dest) => void
   onClose: () => void
 }) {
@@ -541,12 +565,28 @@ function MoveSheet(props: {
           </p>
         )}
 
+        {props.onUnitRole && props.count === 1 && (
+          <label className="mt-4 block text-[13px] text-muted">
+            Unit role
+            <select
+              data-testid="sheet-unit-role"
+              value={player.unitRole === 'SquadLeader' ? 'squadLeader' : player.unitRole === 'PlatoonLeader' ? 'platoonLeader' : 'player'}
+              onChange={(e) => { void props.onUnitRole?.(player.id, e.target.value as UnitRoleChoice) }}
+              className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-3 text-[14px] text-fg"
+            >
+              <option value="player">Player</option>
+              <option value="squadLeader">Squad leader</option>
+              <option value="platoonLeader">Platoon leader</option>
+            </select>
+          </label>
+        )}
+
         <select
           aria-label="Platoon"
           data-testid="sheet-platoon"
           value={platoonId}
           onChange={(e) => { setPlatoonId(e.target.value); setChoice(null) }}
-          className="mt-4 w-full rounded-lg border border-line bg-bg px-3 py-3 text-[14px] text-fg"
+          className="mt-3 w-full rounded-lg border border-line bg-bg px-3 py-3 text-[14px] text-fg"
         >
           {tree.platoons.map((p) => (
             <option key={p.id} value={p.id}>
@@ -644,7 +684,7 @@ function PlatoonCard(props: {
   const filled = platoon.squads.reduce((n, s) => n + s.players.length, 0) + platoon.hqPlayers.length
   const cap = platoon.squads.length * SQUAD_SIZE
   const leader = [...platoon.hqPlayers, ...platoon.squads.flatMap((s) => s.players)]
-    .find((p) => (p.role ?? '').toLowerCase().includes('platoon leader'))
+    .find((p) => p.unitRole === 'PlatoonLeader')
 
   return (
     <section className="rounded-xl border border-line p-3" data-testid={`platoon-${platoon.id}`}>
@@ -775,6 +815,15 @@ function SquadCard(props: {
               onMove={props.onMove}
               onDragState={props.onDragState}
               selectionSize={props.selected.has(p.id) ? props.selected.size : 1}
+              onUnitRole={async (id, unitRole) => {
+                try {
+                  props.onError(null)
+                  await patch(`/plans/${planId}/players/${id}/unit-role`, { unitRole })
+                } catch (e) {
+                  props.onError(e instanceof ApiError ? e.message : 'Could not set the unit role.')
+                }
+                await props.onReload()
+              }}
             />
           ))}
         </ul>
