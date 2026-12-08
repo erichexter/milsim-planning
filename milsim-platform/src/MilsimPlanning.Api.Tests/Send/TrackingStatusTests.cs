@@ -126,7 +126,7 @@ public class TrackingStatusTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
     }
 
     [Fact]
-    public async Task The_walk_up_code_shows_its_use_and_expiry_and_never_the_code()
+    public async Task The_walk_up_code_shows_its_use_expiry_and_the_join_link_the_send_kept()
     {
         await SendAsync();
         Guid id = _game.GameIds().Single();
@@ -138,7 +138,21 @@ public class TrackingStatusTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
         w.GetProperty("uses").GetInt32().Should().Be(3);
         w.GetProperty("maxUses").GetInt32().Should().Be(7);
         w.GetProperty("expiresAt").GetDateTimeOffset().Should().Be(new DateTimeOffset(2026, 12, 13, 15, 0, 0, TimeSpan.Zero));
-        raw.Should().NotContain("WALK-").And.NotContain(code, "Tracking never lists the code and Planning keeps none");
+        // #1271: Planning made the code, so it shows the link the send kept (board G03), not just Tracking's 4-character hint.
+        w.GetProperty("joinUrl").GetString().Should().Be("https://example.invalid/join?c=WALK-" + code);
+        // Kept sealed: the database holds no clear code.
+        SendJob job = await _f.DbAsync(db => db.SendJobs.SingleAsync(j => j.FactionPlanId == _planId));
+        job.JoinLinkCipher.Should().NotBeNullOrEmpty().And.NotContain("WALK-");
+    }
+
+    [Fact]
+    public async Task A_sealed_link_that_does_not_open_shows_no_link_and_no_error()
+    {
+        await SendAsync();
+        await _f.DbAsync(async db => { (await db.SendJobs.SingleAsync(j => j.FactionPlanId == _planId)).JoinLinkCipher = "not-a-sealed-value"; await db.SaveChangesAsync(); return 0; });
+        (JsonElement j, _) = await ReadAsync();
+        j.GetProperty("walkUp").GetProperty("joinUrl").ValueKind.Should().Be(JsonValueKind.Null);
+        j.GetProperty("walkUp").GetProperty("uses").GetInt32().Should().BeGreaterThanOrEqualTo(0);
     }
 
     [Fact]

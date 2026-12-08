@@ -168,6 +168,19 @@ function Squads({ c, planId }: { c: NonNullable<TrackingStatusView['coverage']>;
   )
 }
 
+function CopyLink({ url }: { url: string }) {
+  const [done, setDone] = useState(false)
+  return (
+    <button
+      type="button"
+      className="rounded border border-line px-2 py-1 text-[13px] font-semibold"
+      onClick={() => { void navigator.clipboard?.writeText(url).then(() => setDone(true)) }}
+    >
+      {done ? 'Copied' : 'Copy link'}
+    </button>
+  )
+}
+
 function WalkUp({ s }: { s: TrackingStatusView }) {
   const w = s.walkUp
   return (
@@ -177,6 +190,12 @@ function WalkUp({ s }: { s: TrackingStatusView }) {
       {w ? (
         <div className="mt-4 border-l-[3px] border-link pl-3" data-testid="walk-up-code">
           <div className="text-[15px] font-semibold">Invite code{w.hint ? <span className="ml-2 font-mono text-[14px] text-muted">{w.hint}</span> : null}</div>
+          {w.joinUrl ? (
+            <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="walk-up-link">
+              <code className="break-all font-mono text-[14px]">{w.joinUrl}</code>
+              <CopyLink url={w.joinUrl} />
+            </div>
+          ) : null}
           <div className="text-[13px] text-muted">
             Until {when(w.expiresAt, s.timeZone)} · {w.uses} of {w.maxUses} uses{w.usable ? '' : ' · not usable now'}
           </div>
@@ -187,7 +206,8 @@ function WalkUp({ s }: { s: TrackingStatusView }) {
         </p>
       )}
       <p className="mt-4 border-t border-line pt-4 text-[13.5px] text-muted">
-        Tracking shows the code once, when it is made, so Planning cannot show it again. Code joiners pick a callsign in the app and arrive with no squad.
+        {w && !w.joinUrl ? <>This code was made before Planning kept the link, so only its last characters show. Make a new one in Tracking if you need the link. </> : null}
+        Code joiners pick a callsign in the app and arrive with no squad.
         Place them in Tracking, or add them to the roster here and send an update.
       </p>
     </Card>
