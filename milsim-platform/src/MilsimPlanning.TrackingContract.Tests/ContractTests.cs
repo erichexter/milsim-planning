@@ -47,6 +47,10 @@ public class ContractTests(Runs runs) : IClassFixture<Runs>
         "read units (G06)", "read map (G03)", "read points (G03)", "read zones (G03)",
         "member revoke", "read roster after revoke", "member unrevoke", "member unrevoke again", "read roster after unrevoke",
         "field move", "read roster after field move", "role re-import", "read roster after role re-import",
+        "update role: role route", "read roster after update role",
+        "update role by import: import", "read roster after update role by import",
+        "update removal: revoke", "read roster after update removal",
+        "update after removal: import", "read roster after update after removal",
         "end game", "read game after end",
     ];
 
@@ -170,6 +174,54 @@ public class ContractTests(Runs runs) : IClassFixture<Runs>
         JsonElement imp = On(real).Single(s => s.Name == "role re-import").Body!.Value;
         imp.GetProperty("updated").GetInt32().Should().Be(1);
         imp.GetProperty("added").GetInt32().Should().Be(0);
+    }
+
+    // ── #1065: Planning's update plan on each server ────────────────────────
+
+    private uint Platoon(bool real) => On(real).Single(s => s.Name == "unit create platoon").Body!.Value.GetProperty("wireId").GetUInt32();
+
+    [Theory, MemberData(nameof(Servers))]
+    public void A_role_change_after_a_field_move_keeps_the_move_by_the_role_route(bool real)
+    {
+        // The control: before the update p1 is a Soldier in the platoon the marshal moved them to.
+        JsonElement before = RosterMember(real, "read roster after role re-import", "p1@example.com");
+        before.GetProperty("role").GetString().Should().Be("Soldier");
+        before.GetProperty("unitWireId").GetUInt32().Should().Be(Platoon(real));
+
+        JsonElement after = RosterMember(real, "read roster after update role", "p1@example.com");
+        after.GetProperty("role").GetString().Should().Be("SquadLeader");
+        after.GetProperty("unitWireId").GetUInt32().Should().Be(Platoon(real), "the field move wins until a leader chooses");
+        after.GetProperty("callsign").GetString().Should().Be("RAVEN");
+    }
+
+    [Theory, MemberData(nameof(Servers))]
+    public void A_role_change_after_a_field_move_keeps_the_move_by_the_re_import(bool real)
+    {
+        JsonElement after = RosterMember(real, "read roster after update role by import", "p1@example.com");
+        after.GetProperty("role").GetString().Should().Be("PlatoonLeader");
+        after.GetProperty("unitWireId").GetUInt32().Should().Be(Platoon(real), "the row carries the unit Tracking reported, so the import puts them where they are");
+        after.GetProperty("unit").GetString().Should().Be("1st Platoon (Blue)");
+        JsonElement imp = On(real).Single(s => s.Name == "update role by import: import").Body!.Value;
+        imp.GetProperty("updated").GetInt32().Should().Be(1);
+        imp.GetProperty("added").GetInt32().Should().Be(0);
+    }
+
+    [Theory, MemberData(nameof(Servers))]
+    public void A_removal_is_a_revoke_and_the_next_re_import_does_not_bring_the_player_back(bool real)
+    {
+        RosterMember(real, "read roster after update role by import", "p2@example.com").GetProperty("revoked").GetBoolean().Should().BeFalse("the control");
+        RosterMember(real, "read roster after update removal", "p2@example.com").GetProperty("revoked").GetBoolean().Should().BeTrue();
+        On(real).Single(s => s.Name == "update removal: revoke").Body!.Value.GetProperty("reason").GetString()
+            .Should().Be("Removed by a leader in BLUFOR Planning");
+
+        JsonElement p2 = RosterMember(real, "read roster after update after removal", "p2@example.com");
+        p2.GetProperty("revoked").GetBoolean().Should().BeTrue("a revoked member is never put in a row, so the import cannot bring them back");
+        p2.GetProperty("callsign").GetString().Should().Be("WOLF", "the ticked callsign change for p2 is not sent");
+        JsonElement p1 = RosterMember(real, "read roster after update after removal", "p1@example.com");
+        p1.GetProperty("callsign").GetString().Should().Be("RAVEN-1", "the control: the same update did write p1's row");
+        p1.GetProperty("unitWireId").GetUInt32().Should().Be(Platoon(real));
+        JsonElement imp = On(real).Single(s => s.Name == "update after removal: import").Body!.Value;
+        imp.GetProperty("updated").GetInt32().Should().Be(1, "one row: p1");
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────
