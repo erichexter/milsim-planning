@@ -59,6 +59,21 @@ public class EventPlayer
     public string Name { get; set; } = null!;
     public string? Callsign { get; set; }
     public string? TeamAffiliation { get; set; }
+    /// <summary>
+    /// Who this person asked to play with, as they typed it: callsigns or names, comma separated (path B,
+    /// K02, #1089). K03's sign-up asks "Play with (optional)", and a field's ticket export may carry it.
+    ///
+    /// <para>Free text on purpose. A player names a friend before the friend has signed up, so there is no
+    /// row to point at yet. The auto-balance matches it against callsigns and names when it runs.</para>
+    /// </summary>
+    public string? PlayWith { get; set; }
+
+    /// <summary>
+    /// The emergency contact a player gave on the sign-up page (path B, K03, #1090): a name and a phone, as
+    /// typed. K03 says "Only the organizer sees this", so no roster, unit or player view selects it. Null for
+    /// every path A row and for any row that did not come through the sign-up page.
+    /// </summary>
+    public string? EmergencyContact { get; set; }
     public string? Role { get; set; }                  // free-text position label e.g. "Platoon Commander", "XO"
     public UnitRole UnitRole { get; set; } = UnitRole.Player;
     public Guid? AccountId { get; set; }               // Tracking user id once claimed

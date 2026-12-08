@@ -30,6 +30,19 @@ public static class PublicUrls
         return b.EndsWith(Prefix, StringComparison.Ordinal) ? b[..^Prefix.Length] : b;
     }
 
+    /// <summary>
+    /// Tracking's help page "Download the map before you go" (T7, airsoft-app #45). One builder for the reminder
+    /// email and the first order, so the two cannot drift. Empty when no base is configured: a relative link in
+    /// a phone's order list leads nowhere, so a caller leaves the link out instead.
+    /// </summary>
+    public static string HelpDownloadMap(IConfiguration config)
+    {
+        string root = SiteRoot(config);
+        return root.Length == 0 ? string.Empty : $"{root}/airsoft/help/download-map";
+    }
+
     public static string PlanPage(string planBase, Guid planId) => $"{planBase}/plans/{planId:D}";
     public static string JoinPage(string planBase, string slug) => $"{planBase}/join/{slug}";
+    /// <summary>A field event's public sign-up page, K03 (#1090).</summary>
+    public static string SignUpPage(string planBase, Guid eventId) => $"{planBase}/events/{eventId:D}/sign-up";
 }

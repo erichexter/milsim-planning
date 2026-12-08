@@ -3,6 +3,7 @@ import { useBlocker } from 'react-router'
 import { X } from 'lucide-react'
 import { Button } from './ui'
 import { useOnline } from '@/hooks/useOnline'
+import { OfflineBanner } from './OfflineBanner'
 
 /**
  * "Leave without saving?" (X01). A native <dialog> (modal, Escape closes, focus stays inside): no
@@ -39,6 +40,8 @@ export function LeaveDialog({ blocker, what }: { blocker: ReturnType<typeof useB
     >
       {open && (
         <>
+          {/* The offline banner, in the top layer with this dialog (M2 review M1; see OfflineBanner). */}
+          <OfflineBanner inTopLayer />
           <div className="flex items-start justify-between gap-4">
             <h2 id="leave-title" className="m-0 text-[21px] font-bold">
               Leave without saving?

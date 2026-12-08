@@ -7,6 +7,7 @@ import { Button, Card, Note } from '@/components/ui'
 import { useOnline } from '@/hooks/useOnline'
 import { ApiError, NetworkError, get, post, type ConfirmationState } from '@/lib/api'
 import { safeNext } from '@/lib/utils'
+import { eventIdParam, takeDetails } from '@/lib/signUp'
 
 function message(err: unknown): string {
   if (err instanceof ApiError || err instanceof NetworkError) return err.message
@@ -27,6 +28,8 @@ export function ConfirmEmailPage() {
   /* P02b. Arriving here from a join link means the confirmation is the last thing between this
      person and a side, so the page says what happens next, BEFORE they type the code. */
   const joinSlug = params.get('join')
+  /* K03 (#1090): arriving from a field event's sign-up page. The details the player typed wait in this tab. */
+  const signUpEvent = eventIdParam(params.get('signup'))
   const [state, setState] = useState<ConfirmationState | null>(null)
   const [code, setCode] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -82,6 +85,21 @@ export function ConfirmEmailPage() {
              something they can act on, and the plans page says which it was. */
         }
         await queryClient.invalidateQueries({ queryKey: ['plans'] })
+      }
+
+      /* The sign-up is finished HERE too, with the details they typed before the code. With none kept (another
+         tab, or a reload that lost them) nothing is posted: the sign-up page opens again and asks. */
+      if (signUpEvent) {
+        const details = takeDetails(signUpEvent)
+        if (details) {
+          try {
+            await post(`/sign-up/${signUpEvent}`, details)
+          } catch {
+            /* A callsign somebody took meanwhile, or sign-up closed. The sign-up page shows the form again,
+               and its answer says which. */
+          }
+          await queryClient.invalidateQueries({ queryKey: ['plans'] })
+        }
       }
     } catch (err) {
       setError(message(err))

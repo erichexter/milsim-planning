@@ -9,7 +9,16 @@ namespace MilsimPlanning.Api.Send;
 /// </summary>
 public static class TrackingSendPlan
 {
-    public const string FirstOrderText = "Download the event map before you drive out.";
+    public const string FirstOrderLead = "Download the event map before you drive out.";
+
+    /// <summary>
+    /// The first order (#1060, T7): the lead line, then the help page that shows how to download the map.
+    /// An order is plain text in Tracking, so the link is the full URL, after a space: one line, as every
+    /// other order is, so a phone that shows one line per order still shows the address. With no help URL
+    /// (no public base configured) the order is the lead line alone, as before. At most 1000 characters.
+    /// </summary>
+    public static string FirstOrderText(string helpUrl) =>
+        string.IsNullOrEmpty(helpUrl) ? FirstOrderLead : $"{FirstOrderLead} Help page: {helpUrl}";
 
     /// <summary>"OP: KESTREL RIDGE · Raven": the game's name in Tracking, the same words as G01's preview. At most 120 characters.</summary>
     public static string GameName(string eventName, string shortName)

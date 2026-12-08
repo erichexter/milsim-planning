@@ -137,8 +137,7 @@ public sealed class SendScheduler(
             if (to.Count > 0)
             {
                 // Tracking's help page sits at the site root, beside "/plan", not under it (#1270).
-                string siteRoot = PublicUrls.SiteRoot(config);
-                await mail.EnqueueAsync(new SendReminderJob(plan.ShortName ?? plan.SideName, $"{siteRoot}/airsoft/help/download-map", to), ct);
+                await mail.EnqueueAsync(new SendReminderJob(plan.ShortName ?? plan.SideName, PublicUrls.HelpDownloadMap(config), to), ct);
             }
         }
     }

@@ -42,6 +42,19 @@ public class PublicUrlsTests
             .Should().Be("https://blufor.hexception.com/airsoft/help/download-map");
     }
 
+    [Fact]
+    public void The_first_order_carries_the_help_link_and_without_a_base_it_is_the_lead_line_alone()
+    {
+        string help = PublicUrls.HelpDownloadMap(Config(ComposeValue()));
+        help.Should().Be("https://blufor.hexception.com/airsoft/help/download-map");
+        string text = MilsimPlanning.Api.Send.TrackingSendPlan.FirstOrderText(help);
+        text.Should().Be("Download the event map before you drive out. Help page: https://blufor.hexception.com/airsoft/help/download-map");
+        text.Length.Should().BeLessThanOrEqualTo(MilsimPlanning.Api.Send.TrackingCaps.OrderTextMax);
+        // No base: a relative link leads nowhere on a phone, so the order is the lead line alone.
+        PublicUrls.HelpDownloadMap(Config(null)).Should().BeEmpty();
+        MilsimPlanning.Api.Send.TrackingSendPlan.FirstOrderText("").Should().Be("Download the event map before you drive out.");
+    }
+
     [Theory]
     [InlineData("https://blufor.hexception.com/plan/", "https://blufor.hexception.com/plan", "https://blufor.hexception.com")]
     [InlineData("https://dev.example/", "https://dev.example", "https://dev.example")]

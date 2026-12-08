@@ -82,6 +82,20 @@ public class SendPlanningLinkTests(PostgreSqlFixture pg) : IClassFixture<Postgre
         f.TrackingApi.Requests.Single(r => r.Method == "POST" && r.PathAndQuery == "/events").Body.Should().NotContain("planning");
     }
 
+    /// <summary>
+    /// #1060 (T7): with the deploy value, the first order links the help page at the site root. A link built under
+    /// "/plan" (the #1270 fault) or an order without the link fails this. The order Tracking holds is read back.
+    /// </summary>
+    [Fact]
+    public async Task With_the_deploy_value_the_first_order_links_the_help_page()
+    {
+        (PlanningApiFactory f, _, _, _) = await FirstSendAsync(false, Real);
+        await using var cleanup = SendFixture.Drained(f);
+        SeenRequest post = f.TrackingApi.Requests.Single(r => r.Method == "POST" && r.PathAndQuery.EndsWith("/orders"));
+        System.Text.Json.JsonDocument.Parse(post.Body!).RootElement.GetProperty("text").GetString()
+            .Should().Be("Download the event map before you drive out. Help page: https://blufor.hexception.com/airsoft/help/download-map");
+    }
+
     [Theory]
     [InlineData("http://blufor.hexception.com/plan/plans/x")]
     [InlineData("https://blufor.hexception.com.evil.example/plan/x")]
