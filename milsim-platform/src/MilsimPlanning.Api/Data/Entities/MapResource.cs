@@ -10,5 +10,11 @@ public class MapResource
     public string? FriendlyName { get; set; }
     public string? ContentType { get; set; }
     public int Order { get; set; }
+
+    /// <summary>
+    /// Leaders only (MP1, #1248 M7): squad leaders and up see it; a plain player never lists or opens it.
+    /// A leader pastes a private CalTopo link for staff, so this is the field that keeps it off a player's page.
+    /// </summary>
+    public bool LeadersOnly { get; set; }
     public FactionPlan FactionPlan { get; set; } = null!;
 }

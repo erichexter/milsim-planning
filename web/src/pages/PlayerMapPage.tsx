@@ -133,7 +133,7 @@ function FileList({ planId, files, failed }: { planId: string; files?: MapFile[]
               <Icon size={20} aria-hidden className="shrink-0 text-muted" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[15px] font-semibold">{f.friendlyName ?? 'Map'}</span>
-                <span className="block text-[13px] text-muted">{kind}</span>
+                <span className="block text-[13px] text-muted">{f.leadersOnly ? `${kind} · Leaders only` : kind}</span>
               </span>
               <ChevronRight size={18} aria-hidden className="text-muted" />
             </>
