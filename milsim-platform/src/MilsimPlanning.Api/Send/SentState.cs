@@ -9,6 +9,8 @@ namespace MilsimPlanning.Api.Send;
 
 public sealed record SentUnit(Guid Id, string Kind, string Name);
 public sealed record SentPlayer(string Email, string Callsign, string? Unit, Guid? UnitId, string Role);
+/// <summary>A co-leader as a send put them in Tracking (#1292). Kept in the baseline so a later add or removal shows on G06.</summary>
+public sealed record SentCoLeader(string Email, string Callsign, string Name);
 public sealed record SentPoint(Guid Id, string Name, string Icon, int LatE7, int LonE7, int RadiusM, string Audience, Guid? AudienceUnitId, bool Objective);
 public sealed record SentZone(Guid Id, string Label, string Type, string Polygon, string Audience);
 public sealed record SentSection(Guid Id, string Title, string BodyHash, string Audience);
@@ -31,6 +33,7 @@ public sealed record SentState(
     List<SentUnit> Units, List<SentPlayer> Players, List<string> Leaders,
     string? Ao, string Grid, string? Basemap,
     List<SentPoint> Points, List<SentZone> Zones, List<SentSection> Sections,
+    List<SentCoLeader>? CoLeaders = null,
     List<string>? Removed = null)
 {
     /// <summary>
@@ -100,7 +103,9 @@ public sealed record SentState(
             plan.AoBoundaryGeoJson, $"{plan.GridMode}|{plan.GridCellMeters}|{plan.GridOriginLatE7}|{plan.GridOriginLonE7}", plan.BasemapJson,
             [.. pois.Select(p => new SentPoint(p.Id, p.Name ?? p.Icon.ToString(), p.Icon.ToString(), p.LatE7, p.LonE7, p.RadiusM, Audience(p.AudienceScope, p.AudienceUnitId), p.AudienceScope == AudienceScope.Faction ? null : p.AudienceUnitId, p.IsObjective))],
             [.. zones.Select(z => new SentZone(z.Id, z.Label ?? z.Type.ToString(), z.Type.ToString(), z.PolygonJson, Audience(z.AudienceScope, z.AudienceUnitId)))],
-            [.. sections.Select(s => new SentSection(s.Id, s.PublishedTitle ?? s.Title, Hash($"{s.PublishedBodyMarkdown}|{s.PublishedAudience}"), s.PublishedAudience.ToString()))]);
+            [.. sections.Select(s => new SentSection(s.Id, s.PublishedTitle ?? s.Title, Hash($"{s.PublishedBodyMarkdown}|{s.PublishedAudience}"), s.PublishedAudience.ToString()))],
+            // Null in a baseline saved before #1292: there is nothing to compare with, so no co-leader change is shown for it.
+            await SendRosterRows.CoLeadersAsync(db, plan.Id, null, senderEmail, ct));
     }
 
     private static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..16];

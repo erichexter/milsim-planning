@@ -39,6 +39,7 @@ public static class SendDiff
     public static List<SendChange> Compute(SentState then, SentState now, string side)
     {
         var all = new List<SendChange>();
+        all.AddRange(CoLeaders(then, now, side));
         all.AddRange(Moves(then, now, side));
         all.AddRange(Ao(then, now, side));
         all.AddRange(Briefing(then, now));
@@ -66,18 +67,39 @@ public static class SendDiff
         {
             if (!before.TryGetValue(p.Email, out SentPlayer? was))
             {
+                // Taken off the co-leaders: the "co-leader removed" row lowers them to this player's role, so "added" would repeat it.
+                if (then.CoLeaders?.Any(c => c.Email == p.Email) == true) continue;
                 yield return new SendChange($"add:{p.Email}", "add", $"{p.Callsign} added to {side}", $"{Short(p.Unit)} · {RoleWord(p.Role)}. Added to {side}'s game.");
                 continue;
             }
             if (was.UnitId != p.UnitId)
                 yield return new SendChange($"move:{p.Email}", "move", $"{p.Callsign}: {Short(was.Unit)} → {Short(p.Unit)} ({side})",
-                    $"The move is made in {side}'s game. Players who move get a message.");
+                    $"The move is made in {side}'s game.");
             if (!string.Equals(was.Role, p.Role, StringComparison.Ordinal))
                 yield return new SendChange($"role:{p.Email}", "role", $"{p.Callsign}: {RoleWord(was.Role)} → {RoleWord(p.Role)}",
                     $"We read {side}'s roster in Tracking first and resend with their current unit and callsign, so only the role changes.");
             if (!string.Equals(was.Callsign, p.Callsign, StringComparison.Ordinal))
                 yield return new SendChange($"callsign:{p.Email}", "callsign", $"{was.Callsign} is now called {p.Callsign}", $"The new callsign goes to {side}'s game.");
         }
+    }
+
+    /// <summary>
+    /// Co-leader changes (#1292, review M7). Tracking holds a co-leader as a Faction leader, who can move players and end the
+    /// game, so an addition or a removal must reach it. Only a confirmed email counts, the same list the first send writes.
+    /// A baseline from before this had no list (null): it shows nothing, and the next send fills it in.
+    /// </summary>
+    private static IEnumerable<SendChange> CoLeaders(SentState then, SentState now, string side)
+    {
+        if (then.CoLeaders is null || now.CoLeaders is null) yield break;
+        HashSet<string> was = then.CoLeaders.Select(c => c.Email).ToHashSet(), here = now.CoLeaders.Select(c => c.Email).ToHashSet();
+        foreach (SentCoLeader c in now.CoLeaders.Where(c => !was.Contains(c.Email)))
+            yield return new SendChange($"coleaderAdd:{c.Email}", "coleaderAdd", $"{c.Name} added as co-leader",
+                $"They become a Faction leader in {side}'s game. They can then move players and end the game.");
+        foreach (SentCoLeader c in then.CoLeaders.Where(c => !here.Contains(c.Email)))
+            yield return new SendChange($"coleaderRemove:{c.Email}", "coleaderRemove", $"{c.Name} removed as co-leader",
+                now.Players.Any(p => p.Email == c.Email)
+                    ? $"They stay in {side}'s game at their player role. They lose the Faction leader role."
+                    : $"They are removed from {side}'s game (revoked), as they are not on the roster.");
     }
 
     private static IEnumerable<SendChange> Removals(SentState then, SentState now, string side)
@@ -102,7 +124,7 @@ public static class SendDiff
         string day(DateOnly d) => d.ToString("ddd MMM d", CultureInfo.InvariantCulture);
         string at = now.StartsAt is { } t ? t.ToString("HH:mm", CultureInfo.InvariantCulture) : "";
         yield return new SendChange("start", "start", $"Start moved: {day(then.StartsOn!.Value)} → {day(now.StartsOn!.Value)}, {at}",
-            $"{side}'s game is rescheduled; its walk-up code moves with it. We offer an announcement draft.");
+            $"{side}'s game is rescheduled; its walk-up code moves with it.");
     }
 
     // ── The AO ──────────────────────────────────────────────────────────────────────────────────
