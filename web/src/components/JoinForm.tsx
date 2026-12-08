@@ -64,7 +64,7 @@ export function JoinForm({ slug, sideName, isOpen, invitedBy }: Props) {
 
   return (
     <form className="mt-4 flex flex-col gap-4" onSubmit={(e) => void submit(e)} data-testid="join-form-fields">
-      <fieldset className="flex flex-col gap-3" disabled={busy}>
+      <fieldset className="flex min-w-0 flex-col gap-3" disabled={busy}>
         <legend className="text-xs font-semibold uppercase tracking-wide text-muted">
           1 Your BLUFOR account
         </legend>
@@ -92,7 +92,7 @@ export function JoinForm({ slug, sideName, isOpen, invitedBy }: Props) {
         </p>
       </fieldset>
 
-      <fieldset className="flex flex-col gap-3" disabled={busy}>
+      <fieldset className="flex min-w-0 flex-col gap-3" disabled={busy}>
         <legend className="text-xs font-semibold uppercase tracking-wide text-muted">
           2 For {sideName}
         </legend>

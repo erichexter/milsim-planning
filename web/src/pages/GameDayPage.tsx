@@ -138,7 +138,7 @@ export function GameDayPage() {
         </>
       ) : (
         <>
-          <div className="mt-5 grid grid-cols-3 gap-3" data-testid="counts">
+          <div className="mt-5 grid grid-cols-1 gap-3 min-[400px]:grid-cols-3" data-testid="counts">
             <Stat label="Checked in" n={v.checkedIn} cls="text-ok" id="count-checked-in" />
             <Stat label="Not checked in" n={v.notCheckedIn} cls="text-warn" id="count-not-checked-in" />
             <Stat label="Walk-ups by code" n={v.walkUps} cls="text-link" id="count-walk-ups" />
