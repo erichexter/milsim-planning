@@ -70,11 +70,29 @@ describe('S04: Faction settings, Danger zone (#1068)', () => {
     expect(await within(dialog).findByText(/does not let you end this game/)).toBeInTheDocument()
   })
 
-  it('turns delete off, with the reason, for a side that was sent', async () => {
-    mount()
+  it('turns delete off, with the reason, for a side that is in Tracking', async () => {
+    mount({ ...VIEW, deleteBlockedReason: 'This side is in BLUFOR Tracking. Withdraw it first, then delete the plan.' })
     const card = await screen.findByTestId('delete-card')
     expect(within(card).getByRole('button', { name: /delete plan/i })).toBeDisabled()
-    expect(within(card).getByTestId('delete-reason')).toHaveTextContent('Withdraw it instead')
+    expect(within(card).getByTestId('delete-reason')).toHaveTextContent('Withdraw it first')
+  })
+
+  it('offers delete for a plan with players, says what goes, and sends the typed name', async () => {
+    const spy = mount(
+      { ...VIEW, state: 'notSent', canWithdraw: false, canDelete: true, deleteBlockedReason: null, players: 164 },
+      { 'DELETE /plan/api/plans/p1?confirmName=raven': () => new Response(null, { status: 204 }), 'GET /plan/api/plans': () => json([]) },
+    )
+    const card = await screen.findByTestId('delete-card')
+    expect(within(card).getByTestId('delete-reason')).toHaveTextContent(/164 players.*roster.*uploaded files.*14 days/)
+    await userEvent.click(within(card).getByRole('button', { name: /delete plan/i }))
+    const dialog = await screen.findByTestId('danger-dialog')
+    const go = within(dialog).getAllByRole('button', { name: /delete plan/i }).at(-1)!
+    expect(go).toBeDisabled()
+    await userEvent.type(within(dialog).getByLabelText('Side name'), 'raven')
+    await userEvent.click(go)
+    const call = spy.mock.calls.find(([, i]) => i?.method === 'DELETE')!
+    expect(String(call[0])).toContain('/plans/')
+    expect(String(call[0])).toContain('?confirmName=raven')
   })
 
   it('offers delete for an empty plan, and nothing to withdraw', async () => {
