@@ -69,7 +69,7 @@ export function AccountSettingsPage() {
         <p className="mb-0 mt-2 text-[15px] text-muted">One BLUFOR account for Planning and Tracking. Changes here apply to both.</p>
 
         {account.isError && <LoadError error={account.error} onRetry={() => account.refetch()} what="Your account did not load" />}
-        {account.isPending && <div className="skeleton mt-6 h-64 w-full rounded-[12px]" aria-label="Loading your account" />}
+        {account.isPending && <div className="skeleton mt-6 h-64 w-full rounded-card" aria-label="Loading your account" />}
 
         {a && name !== null && (
           <>
@@ -133,7 +133,7 @@ export function AccountSettingsPage() {
               </div>
               <Link
                 to={`/reset-password?email=${encodeURIComponent(a.email)}`}
-                className="inline-flex h-10 items-center rounded-[8px] border border-line bg-panel px-5 text-[15px] font-semibold text-fg no-underline hover:bg-raised"
+                className="inline-flex h-10 items-center rounded-control border border-line bg-panel px-5 text-[15px] font-semibold text-fg no-underline hover:bg-raised"
               >
                 Change password
               </Link>

@@ -40,7 +40,7 @@ export function PlanBillingPage() {
         <h2 className="mb-0 mt-8 text-[17px] font-semibold">This year</h2>
 
         {billing.isError && <LoadError error={billing.error} onRetry={() => billing.refetch()} what="Your summary did not load" />}
-        {billing.isPending && <div className="skeleton mt-3 h-28 w-full rounded-[12px]" aria-label="Loading your summary" />}
+        {billing.isPending && <div className="skeleton mt-3 h-28 w-full rounded-card" aria-label="Loading your summary" />}
 
         {b && (
           <div className="mt-3 grid gap-4 sm:grid-cols-3">

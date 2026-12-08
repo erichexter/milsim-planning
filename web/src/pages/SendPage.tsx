@@ -145,7 +145,7 @@ function SendCheckPage({ planId }: { planId: string }) {
                 const Icon = PREVIEW_ICON[p.key] ?? Info
                 return (
                   <li key={p.key} className="flex gap-3 border-t border-line py-3 first:border-t-0 first:pt-0">
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[8px] bg-raised text-fg">
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-control bg-raised text-fg">
                       <Icon size={18} aria-hidden />
                     </span>
                     <div>
@@ -214,7 +214,7 @@ function ConfirmSend({ planId, check, into, when, onClose }: { planId: string; c
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 px-4 py-10">
-      <div role="dialog" aria-modal="true" aria-labelledby="g02-title" className="w-full max-w-[640px] rounded-[14px] border border-line bg-panel p-6" data-testid="confirm-dialog">
+      <div role="dialog" aria-modal="true" aria-labelledby="g02-title" className="w-full max-w-[640px] rounded-dialog border border-line bg-panel p-6" data-testid="confirm-dialog">
         <div className="flex items-start justify-between gap-4">
           <h2 id="g02-title" className="m-0 text-[22px] font-bold">{later ? `Send ${side} on ${evening ?? 'the evening before'}?` : `Send ${side} now?`}</h2>
           <button type="button" onClick={onClose} aria-label="Close" className="text-muted hover:text-fg">
@@ -321,7 +321,7 @@ function MergePanel({ planId, game }: { planId: string; game: OwnedGame }) {
         {open ? 'Hide the roster merge' : 'Preview the roster merge'}
       </button>
       {open && (
-        <div className="mt-2 rounded-lg border border-line p-3 text-[14px]" data-testid={`merge-${game.id}`} aria-live="polite">
+        <div className="mt-2 rounded-control border border-line p-3 text-[14px]" data-testid={`merge-${game.id}`} aria-live="polite">
           {merge.isLoading && <p className="m-0 text-muted">Reading the game in Tracking.</p>}
           {merge.isError && <p className="m-0 text-muted">The roster of that game could not be read. Try again in a moment.</p>}
           {m && (
@@ -508,7 +508,7 @@ function SendProgress({ planId, job }: { planId: string; job: SendJobView }) {
       <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_300px]">
         <Card className={cn('p-5 md:p-6', job.state === 'stopped' && 'border-warn')} data-testid="send-card" data-state={job.state}>
           <div className="flex gap-4">
-            <div className={cn('grid h-12 w-12 shrink-0 place-items-center rounded-[10px]', job.state === 'stopped' ? 'bg-warn-bg text-warn' : job.state === 'done' ? 'bg-ok-bg text-ok' : 'bg-raised text-link')}>
+            <div className={cn('grid h-12 w-12 shrink-0 place-items-center rounded-note', job.state === 'stopped' ? 'bg-warn-bg text-warn' : job.state === 'done' ? 'bg-ok-bg text-ok' : 'bg-raised text-link')}>
               {job.state === 'stopped' ? <AlertTriangle size={24} aria-hidden /> : job.state === 'done' ? <Check size={24} aria-hidden /> : <RotateCw size={24} className="animate-spin" aria-hidden />}
             </div>
             <div>
@@ -595,11 +595,11 @@ function ScheduledSend({ planId, job, schedule, side }: { planId: string; job: S
   return (
     <main className="mx-auto w-full max-w-[1120px] px-4 pb-16 pt-6 md:px-6 md:pt-8" data-testid="send-scheduled">
       {held && (
-        <div className="mb-5 flex items-center gap-3 rounded-[10px] border border-warn bg-warn-bg px-4 py-3 text-[14.5px]" role="status" data-testid="hold-banner">
+        <div className="mb-5 flex items-center gap-3 rounded-note border border-warn bg-warn-bg px-4 py-3 text-[14.5px]" role="status" data-testid="hold-banner">
           <Hourglass size={18} className="shrink-0 text-warn" aria-hidden />
           <span className="flex-1 font-semibold">On hold: {schedule.holdReason}</span>
           {!needsSender && schedule.holdRow && (
-            <Link to={`/plans/${planId}/${schedule.holdRow === 'tileTest' ? 'map' : 'send'}`} className="rounded-[8px] bg-link px-4 py-1.5 text-[14px] font-bold text-ink no-underline">
+            <Link to={`/plans/${planId}/${schedule.holdRow === 'tileTest' ? 'map' : 'send'}`} className="rounded-control bg-link px-4 py-1.5 text-[14px] font-bold text-ink no-underline">
               Fix it
             </Link>
           )}
@@ -617,7 +617,7 @@ function ScheduledSend({ planId, job, schedule, side }: { planId: string; job: S
         {schedule.remindPlayers && <p className="m-0 mt-2 text-[13.5px] text-muted">A reminder to download the map goes to players at 20:00 the night before.</p>}
 
         {held && (
-          <div className="mt-4 rounded-[10px] border border-err bg-err-bg p-3.5 text-[14px]" data-testid="hold-detail">
+          <div className="mt-4 rounded-note border border-err bg-err-bg p-3.5 text-[14px]" data-testid="hold-detail">
             <div className="font-semibold">{needsSender ? 'The send needs its sender' : 'A required check failed'}</div>
             <div className="mt-1 text-muted">{needsSender ? 'It runs with the sender’s own Tracking access. The sender confirms below.' : 'The send goes on by itself when the check passes again. We emailed the sender.'}</div>
           </div>
@@ -627,7 +627,7 @@ function ScheduledSend({ planId, job, schedule, side }: { planId: string; job: S
           <div className="mt-4 flex flex-wrap items-end gap-3" data-testid="time-editor">
             <label className="text-[13.5px]">
               <span className="mb-1 block text-muted">New time (plan clock)</span>
-              <input type="datetime-local" value={picked} onChange={(e) => setPicked(e.target.value)} className="h-10 rounded-[8px] border border-control bg-ink px-3 text-[15px] text-fg" data-testid="time-input" />
+              <input type="datetime-local" value={picked} onChange={(e) => setPicked(e.target.value)} className="h-10 rounded-control border border-control bg-ink px-3 text-[15px] text-fg" data-testid="time-input" />
             </label>
             <Button disabled={busy || !picked} onClick={() => act(() => put<SendJobView>(`/plans/${planId}/send/schedule`, { when: picked }), 'The time did not change.')} data-testid="time-save">Save time</Button>
             <Button variant="ghost" disabled={busy} onClick={() => act(() => put<SendJobView>(`/plans/${planId}/send/schedule`, { when: 'evening' }), 'The time did not change.')}>The evening before</Button>

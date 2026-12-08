@@ -82,7 +82,7 @@ export function WelcomePage() {
             Not you? Undo (for 10 minutes)
           </button>
         ) : (
-          <div className="mt-3 flex flex-col gap-2 rounded-[10px] border border-line bg-ink p-3">
+          <div className="mt-3 flex flex-col gap-2 rounded-note border border-line bg-ink p-3">
             <p className="m-0 text-[14px]">Remove the account just made for {a?.email}? You can then sign in with your own email.</p>
             <div className="flex gap-2">
               <Button variant="danger" onClick={undo} disabled={busy || !online}>

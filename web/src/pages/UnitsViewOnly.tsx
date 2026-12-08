@@ -25,7 +25,7 @@ function SquadBlock({ squad }: { squad: UnitSquad }) {
   const count = squad.players.length
   const full = count >= SQUAD_SIZE
   return (
-    <div className="rounded-lg border border-line bg-raised/40 p-3" data-testid={`squad-${squad.id}`}>
+    <div className="rounded-control border border-line bg-raised/40 p-3" data-testid={`squad-${squad.id}`}>
       <header className="flex items-center justify-between">
         <h3 className="text-[14px] font-semibold text-fg">{squad.name}</h3>
         <span className="flex items-center gap-1.5 text-[12px]">
@@ -44,7 +44,7 @@ function SquadBlock({ squad }: { squad: UnitSquad }) {
               <span className="w-20 shrink-0 font-mono text-[12px] font-semibold uppercase tracking-wide text-fg">{p.callsign ?? '—'}</span>
               <span className="min-w-0 flex-1 truncate text-[13px] text-muted">{p.name}</span>
               {isRole(p, 'SquadLeader') && (
-                <span className="rounded bg-ok/15 px-1 text-[10px] font-bold uppercase text-ok">SL</span>
+                <span className="rounded-tag bg-ok/15 px-1 text-[10px] font-bold uppercase text-ok">SL</span>
               )}
             </li>
           ))}
@@ -67,7 +67,7 @@ function OtherUnit({ platoon }: { platoon: UnitPlatoon }) {
   const leader = leaderOf(platoon)
   const squads = platoon.squads.length
   return (
-    <details className="group rounded-lg border border-line" data-testid={`other-${platoon.id}`}>
+    <details className="group rounded-control border border-line" data-testid={`other-${platoon.id}`}>
       <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
         <ChevronRight size={16} className="shrink-0 text-muted transition-transform group-open:rotate-90" aria-hidden />
         <span className="min-w-0">

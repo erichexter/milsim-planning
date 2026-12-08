@@ -152,10 +152,10 @@ export function GameDayPage() {
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Search callsign or name"
                 aria-label="Search callsign or name"
-                className="w-full rounded-[8px] border border-line bg-bg py-2 pl-9 pr-3 text-[14px]"
+                className="w-full rounded-control border border-line bg-bg py-2 pl-9 pr-3 text-[14px]"
               />
             </label>
-            <select value={unit} onChange={(e) => setUnit(e.target.value)} aria-label="Squad" className="rounded-[8px] border border-line bg-bg px-3 py-2 text-[14px]">
+            <select value={unit} onChange={(e) => setUnit(e.target.value)} aria-label="Squad" className="rounded-control border border-line bg-bg px-3 py-2 text-[14px]">
               <option value="">All squads</option>
               {units.map((u) => <option key={u} value={u}>{u}</option>)}
             </select>
@@ -199,24 +199,24 @@ export function GameDayPage() {
                           aria-label={`Actions for ${r.callsign}`}
                           aria-expanded={menu === key}
                           onClick={() => { setMenu(menu === key ? null : key); setResult(null) }}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] bg-transparent text-muted hover:bg-raised"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-control bg-transparent text-muted hover:bg-raised"
                         >
                           <MoreHorizontal size={18} aria-hidden />
                         </button>
                         {menu === key && (
-                          <div role="menu" className="absolute right-2 top-11 z-10 min-w-[220px] rounded-[8px] border border-line bg-raised p-1 shadow-lg">
+                          <div role="menu" className="absolute right-2 top-11 z-10 min-w-[220px] rounded-control border border-line bg-raised p-1 shadow-lg">
                             {r.playerId && (
                               <button
                                 role="menuitem"
                                 disabled={resend.isPending}
                                 onClick={() => { resend.mutate(r.playerId!); setMenu(null) }}
-                                className="block w-full rounded-[6px] bg-transparent px-3 py-2 text-left text-[14px] hover:bg-bg"
+                                className="block w-full rounded-chip bg-transparent px-3 py-2 text-left text-[14px] hover:bg-bg"
                               >
                                 Resend our email (Planning)
                               </button>
                             )}
                             {/* Same origin as Planning: Tracking web lives at /airsoft. */}
-                            <a role="menuitem" href="/airsoft/" className="block rounded-[6px] px-3 py-2 text-[14px] text-fg no-underline hover:bg-bg">Open in Tracking</a>
+                            <a role="menuitem" href="/airsoft/" className="block rounded-chip px-3 py-2 text-[14px] text-fg no-underline hover:bg-bg">Open in Tracking</a>
                           </div>
                         )}
                       </td>
@@ -254,7 +254,7 @@ function SquadLine({ q, busy, onResend, onMark }: { q: SquadCoverageRow; busy: b
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2 empty:hidden">
         {!q.covered && q.leaderPlayerId && (
-          <button disabled={busy} onClick={() => onResend(q.leaderPlayerId!)} className="rounded-[8px] border border-line bg-transparent px-3 py-1.5 text-[13px]">
+          <button disabled={busy} onClick={() => onResend(q.leaderPlayerId!)} className="rounded-control border border-line bg-transparent px-3 py-1.5 text-[13px]">
             Resend our email to {q.leader}
           </button>
         )}

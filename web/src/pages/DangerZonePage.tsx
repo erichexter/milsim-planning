@@ -167,13 +167,13 @@ function ConfirmDialog({
         aria-modal="true"
         aria-labelledby="danger-title"
         data-testid="danger-dialog"
-        className="fixed left-1/2 top-1/2 z-40 max-h-[90vh] w-[calc(100vw-24px)] max-w-[560px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[14px] border border-err-line bg-raised p-5 md:p-6"
+        className="fixed left-1/2 top-1/2 z-40 max-h-[90vh] w-[calc(100vw-24px)] max-w-[560px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-dialog border border-err-line bg-raised p-5 md:p-6"
       >
         <div className="flex items-start justify-between gap-3">
           <h2 id="danger-title" className="m-0 text-[20px] font-bold">
             {withdraw ? `Withdraw ${view.side}?` : `Delete ${view.side}’s plan?`}
           </h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="rounded-[8px] p-1 text-muted hover:text-fg"><X size={20} aria-hidden /></button>
+          <button type="button" onClick={onClose} aria-label="Close" className="rounded-control p-1 text-muted hover:text-fg"><X size={20} aria-hidden /></button>
         </div>
         <Note tone="error" className="mt-3">
           {withdraw
@@ -195,7 +195,7 @@ function ConfirmDialog({
                   onChange={(e) => setMessage(e.target.value)}
                   rows={4}
                   maxLength={2000}
-                  className="rounded-[10px] border border-line bg-panel p-3 text-[14px] text-fg"
+                  className="rounded-note border border-line bg-panel p-3 text-[14px] text-fg"
                 />
               </label>
             )}

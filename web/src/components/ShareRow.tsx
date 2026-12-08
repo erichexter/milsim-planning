@@ -116,7 +116,7 @@ export function ShareRow({ url, sideName, eventName, startsOn }: Props) {
         rows={4}
         /* GROWS TO FIT. At phone width the post wraps to six lines and a four row box clipped the
            last one, which is the link: the one line a leader most needs to see before sending. */
-        className="field-sizing-content w-full rounded-md border border-line bg-raised px-3 py-2 font-mono text-[12px] text-muted"
+        className="field-sizing-content w-full rounded-chip border border-line bg-raised px-3 py-2 font-mono text-[12px] text-muted"
       />
       <p className="text-[13px] text-muted">
         Each player claims their name from your list, or joins as new.

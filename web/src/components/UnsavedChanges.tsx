@@ -35,7 +35,7 @@ export function LeaveDialog({ blocker, what }: { blocker: ReturnType<typeof useB
         e.preventDefault()
         blocker.reset?.()
       }}
-      className="m-auto w-[calc(100vw-32px)] max-w-[520px] rounded-[14px] border border-line bg-panel p-6 text-fg shadow-2xl backdrop:bg-black/55"
+      className="m-auto w-[calc(100vw-32px)] max-w-[520px] rounded-dialog border border-line bg-panel p-6 text-fg shadow-2xl backdrop:bg-black/55"
     >
       {open && (
         <>
