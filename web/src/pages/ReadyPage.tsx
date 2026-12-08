@@ -70,7 +70,10 @@ export function ReadyPage() {
               type="button"
               onClick={() => void copy()}
               aria-label="Copy the join link"
-              className="shrink-0 rounded-chip p-1.5 text-muted hover:text-fg"
+              /* A TOUCH TARGET, not just an icon (#1084, M2 review M3; WCAG 2.2 2.5.8). 16 px of icon plus
+                 padding was 28 px square. 32 px with a mouse (the rule asks for 24), 44 px on a phone,
+                 the same as the E04 copy button. */
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-chip text-muted hover:bg-raised hover:text-fg md:h-8 md:w-8"
             >
               {copied ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}
             </button>

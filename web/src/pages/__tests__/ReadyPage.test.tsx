@@ -53,6 +53,16 @@ describe('C04, "Raven is ready" (#1008)', () => {
     expect(screen.getByTestId('share-text')).toBeInTheDocument()
   })
 
+  it('gives the copy icon a 44 px touch target on a phone and 32 px with a mouse (M2 review M3)', async () => {
+    /* #1084 names the C04 copy icon. A 16-px icon with p-1.5 was 28 px square. happy-dom has no layout,
+     * so this reads the size classes; the E04 copy button uses the same ones. */
+    mount()
+    const copy = await screen.findByRole('button', { name: 'Copy the join link' })
+    const cls = copy.className.split(/\s+/)
+    expect(cls).toEqual(expect.arrayContaining(['h-11', 'w-11', 'md:h-8', 'md:w-8']))
+    expect(cls).not.toContain('p-1.5')
+  })
+
   it('says a closed link is closed', async () => {
     mount({ ...RECRUITING, isOpen: false })
     expect(await screen.findByTestId('ready-summary')).toHaveTextContent('your link is closed')

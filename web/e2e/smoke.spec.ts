@@ -591,6 +591,57 @@ test('X01: a draft typed offline is kept, and comes back after a reload', async 
   await page.evaluate(() => localStorage.removeItem('blufor_draft:account.name'))
 })
 
+/* X01, M2 review M1: the offline banner is ON TOP of an open "Leave without saving?" dialog.
+ *
+ * That dialog is a native modal <dialog>. It and its ::backdrop are in the browser's top layer, and no
+ * z-index on the page can paint above it. So the page banner sat under the backdrop at 3.48:1. Only a
+ * real browser has a top layer, so this test is here and not in vitest.
+ *
+ * It asks the browser what is painted at the centre of the banner. Under the backdrop the answer is the
+ * <dialog> (the backdrop hit-tests as the dialog), not the banner. Then it measures the contrast of the
+ * element that is on top. The 4.5:1 floor is WCAG 1.4.3 for the 14-px text.
+ */
+test('X01: the offline banner is on top of an open dialog, and readable', async ({ page, context }) => {
+  await signIn(page, BARON.email, BARON.password)
+  await expect(page.getByText('Sides I lead')).toBeVisible()
+  await page.goto('/plan/settings/account')
+  await page.getByLabel('Name').fill('Chris Tan (BARON, leave test)')
+  await context.setOffline(true)
+  const pageBanner = page.getByText(/You are offline. Reconnect to keep editing/).first()
+  await expect(pageBanner).toBeVisible()
+  const box = (await pageBanner.boundingBox())!
+
+  // What is painted at the banner's centre, and its contrast. The probe runs in the page.
+  const probe = () => page.evaluate(([x, y]) => {
+    const hit = document.elementFromPoint(x, y)
+    const status = hit?.closest('[role="status"]') as HTMLElement | null
+    if (!status) return { hit: hit?.tagName ?? null, text: null, ratio: 0 }
+    const rgb = (c: string) => (c.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number)
+    const lum = (c: string) => {
+      const [r, g, b] = rgb(c).map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 })
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    const text = status.querySelector('span') as HTMLElement
+    const a = lum(getComputedStyle(text).color), b = lum(getComputedStyle(status).backgroundColor)
+    return { hit: hit!.tagName, text: status.textContent, ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) }
+  }, [box.x + box.width / 2, box.y + box.height / 2] as [number, number])
+
+  // Control: with no dialog open, the probe finds the banner at full contrast.
+  const before = await probe()
+  expect(before.text, `with no dialog the probe must find the banner; it found <${before.hit}>`).toMatch(/You are offline/)
+  expect(before.ratio).toBeGreaterThanOrEqual(4.5)
+
+  await page.getByRole('link', { name: 'My plans' }).click()
+  await expect(page.getByText('Leave without saving?')).toBeVisible()
+  const onTop = await probe()
+  expect(onTop.text, `the banner must be painted on top of the dialog backdrop; the top element was <${onTop.hit}>`).toMatch(/You are offline/)
+  expect(onTop.ratio, 'banner text contrast on top of the open dialog').toBeGreaterThanOrEqual(4.5)
+
+  await page.getByRole('button', { name: 'Stay on page' }).click()
+  await context.setOffline(false)
+  await page.evaluate(() => localStorage.removeItem('blufor_draft:account.name'))
+})
+
 /* MP2, the map editor (#1028): a draw test against the real stack. It draws the AO with the
  * vendored Tracking editor, places a point, and reads both back through Planning's API, so the
  * editor, the adapter, the CSP and the tables are all in the path. Tiles may not load in CI (they
@@ -637,6 +688,48 @@ test.describe('MP2 draw', () => {
     await expect.poll(async () => ((await read('pois')).pois as unknown[]).length).toBe(poisBefore + 1)
 
     expect(cspErrors, 'the editor must run under Planning\'s CSP').toEqual([])
+  })
+})
+
+/* M2 review M2: a half-drawn route is not lost when the leader leaves with Done while offline, or
+ * reloads. The editor keeps the open draw on the device (lib/mapDraft.ts). Vitest covers each path
+ * with a fake map; this one uses real MapLibre clicks and a real reload. */
+test.describe('MP2 draft', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  test('a half-drawn route survives Done while offline, and a reload', async ({ page, context }) => {
+    await signIn(page, BARON.email, BARON.password)
+    await expect(page.getByRole('heading', { name: 'My plans' })).toBeVisible()
+    const planId = await page.evaluate(async () => {
+      const token = window.localStorage.getItem('fc_token')
+      const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+      const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+      return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? null
+    })
+    expect(planId, 'BARON leads Raven in the fixture').not.toBeNull()
+
+    await page.goto(`/plan/plans/${planId}/map/edit`)
+    const map = page.locator('.editor-map canvas')
+    await expect(map).toBeVisible({ timeout: 20_000 })
+    await page.getByRole('button', { name: 'Draw route' }).click()
+    const box = (await map.boundingBox())!
+    await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.4)
+    await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.6)
+    await expect(page.getByText('Click waypoints (2). Finish to save (needs 2+).')).toBeVisible()
+
+    await context.setOffline(true)
+    await page.getByRole('link', { name: 'Done' }).click()
+    await expect(page).toHaveURL(new RegExp(`/plans/${planId}/map$`))
+    await context.setOffline(false)
+
+    await page.goto(`/plan/plans/${planId}/map/edit`)
+    await page.reload()
+    await expect(page.getByText('Your unfinished route is back. Finish it or cancel it.')).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByText('Click waypoints (2). Finish to save (needs 2+).')).toBeVisible()
+
+    // Leave nothing behind: Cancel drops the draft from the device.
+    await page.getByRole('button', { name: 'Cancel' }).first().click()
+    expect(await page.evaluate((k) => localStorage.getItem(k), `blufor_draft:map:${planId}`)).toBeNull()
   })
 })
 

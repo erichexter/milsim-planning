@@ -77,11 +77,21 @@ describe('Faction overview E01 (#1009)', () => {
     expect(readiness).not.toHaveTextContent('Radio')
   })
 
-  it('does not offer a live send button before Send to Tracking exists', async () => {
+  it('points staff at the send, and never says the send is not built (M2 review M4)', async () => {
     mount()
     const readiness = await screen.findByTestId('readiness')
-    expect(readiness).toHaveTextContent(/Send to Tracking opens in a later update/i)
-    expect(within(readiness).queryByRole('button', { name: /review and send/i })).not.toBeInTheDocument()
+    // The send shipped in G01 (#1050). The landing page shows this card, so a stale line is a false claim.
+    expect(readiness).not.toHaveTextContent(/later update/i)
+    const send = within(readiness).getByRole('link', { name: 'Check and send Raven to Tracking' })
+    expect(send).toHaveAttribute('href', '/plans/p1/send')
+  })
+
+  it('gives a unit leader the send line as text, not a link they cannot use', async () => {
+    mount({ ...OVERVIEW, myRole: 'squadLeader' })
+    const readiness = await screen.findByTestId('readiness')
+    expect(readiness).not.toHaveTextContent(/later update/i)
+    expect(readiness).toHaveTextContent('The faction leader sends Raven to Tracking.')
+    expect(within(readiness).queryByRole('link', { name: /send/i })).not.toBeInTheDocument()
   })
 
   it('lists the leaders and offers Manage to a leader', async () => {

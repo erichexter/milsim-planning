@@ -51,7 +51,7 @@ export function OverviewPage() {
       </div>
 
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[1fr_340px] [&>*]:min-w-0">
-        <Readiness view={view} />
+        <Readiness view={view} isStaff={isStaff} />
         <div className="flex flex-col gap-4">
           <Leaders view={view} isStaff={isStaff} />
           <RecentActivity items={view.activity} />
@@ -173,7 +173,7 @@ const READINESS_ICON: Record<string, LucideIcon> = {
   radio: Mail,
 }
 
-function Readiness({ view }: { view: OverviewView }) {
+function Readiness({ view, isStaff }: { view: OverviewView; isStaff: boolean }) {
   const f = view.facts
   const todo = view.readiness.filter((r) => r.state !== 'ok').length
   return (
@@ -189,12 +189,19 @@ function Readiness({ view }: { view: OverviewView }) {
         ))}
       </ul>
 
-      {/* Send to Tracking is a later milestone (#1009): show the summary, not a button that does nothing. */}
-      <div className="mt-4 flex items-center gap-2 rounded-note border border-line bg-raised/50 px-3.5 py-2.5 text-[13px] text-muted">
+      {/* The send is built (G01, #1050), so this line points at it (M2 review M4). The old copy said "Send to
+       * Tracking opens in a later update", which was false, and the landing page shows this card. Only staff
+       * can send (routes.tsx: RequireStaff on send), so a unit leader gets text, not a link they cannot use. */}
+      <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-note border border-line bg-raised/50 px-3.5 py-2.5 text-[13px] text-muted" data-testid="readiness-send">
         <AlertTriangle size={15} aria-hidden className="shrink-0 text-muted" />
-        {todo === 0
-          ? 'Every item is ready. Send to Tracking opens in a later update.'
-          : `${todo} item${todo === 1 ? '' : 's'} still to do. Send to Tracking opens in a later update.`}
+        <span>{todo === 0 ? 'Every item is ready.' : `${todo} item${todo === 1 ? '' : 's'} still to do.`}</span>
+        {isStaff ? (
+          <Link to={`/plans/${view.planId}/send`} className="font-semibold text-link hover:underline">
+            Check and send {f.shortName} to Tracking
+          </Link>
+        ) : (
+          <span>The faction leader sends {f.shortName} to Tracking.</span>
+        )}
       </div>
     </Card>
   )

@@ -60,7 +60,7 @@ export function MapEditorPage() {
       {!online && (
         <div role="status" data-testid="map-paused" className="flex items-center gap-3 border-b border-warn-line bg-warn-bg px-4 py-2.5 text-[14px] text-fg md:px-6">
           <WifiOff size={18} aria-hidden className="shrink-0 text-warn" />
-          <span>Map editing is paused while you are offline. Everything you saved is safe, and a shape you were drawing stays on the map. Reconnect to carry on.</span>
+          <span>Map editing is paused while you are offline. Everything you saved is safe. A shape you were drawing is kept on this device, even if you leave this page. Reconnect to carry on.</span>
         </div>
       )}
       {/* While offline the editor is inert: no clicks, keys or focus reach it, so nothing starts a save
