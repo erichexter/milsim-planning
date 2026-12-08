@@ -440,12 +440,36 @@ function SendProgress({ planId, job }: { planId: string; job: SendJobView }) {
     }
   }
 
+  /* AN UPDATE IS NOT A FIRST SEND (#1290, M8). Its parts may already have moved players in Tracking, and no invite or
+   * first order is waiting, so "Players have not been told yet" is false for it. It also has a way out: drop it. */
+  const update = job.kind === 'update'
+  const partsIn = job.steps.filter((s) => s.state === 'done').length
+  async function drop() {
+    setError(null)
+    setBusy(true)
+    try {
+      await del(`/plans/${planId}/send/update`)
+      qc.setQueryData(['send-job', planId], null)
+      qc.invalidateQueries({ queryKey: ['send-changes', planId] })
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'The update was not dropped. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const heading =
-    job.state === 'stopped' ? `${failed === 1 ? '1 part' : `${failed} parts`} did not arrive. Players have not been told yet.`
+    update && job.state === 'stopped' ? `${partsIn} of ${job.steps.length} parts are in. The rest is not sent.`
+    : update && job.state === 'done' ? `The changes are in ${side}'s game.`
+    : job.state === 'stopped' ? `${failed === 1 ? '1 part' : `${failed} parts`} did not arrive. Players have not been told yet.`
     : job.state === 'done' ? `${side} is in BLUFOR Tracking.`
     : `Sending ${side} to BLUFOR Tracking…`
   const sub =
-    job.state === 'stopped'
+    update && job.state === 'stopped'
+      ? job.mine
+        ? 'Retry, or leave it. Parts that arrived stay in Tracking. Nothing is made twice.'
+        : `${job.senderName}'s update stopped. ${job.senderName} can retry it${job.canDrop ? ', or you can drop it' : ''}.`
+      : job.state === 'stopped'
       ? job.mine
         ? 'Retry the failed part. The invites and the first order go out when every part is in; no game is created twice.'
         : `${job.senderName}'s send stopped on a part that did not arrive. ${job.senderName} can retry it.`
@@ -482,8 +506,14 @@ function SendProgress({ planId, job }: { planId: string; job: SendJobView }) {
                   <RotateCw size={16} aria-hidden /> Retry the failed part
                 </Button>
               )}
+              {job.canDrop && (
+                <Button variant="ghost" onClick={drop} disabled={busy} data-testid="drop-update">Drop this update</Button>
+              )}
               <span className="text-[13.5px] text-muted">
-                {job.canRetry ? 'Players have not seen anything yet, so they do not need to download again.' : 'Only the person who started the send can retry it, because it runs as them.'}
+                {!job.canRetry
+                  ? 'Only the person who started the send can retry it, because it runs as them.'
+                  : update ? 'Dropping it frees the send lock. The changes stay on the list.'
+                  : 'Players have not seen anything yet, so they do not need to download again.'}
               </span>
             </div>
           )}

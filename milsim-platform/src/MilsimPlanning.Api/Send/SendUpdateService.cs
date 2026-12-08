@@ -73,7 +73,9 @@ public sealed class SendUpdateService(
             SentState now = await SentState.BuildAsync(db, plan, then.SenderEmail, ct);
             return new UpdateReview(true, null, SendUpdatePlan.FindConflicts(then, now, roster, last.SenderWireId is { } w ? (uint)w : null));
         }
-        catch (TrackingApiException)
+        // A refusal (TrackingApiException) and a 5xx, a timeout or a dropped line (TrackingUnavailableException) both mean
+        // Tracking could not be read. Catching only the first left the dialog with every move ticked and no note (#1290, M10).
+        catch (Exception ex) when (ex is TrackingApiException or TrackingUnavailableException && !ct.IsCancellationRequested)
         {
             return new UpdateReview(false, "Tracking did not answer, so field moves cannot be checked now. The send checks again before it writes.", []);
         }

@@ -726,6 +726,10 @@ export interface SendJobView {
   /** The caller started it. Only the sender may retry: the send runs as them. */
   mine: boolean
   canRetry: boolean
+  /** 'send' is the first send; 'update' is "Send changes" after it (#1290). The words differ: an update has no invite or first order waiting. */
+  kind: 'send' | 'update'
+  /** A stopped update the caller (its sender or the faction leader) may drop. */
+  canDrop: boolean
   senderName: string
   error: string | null
   steps: SendStepView[]

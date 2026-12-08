@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ACCOUNT, DEFAULT_OVERVIEW, json, renderAt, routeFetch } from '@/test/render'
 import { saveTokens } from '@/lib/session'
@@ -177,7 +177,7 @@ describe('G01: the send check and preview (#1050)', () => {
 })
 
 const JOB: SendJobView = {
-  id: 'j1', state: 'stopped', mine: true, canRetry: true, senderName: 'BARON', error: 'Timed out.',
+  id: 'j1', state: 'stopped', mine: true, canRetry: true, kind: 'send', canDrop: false, senderName: 'BARON', error: 'Timed out.',
   steps: [
     { key: 'game', title: 'Game and co-leaders', state: 'done', detail: 'OP: KESTREL RIDGE · Raven; you and ATLAS added', error: null },
     { key: 'units', title: 'Units and roster', state: 'done', detail: '5 platoons, 14 squads · 164 players', error: null },
@@ -415,5 +415,36 @@ describe('G02b: a scheduled send, and on hold (#1054)', () => {
     await userEvent.click(within(group).getByRole('radio', { name: /Leaders only/ }))
     expect(saved).toEqual(['put'])
     expect(await within(group).findByRole('radio', { name: /Leaders only/ })).toBeChecked()
+  })
+})
+
+describe('G04: a stopped update uses update words and has a way out (#1290)', () => {
+  const UPDATE: SendJobView = { ...JOB, kind: 'update', canDrop: true, steps: JOB.steps.slice(0, 4) }
+
+  it('does not say players have not been told, and counts the parts that are in', async () => {
+    showJob(UPDATE)
+    expect(await screen.findByTestId('send-heading')).toHaveTextContent('3 of 4 parts are in. The rest is not sent.')
+    expect(screen.getByTestId('send-sub')).toHaveTextContent('Retry, or leave it.')
+    expect(screen.getByTestId('send-card')).not.toHaveTextContent('Players have not')
+    expect(screen.getByTestId('send-card')).not.toHaveTextContent('first order go out')
+  })
+
+  it('keeps the first-send words for a first send (control)', async () => {
+    showJob(JOB)
+    expect(await screen.findByTestId('send-heading')).toHaveTextContent('Players have not been told yet.')
+    expect(screen.queryByTestId('drop-update')).not.toBeInTheDocument()
+  })
+
+  it('drops the update and shows no job', async () => {
+    const spy = showJob(UPDATE, { 'DELETE /plan/api/plans/p1/send/update': () => new Response(null, { status: 204 }) })
+    await userEvent.click(await screen.findByRole('button', { name: 'Drop this update' }))
+    await waitFor(() => expect(spy.mock.calls.some(([u, init]) => String(u).endsWith('/send/update') && init?.method === 'DELETE')).toBe(true))
+    await waitFor(() => expect(screen.queryByTestId('send-card')).not.toBeInTheDocument())
+  })
+
+  it('offers no drop to someone who may not drop it', async () => {
+    showJob({ ...UPDATE, mine: false, canRetry: false, canDrop: false })
+    await screen.findByTestId('send-heading')
+    expect(screen.queryByRole('button', { name: 'Drop this update' })).not.toBeInTheDocument()
   })
 })
