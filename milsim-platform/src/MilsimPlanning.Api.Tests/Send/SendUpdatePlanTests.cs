@@ -135,7 +135,7 @@ public class SendUpdatePlanTests
         UpdateActions gone = SendUpdatePlan.Compute(then, State(), [M(2, "SAM", "1st"), M(3, "KAI", "1st", revoked: true)], 1,
             ["remove:sam@example.com", "remove:kai@example.com"], NoChoices);
         gone.Revokes.Should().Equal([(2u, "SAM")]);
-        gone.Done.Should().Contain(["remove:sam@example.com", "remove:kai@example.com"], "Tracking already agrees about KAI");
+        gone.Done.Should().Contain(["remove:sam@example.com", "gone:kai@example.com"], "Tracking already agrees about KAI, but the removal was not Planning's, so it settles as gone");
         gone.Rows.Should().BeEmpty();
     }
 
@@ -179,5 +179,44 @@ public class SendUpdatePlanTests
         UpdateActions a = SendUpdatePlan.Compute(then, now, roster, 1, ["remove:baron@example.com", "remove:walkup@example.com"], NoChoices);
         a.Revokes.Should().BeEmpty();
         a.Done.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_ticked_add_for_a_removed_player_unrevokes_and_sends_the_row_but_other_changes_do_not()
+    {
+        SentState then = State() with { Removed = ["sam@example.com"] }, now = State(P("SAM", "1st", Viper));
+        IReadOnlyList<TrackingMember> roster = [M(1, "BARON", "1st", "FactionLeader"), M(2, "SAM", "1st", revoked: true)];
+        UpdateActions a = SendUpdatePlan.Compute(then, now, roster, 1, ["add:sam@example.com"], NoChoices);
+        a.Restores.Should().Equal([(2u, "SAM")]);
+
+        // The control: the same add when Planning did not send the removal (a marshal did) un-revokes nobody and sends no row.
+        UpdateActions field = SendUpdatePlan.Compute(State(), now, roster, 1, ["add:sam@example.com"], NoChoices);
+        field.Restores.Should().BeEmpty();
+        field.Rows.Should().BeEmpty();
+        field.Done.Should().BeEmpty("the row stays on the list");
+        field.Notes.Should().ContainSingle().Which.Should().Contain(SendUpdatePlan.FieldRemoval);
+        a.Rows.Should().ContainSingle().Which.Callsign.Should().Be("SAM");
+        a.Done.Should().Contain("add:sam@example.com");
+
+        // A callsign change for the same removed player does neither.
+        SentState was = State(P("SAM", "1st", Viper)), renamed = State(P("SAM2", "1st", Viper));
+        UpdateActions c = SendUpdatePlan.Compute(was, renamed, roster, 1, ["callsign:sam@example.com"], NoChoices);
+        c.Restores.Should().BeEmpty();
+        c.Rows.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Settling_a_new_point_adds_only_that_point_and_keeps_a_greyed_one_as_it_was()
+    {
+        Guid rally = Guid.NewGuid(), water = Guid.NewGuid();
+        SentPoint oldRally = new(rally, "Rally point", "Rally", 1, 1, 0, "Faction", null, false);
+        SentPoint movedRally = oldRally with { LatE7 = 2 }, newWater = new(water, "Water point", "Rally", 3, 3, 0, "Faction", null, false);
+        SentState then = State() with { Points = [oldRally] }, now = State() with { Points = [movedRally, newWater] };
+
+        SentState settled = SendUpdatePlan.Settle(then, now, [$"point:{water}"]);
+
+        settled.Points.Should().BeEquivalentTo([oldRally, newWater], "the moved point keeps its old record, so its greyed row stays on the list");
+        // The control: the old whole-area key still takes everything, which is the bug if an update uses it.
+        SendUpdatePlan.Settle(then, now, [SendUpdatePlan.AreaPoints]).Points.Should().Contain(movedRally);
     }
 }

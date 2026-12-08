@@ -275,6 +275,9 @@ public sealed class FakeTrackingGame
         Match rv = Regex.Match(rest, @"^/members/(?<w>\d+)/revoke$");
         if (method == "POST" && rv.Success) return Revoke(g, int.Parse(rv.Groups["w"].Value), body);
 
+        Match ur = Regex.Match(rest, @"^/members/(?<w>\d+)/unrevoke$");
+        if (method == "POST" && ur.Success) return Unrevoke(g, int.Parse(ur.Groups["w"].Value));
+
         Match rr = Regex.Match(rest, @"^/members/(?<w>\d+)/role$");
         if (method == "PUT" && rr.Success) return SetRole(g, int.Parse(rr.Groups["w"].Value), body);
 
@@ -505,6 +508,16 @@ public sealed class FakeTrackingGame
         m.Revoked = true;
         string? reason = JsonDocument.Parse(body).RootElement.TryGetProperty("reason", out JsonElement r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null;
         return Json(200, new { wireId = m.Wire, revokedAt = DateTimeOffset.UtcNow, reason });
+    }
+
+    /// <summary>Tracking's unrevoke (EventAccess.cs, NeedsAdmin): clears the removal. A member who is not removed is a 409.</summary>
+    private HttpResponseMessage Unrevoke(Game g, int wire)
+    {
+        Member? m = g.Members.FirstOrDefault(x => x.Wire == wire);
+        if (m is null) return new HttpResponseMessage(HttpStatusCode.NotFound);
+        if (!m.Revoked) return Json(409, new { error = "Not removed." });
+        m.Revoked = false;
+        return Json(200, MemberJson(m));
     }
 
     private object Ao(Game g) => new { boundary = g.Boundary, grid = g.Grid, basemap = g.Basemap };

@@ -53,6 +53,8 @@ public interface ITrackingApi
     Task<TrackingRosterResult> ImportRosterAsync(TrackingToken token, Guid eventId, IReadOnlyList<TrackingRosterRow> rows, CancellationToken ct);
     Task<IReadOnlyList<TrackingMember>> GetRosterAsync(TrackingToken token, Guid eventId, CancellationToken ct);
     Task<TrackingRevoked> RevokeMemberAsync(TrackingToken token, Guid eventId, uint memberWireId, string? reason, CancellationToken ct);
+    /// <summary>Takes a removal back (#1291). Needs the game's admin, which the sender is. A member who is not revoked is a 409.</summary>
+    Task UnrevokeMemberAsync(TrackingToken token, Guid eventId, uint memberWireId, CancellationToken ct);
     /// <summary>T11. Needs the <c>members.role</c> feature. Changes the role only: unit and callsign are not in the call.</summary>
     Task SetMemberRoleAsync(TrackingToken token, Guid eventId, uint memberWireId, string role, CancellationToken ct);
 
@@ -202,6 +204,9 @@ public sealed class TrackingApiClient(HttpClient http, TrackingMeta meta, Tracki
         TrackingCapException.ThrowIf([TrackingCaps.Optional("reason", reason, 500, "the reason")]);
         return SendAsync<TrackingRevoked>(HttpMethod.Post, $"events/{eventId}/members/{memberWireId}/revoke", token, new { reason }, ct);
     }
+
+    public async Task UnrevokeMemberAsync(TrackingToken token, Guid eventId, uint memberWireId, CancellationToken ct) =>
+        await SendAsync<JsonElement?>(HttpMethod.Post, $"events/{eventId}/members/{memberWireId}/unrevoke", token, null, ct);
 
     // ── Map ─────────────────────────────────────────────────────────────────────────────────────
 

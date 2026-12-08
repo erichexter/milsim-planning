@@ -188,7 +188,7 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
         "game" => GameAsync(r),
         "units" => UnitsAsync(r),
         "map" => AreaAsync(r, SendUpdatePlan.AreaMap, MapAsync),
-        "points" => AreaAsync(r, SendUpdatePlan.AreaPoints, PointsAsync),
+        "points" => PointsStepAsync(r),
         "roster" => RosterUpdateAsync(r),
         "briefing" => BriefingAsync(r),
         "rename" => RenameUnitsAsync(r),
@@ -374,6 +374,12 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
 
         foreach (RoleChange rc in plan.Roles)
             await tracking.SetMemberRoleAsync(r.Token, r.EventId, rc.Wire, rc.Role, r.Ct);
+        // A person a leader put back (#1291): out of the removed state first, then their row sets unit, callsign and role.
+        foreach (uint wire in plan.Restores.Select(x => x.Wire))
+        {
+            try { await tracking.UnrevokeMemberAsync(r.Token, r.EventId, wire, r.Ct); }
+            catch (TrackingApiException ex) when (ex.Status == 409) { /* not removed any more: Tracking agrees */ }
+        }
         if (plan.Rows.Count > 0)
         {
             TrackingRosterResult result = await tracking.ImportRosterAsync(r.Token, r.EventId, plan.Rows.ToList(), r.Ct);
@@ -405,7 +411,7 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
         AddDone(r, plan.Done);
 
         string held = plan.Held.Count == 0 ? "" : $" · {Count(plan.Held.Count, "move")} kept as Tracking has it until you choose";
-        return new Result($"{Count(plan.Rows.Count + plan.Roles.Count, "player")} changed · {Count(plan.Revokes.Count, "player")} removed{held}" + (plan.Notes.Count == 0 ? "" : $" · {plan.Notes[0]}"));
+        return new Result($"{Count(plan.Rows.Count + plan.Roles.Count, "player")} changed · {Count(plan.Revokes.Count, "player")} removed{(plan.Restores.Count == 0 ? "" : $" · {Count(plan.Restores.Count, "player")} added back")}{held}" + (plan.Notes.Count == 0 ? "" : $" · {plan.Notes[0]}"));
     }
 
     // ── 1. The game, and the co-leaders ─────────────────────────────────────────────────────────
@@ -615,7 +621,26 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
 
     // ── 4. Points and zones ─────────────────────────────────────────────────────────────────────
 
-    private async Task<Result> PointsAsync(Run r)
+    /// <summary>
+    /// The points part. The first send writes every point and zone. An update writes ONLY the ticked ones that are new by id
+    /// (#1291): Tracking cannot edit or remove a point, so a point a leader moved in Planning (greyed on the list) would be
+    /// created again beside the old one. Only what was written and read back is settled, so a greyed or held row stays on the list.
+    /// </summary>
+    private async Task<Result> PointsStepAsync(Run r)
+    {
+        if (r.Job.Kind != SendJobKinds.Update) return await PointsAsync(r, null, null);
+        UpdateRequest req = JsonSerializer.Deserialize<UpdateRequest>(r.Job.UpdateJson ?? "{}", Web) ?? new([], []);
+        SentState then = await BaselineAsync(r.Job, r.Ct);
+        HashSet<Guid> known = [.. then.Points.Select(p => p.Id), .. then.Zones.Select(z => z.Id)];
+        HashSet<Guid> only = [.. req.Keys.Where(k => SendUpdatePlan.Split(k).Kind is "point" or "zone")
+            .Select(k => Guid.TryParse(SendUpdatePlan.Split(k).Who, out Guid id) ? id : Guid.Empty).Where(id => id != Guid.Empty && !known.Contains(id))];
+        var settled = new List<string>();
+        Result result = await PointsAsync(r, only, settled);
+        AddDone(r, settled);
+        return result;
+    }
+
+    private async Task<Result> PointsAsync(Run r, HashSet<Guid>? only, List<string>? settled)
     {
         List<Platoon> platoons = await db.Platoons.AsNoTracking().Include(p => p.Squads).Where(p => p.FactionPlanId == r.Plan.Id).ToListAsync(r.Ct);
         IReadOnlyList<TrackingUnit> units = await tracking.ListUnitsAsync(r.Token, r.EventId, r.Ct);
@@ -625,6 +650,7 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
         // LEADERS-ONLY NEVER GOES: dropped here, before anything else looks at the list.
         List<MapPoi> pois = await db.MapPois.AsNoTracking().Where(x => x.FactionPlanId == r.Plan.Id && !x.LeadersOnly && !x.Retracted).OrderBy(x => x.WireId).ToListAsync(r.Ct);
         List<MapZone> zones = await db.MapZones.AsNoTracking().Where(x => x.FactionPlanId == r.Plan.Id && !x.LeadersOnly).OrderBy(x => x.CreatedAt).ToListAsync(r.Ct);
+        if (only is not null) { pois = [.. pois.Where(x => only.Contains(x.Id))]; zones = [.. zones.Where(x => only.Contains(x.Id))]; }
 
         int sentPoints = 0, heldPoints = 0;
         foreach (var group in pois.GroupBy(p => (p.AudienceScope, p.AudienceUnitId)))
@@ -655,6 +681,7 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
             List<TrackingPoi> shown = [.. (await tracking.ListPoisAsync(r.Token, r.EventId, viewer.Value, r.Ct)).Pois
                 .Where(p => string.Equals(p.Audience.Scope, audience, StringComparison.OrdinalIgnoreCase) && p.Audience.UnitWireId == unitWire)];
             if (group.Any(p => !shown.Any(e => SamePoi(e, p)))) throw new StepFailure("Tracking does not show every point that was sent.");
+            settled?.AddRange(group.Select(p => $"point:{p.Id}"));
         }
 
         // Zones have no audience in Tracking: one for a platoon or squad would show to everybody, so only the side's own go.
@@ -671,6 +698,7 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
         foreach (MapZone z in toSend)
             if (!zonesShown.Any(h => SameZone(h, z, JsonDocument.Parse(z.PolygonJson).RootElement)))
                 throw new StepFailure("Tracking does not show every zone that was sent.");
+        settled?.AddRange(toSend.Select(z => $"zone:{z.Id}"));
 
         string held = heldPoints + heldZones == 0 ? "" : $" ({heldPoints + heldZones} held back: {(heldPoints > 0 ? "points for a unit nobody is in" : "")}{(heldPoints > 0 && heldZones > 0 ? ", " : "")}{(heldZones > 0 ? "zones for one platoon or squad" : "")})";
         return new Result($"{Count(sentPoints, "point")}, {Count(toSend.Count, "zone")}{held}");

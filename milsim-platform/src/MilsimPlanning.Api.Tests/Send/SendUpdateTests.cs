@@ -190,7 +190,7 @@ public class SendUpdateTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
     }
 
     [Fact]
-    public async Task A_removal_revokes_and_a_later_add_never_brings_the_player_back()
+    public async Task A_removal_revokes_and_a_later_add_brings_the_player_back_by_unrevoke()
     {
         string sam = "sam@example.com";
         _game.MemberOf(_eventId, sam)!.Value.Revoked.Should().BeFalse("the control: sam is in the game");
@@ -200,14 +200,51 @@ public class SendUpdateTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
         _game.MemberOf(_eventId, sam)!.Value.Revoked.Should().BeTrue("a removal is a revoke");
         (await KeysAsync()).Should().NotContain($"remove:{sam}");
 
-        // Planning puts sam back on the roster. The list offers an add, but Tracking revoked them: an import would un-revoke them.
+        // Planning puts sam back on the roster. The list says "can be added back by a leader" (#1291): the job must do it.
+        await PlanningAsync(sam, p => p.Status = RosterStatus.OnTheSide);
+        (await KeysAsync()).Should().Contain($"add:{sam}");
+        (await UpdateAsync([$"add:{sam}"])).Should().Be("done");
+        _game.MemberOf(_eventId, sam)!.Value.Revoked.Should().BeFalse("a leader put them back, so Tracking takes the removal back");
+        _f.TrackingApi.Requests.Should().Contain(r => r.Method == "POST" && r.PathAndQuery.EndsWith("/unrevoke"), "the route is called, not left to the import");
+        (await KeysAsync()).Should().NotContain($"add:{sam}", "it was sent, so the row clears");
+    }
+
+    [Fact]
+    public async Task A_ticked_add_for_a_player_a_marshal_removed_in_Tracking_sends_nothing_and_says_why()
+    {
+        // The control is A_removal_revokes_and_a_later_add_brings_the_player_back_by_unrevoke: there Planning sent the removal.
+        // Here a marshal revokes sam in Tracking first. Planning then removes sam, which Tracking already agrees with, so the
+        // removal is NOT Planning's. Putting sam back must not undo the marshal.
+        string sam = "sam@example.com";
+        _game.RevokeMember(_eventId, sam);
+        await PlanningAsync(sam, p => p.Status = RosterStatus.Lapsed);
+        (await UpdateAsync([$"remove:{sam}"])).Should().Be("done");
         await PlanningAsync(sam, p => p.Status = RosterStatus.OnTheSide);
         (await KeysAsync()).Should().Contain($"add:{sam}");
         int imports = _game.ImportCalls;
+
         (await UpdateAsync([$"add:{sam}"])).Should().Be("done");
-        _game.MemberOf(_eventId, sam)!.Value.Revoked.Should().BeTrue("re-import never un-revokes");
-        _game.ImportCalls.Should().Be(imports, "no row was sent for a revoked player");
-        (await KeysAsync()).Should().Contain($"add:{sam}", "it was not sent, so it is still on the list");
+
+        _game.MemberOf(_eventId, sam)!.Value.Revoked.Should().BeTrue("a field removal outranks a leader's tick");
+        _game.ImportCalls.Should().Be(imports);
+        _f.TrackingApi.Requests.Should().NotContain(r => r.PathAndQuery.EndsWith("/unrevoke"));
+        (await KeysAsync()).Should().Contain($"add:{sam}", "nothing was sent, so the row stays");
+        string job = await (await _owner.Client.GetAsync($"api/plans/{_planId}/send")).Content.ReadAsStringAsync();
+        job.Should().Contain("Removed in Tracking by a marshal. Restore them in Tracking.");
+    }
+
+    [Fact]
+    public async Task A_callsign_change_for_a_player_a_marshal_removed_never_unrevokes()
+    {
+        // The control for the test above: only a ticked ADD un-revokes. A marshal removed sam in Tracking; a callsign change must not bring them back.
+        string sam = "sam@example.com";
+        _game.RevokeMember(_eventId, sam);
+        await PlanningAsync(sam, p => p.Callsign = "SAM2");
+        int imports = _game.ImportCalls;
+        (await UpdateAsync([$"callsign:{sam}"])).Should().Be("done");
+        _game.MemberOf(_eventId, sam)!.Value.Revoked.Should().BeTrue();
+        _game.ImportCalls.Should().Be(imports);
+        _f.TrackingApi.Requests.Should().NotContain(r => r.PathAndQuery.EndsWith("/unrevoke"));
     }
 
     [Fact]
