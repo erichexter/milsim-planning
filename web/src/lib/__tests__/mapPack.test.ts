@@ -32,7 +32,7 @@ describe('mapPack words (#1027)', () => {
   })
 
   it('describes a file whose upload never finished', () => {
-    expect(resourceLine({ id: 'a', externalUrl: null, instructions: null, friendlyName: 'x.pdf', contentType: 'application/pdf', order: 0, isFile: true, sizeBytes: null }))
+    expect(resourceLine({ id: 'a', externalUrl: null, instructions: null, friendlyName: 'x.pdf', contentType: 'application/pdf', order: 0, isFile: true, sizeBytes: null, leadersOnly: false }))
       .toBe('PDF · upload did not finish')
   })
 

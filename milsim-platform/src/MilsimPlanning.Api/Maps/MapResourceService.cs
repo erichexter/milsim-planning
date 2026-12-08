@@ -12,14 +12,19 @@ namespace MilsimPlanning.Api.Maps;
 /// <summary>
 /// Map links and map files for the side (old MapResourceService; MP1 adapts it in M1). Staff edit,
 /// anyone on the side reads. Resources are always looked up inside the plan named by the route.
+/// <para>A leaders-only file or link (MP1, #1248 M7) is for squad leaders and up, the same line the
+/// player map draws for leaders-only points (<see cref="PlayerMapService"/>). Below that line it is
+/// left out of the list and every read of it answers 404, so a plain player cannot learn it exists.</para>
 /// </summary>
 public sealed class MapResourceService(AppDbContext db, IPlanAccess access, IActivityLog activity, LocalFileService files, UploadSlotService slots)
 {
     public async Task<List<MapResourceDto>> ListAsync(Guid planId, CancellationToken ct = default)
     {
-        await access.RequireAsync(planId, PlanRole.Player, ct);
+        PlanRole role = await access.RequireAsync(planId, PlanRole.Player, ct);
+        bool leader = SeesLeadersOnly(role);
+        // A WHERE clause, not a filter after the read: the leaders-only test goes red if it is removed.
         List<MapResource> list = await db.MapResources.AsNoTracking()
-            .Where(r => r.FactionPlanId == planId)
+            .Where(r => r.FactionPlanId == planId && (leader || !r.LeadersOnly))
             .OrderBy(r => r.Order)
             .ToListAsync(ct);
         return list.Select(ToDto).ToList();
@@ -43,6 +48,7 @@ public sealed class MapResourceService(AppDbContext db, IPlanAccess access, IAct
             Instructions = Problems.Optional(request.Instructions, "instructions", 2000),
             FriendlyName = Problems.Optional(request.FriendlyName, "friendlyName", 200),
             Order = await NextOrderAsync(planId, ct),
+            LeadersOnly = request.LeadersOnly,
         };
         db.MapResources.Add(resource);
         activity.Record(planId, "map.linkAdded", resource.FriendlyName ?? uri.Host);
@@ -74,8 +80,15 @@ public sealed class MapResourceService(AppDbContext db, IPlanAccess access, IAct
 
         if (resource is null)
         {
-            resource = new MapResource { Id = mapResourceId, FactionPlanId = planId, Order = await NextOrderAsync(planId, ct) };
+            resource = new MapResource { Id = mapResourceId, FactionPlanId = planId, Order = await NextOrderAsync(planId, ct), LeadersOnly = request.LeadersOnly };
             db.MapResources.Add(resource);
+        }
+        // A replaced file can only become MORE private here. The web client sends no audience on an
+        // upload, so copying the request over would quietly open a leaders-only file to the side.
+        // Widening it goes through SetAudienceAsync, where the leader asks for it by name.
+        else if (request.LeadersOnly)
+        {
+            resource.LeadersOnly = true;
         }
         // Replacing a file leaves the old one behind unless it is released: the row stops pointing at it,
         // so nothing can ever reach those bytes again and the quota would still be charged for them
@@ -111,18 +124,32 @@ public sealed class MapResourceService(AppDbContext db, IPlanAccess access, IAct
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>Leaders only, or the whole side, for one file or link (MP1). Staff only, like every map write.</summary>
+    public async Task<MapResourceDto> SetAudienceAsync(Guid planId, Guid mapResourceId, MapResourceAudienceRequest request, CancellationToken ct = default)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        MapResource resource = await ResourceAsync(planId, mapResourceId, ct);
+        if (resource.LeadersOnly != request.LeadersOnly)
+        {
+            resource.LeadersOnly = request.LeadersOnly;
+            activity.Record(planId, request.LeadersOnly ? "map.leadersOnly" : "map.everyone", resource.FriendlyName ?? resource.ExternalUrl);
+            await db.SaveChangesAsync(ct);
+        }
+        return ToDto(resource);
+    }
+
     public async Task<DownloadUrlResponse> GetDownloadUrlAsync(Guid planId, Guid mapResourceId, CancellationToken ct = default)
     {
-        await access.RequireAsync(planId, PlanRole.Player, ct);
-        MapResource resource = await ResourceAsync(planId, mapResourceId, ct);
+        PlanRole role = await access.RequireAsync(planId, PlanRole.Player, ct);
+        MapResource resource = await ReadableAsync(planId, mapResourceId, role, ct);
         if (string.IsNullOrWhiteSpace(resource.R2Key)) throw Problems.NotFound("map file");
         return new DownloadUrlResponse($"{LocalFileService.PathBase}/api/plans/{planId:D}/map-resources/{mapResourceId:D}/file");
     }
 
     public async Task<StoredFile> OpenFileAsync(Guid planId, Guid mapResourceId, CancellationToken ct = default)
     {
-        await access.RequireAsync(planId, PlanRole.Player, ct);
-        MapResource resource = await ResourceAsync(planId, mapResourceId, ct);
+        PlanRole role = await access.RequireAsync(planId, PlanRole.Player, ct);
+        MapResource resource = await ReadableAsync(planId, mapResourceId, role, ct);
         if (string.IsNullOrWhiteSpace(resource.R2Key) || resource.ContentType is null) throw Problems.NotFound("map file");
         Stream stream = files.OpenRead(resource.R2Key) ?? throw Problems.NotFound("map file");
         return new StoredFile(stream, resource.ContentType, resource.FriendlyName ?? Path.GetFileName(resource.R2Key));
@@ -147,6 +174,20 @@ public sealed class MapResourceService(AppDbContext db, IPlanAccess access, IAct
         await db.MapResources.FirstOrDefaultAsync(r => r.Id == id && r.FactionPlanId == planId, ct)
         ?? throw Problems.NotFound("map");
 
+    /// <summary>
+    /// The read paths' lookup. A leaders-only resource is "not found" below squad leader, not 403: a 403
+    /// would tell a player that a hidden file sits behind that id.
+    /// </summary>
+    private async Task<MapResource> ReadableAsync(Guid planId, Guid id, PlanRole role, CancellationToken ct)
+    {
+        MapResource resource = await ResourceAsync(planId, id, ct);
+        if (resource.LeadersOnly && !SeesLeadersOnly(role)) throw Problems.NotFound("map");
+        return resource;
+    }
+
+    /// <summary>Squad leaders and up, as on the player map (PlayerMapService).</summary>
+    private static bool SeesLeadersOnly(PlanRole role) => role >= PlanRole.SquadLeader;
+
     private async Task<int> NextOrderAsync(Guid planId, CancellationToken ct) =>
         (await db.MapResources.Where(r => r.FactionPlanId == planId).MaxAsync(r => (int?)r.Order, ct) ?? -1) + 1;
 
@@ -155,6 +196,6 @@ public sealed class MapResourceService(AppDbContext db, IPlanAccess access, IAct
     {
         bool isFile = !string.IsNullOrWhiteSpace(r.R2Key);
         return new(r.Id, r.FactionPlanId, r.ExternalUrl, r.Instructions, r.FriendlyName, r.ContentType, r.Order, isFile,
-            isFile ? files.SizeOf(r.R2Key!) : null);
+            isFile ? files.SizeOf(r.R2Key!) : null, r.LeadersOnly);
     }
 }

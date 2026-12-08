@@ -26,6 +26,11 @@ public sealed class MapResourcesController(MapResourceService maps) : Controller
         return NoContent();
     }
 
+    /// <summary>Leaders only, or the whole side (MP1, #1248).</summary>
+    [HttpPut("{id:guid}/audience")]
+    public Task<MapResourceDto> Audience(Guid planId, Guid id, MapResourceAudienceRequest body, CancellationToken ct) =>
+        maps.SetAudienceAsync(planId, id, body, ct);
+
     /// <summary>POST, not GET as before: it creates the resource row, and a GET would let a read-only API token write.</summary>
     [HttpPost("{id:guid}/upload-url")]
     public Task<UploadUrlResponse> UploadUrl(Guid planId, Guid id, CreateMapFileRequest body, CancellationToken ct) =>

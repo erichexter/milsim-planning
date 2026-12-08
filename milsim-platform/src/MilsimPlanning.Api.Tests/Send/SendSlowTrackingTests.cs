@@ -43,8 +43,7 @@ public class SendSlowTrackingTests(PostgreSqlFixture pg) : IClassFixture<Postgre
     // One database serves the class, as in SendJobTests: a job still live here would run on the next test's host.
     public async Task DisposeAsync()
     {
-        try { await SendFixture.SettleAsync(_f, TimeSpan.FromSeconds(60)); }
-        finally { await _f.DisposeAsync(); }
+        await SendFixture.DisposeSettledAsync(_f);
     }
 
     private string Route(string path = "") => $"api/plans/{_planId}/send{path}";

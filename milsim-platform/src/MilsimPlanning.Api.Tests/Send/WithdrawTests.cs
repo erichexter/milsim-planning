@@ -41,7 +41,7 @@ public class WithdrawTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtu
         _gameId = _game.GameIds().Single();
     }
 
-    public async Task DisposeAsync() => await _f.DisposeAsync();
+    public async Task DisposeAsync() => await SendFixture.DisposeSettledAsync(_f);
 
     private async Task WaitDoneAsync()
     {

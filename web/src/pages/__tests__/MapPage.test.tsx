@@ -29,8 +29,8 @@ const SUMMARY: MapSummary = {
 }
 const BOUNDARY = { type: 'Polygon', coordinates: [[[-97.8, 30.25], [-97.784, 30.25], [-97.784, 30.264], [-97.8, 30.264], [-97.8, 30.25]]] }
 const RESOURCES = [
-  { id: 'r1', externalUrl: null, instructions: null, friendlyName: 'Kestrel field map (print).pdf', contentType: 'application/pdf', order: 0, isFile: true, sizeBytes: 4_200_000 },
-  { id: 'r2', externalUrl: 'https://caltopo.com/m/ABC1', instructions: null, friendlyName: 'CalTopo team map', contentType: null, order: 1, isFile: false, sizeBytes: null },
+  { id: 'r1', externalUrl: null, instructions: null, friendlyName: 'Kestrel field map (print).pdf', contentType: 'application/pdf', order: 0, isFile: true, sizeBytes: 4_200_000, leadersOnly: false },
+  { id: 'r2', externalUrl: 'https://caltopo.com/m/ABC1', instructions: null, friendlyName: 'CalTopo team map', contentType: null, order: 1, isFile: false, sizeBytes: null, leadersOnly: true },
 ]
 
 function stub(extra: Record<string, (init?: RequestInit) => Response> = {}, summary: MapSummary = SUMMARY) {
@@ -115,7 +115,7 @@ describe('MP1: the map page (#1027)', () => {
 
   it('lists files and links, adds a link, and removes one', async () => {
     const add = vi.fn((init?: RequestInit) => {
-      expect(JSON.parse(String(init?.body))).toEqual({ externalUrl: 'https://example.com/map', friendlyName: 'Team map' })
+      expect(JSON.parse(String(init?.body))).toEqual({ externalUrl: 'https://example.com/map', friendlyName: 'Team map', leadersOnly: true })
       return json({ id: 'r3' }, 201)
     })
     const remove = vi.fn(() => new Response(null, { status: 204 }))
@@ -125,18 +125,36 @@ describe('MP1: the map page (#1027)', () => {
     expect(within(files).getByRole('heading', { name: 'Files and links for Raven' })).toBeInTheDocument()
     expect(await within(files).findByText('PDF · 4.2 MB')).toBeInTheDocument()
     expect(within(files).getByText('Link · caltopo.com')).toBeInTheDocument()
-    // M7 (#1248): files have no audience, so the leader is told every player sees them.
-    expect(within(files).getByTestId('files-audience')).toHaveTextContent('Every player on Raven can see and open each file and link here.')
+    // M7 (#1248): the leader is told who sees each file, and which ones are leaders only.
+    expect(within(files).getByTestId('files-audience')).toHaveTextContent(
+      'Every player on Raven can see and open each file and link here, unless you mark it leaders only. Leaders only means squad leaders and up.',
+    )
+    expect(within(files).getAllByText('Leaders only')).toHaveLength(1)
     expect(within(files).getByText('PDF, PNG, JPG, KMZ · up to 10 MB')).toBeInTheDocument()
 
     fireEvent.click(within(files).getByRole('button', { name: 'Add link' }))
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Team map' } })
     fireEvent.change(screen.getByLabelText(/Web address/), { target: { value: 'https://example.com/map' } })
+    fireEvent.click(screen.getByLabelText('Leaders only (squad leaders and up)'))
     fireEvent.click(screen.getByRole('button', { name: 'Save link' }))
     await waitFor(() => expect(add).toHaveBeenCalledTimes(1))
 
     fireEvent.click(within(files).getAllByRole('button', { name: 'Remove' })[1])
     await waitFor(() => expect(remove).toHaveBeenCalledTimes(1))
+  })
+
+  it('marks a file leaders only, and a link back to everyone (#1248)', async () => {
+    const bodies: Record<string, unknown> = {}
+    const audience = (id: string) => (init?: RequestInit) => {
+      bodies[id] = JSON.parse(String(init?.body))
+      return json({})
+    }
+    stub({ [`PUT ${API}/map-resources/r1/audience`]: audience('r1'), [`PUT ${API}/map-resources/r2/audience`]: audience('r2') })
+    renderAt('/plans/p1/map')
+    const files = await screen.findByTestId('map-files')
+    fireEvent.click(await within(files).findByRole('button', { name: 'Make leaders only' }))
+    fireEvent.click(within(files).getByRole('button', { name: 'Show to everyone' }))
+    await waitFor(() => expect(bodies).toEqual({ r1: { leadersOnly: true }, r2: { leadersOnly: false } }))
   })
 
   it('uploads a dropped KMZ through the slot, the file PUT, and confirm', async () => {

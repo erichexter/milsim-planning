@@ -44,7 +44,7 @@ public class WithdrawStoppedSendTests(PostgreSqlFixture pg) : IClassFixture<Post
         _gameId = _game.GameIds().Single();
     }
 
-    public async Task DisposeAsync() => await _f.DisposeAsync();
+    public async Task DisposeAsync() => await SendFixture.DisposeSettledAsync(_f);
 
     private string Url => $"api/plans/{_planId}/withdraw";
     private Task<PlanStatus> StatusAsync() => _f.DbAsync(db => db.FactionPlans.Where(p => p.Id == _planId).Select(p => p.Status).SingleAsync());

@@ -35,6 +35,25 @@ public static class SendFixture
         }
     }
 
+    /// <summary>
+    /// Settles every send, then disposes the host, and disposes it even when a send never settles. Every test
+    /// class that starts a send ends with this and not with a bare DisposeAsync (#1312), so no class can
+    /// leak a live job into the next host. <see cref="SendDrainGuardTests"/> fails a class that forgets.
+    /// </summary>
+    public static async Task DisposeSettledAsync(PlanningApiFactory f)
+    {
+        try { await SettleAsync(f, TimeSpan.FromSeconds(60)); }
+        finally { await f.DisposeAsync(); }
+    }
+
+    /// <summary>For <c>await using var cleanup = SendFixture.Drained(f);</c>: the same drain-then-dispose at the end of a test body.</summary>
+    public static IAsyncDisposable Drained(PlanningApiFactory f) => new DrainOnDispose(f);
+
+    private sealed class DrainOnDispose(PlanningApiFactory f) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => new(DisposeSettledAsync(f));
+    }
+
     public static async Task<ReadySide> ReadyAsync(PlanningApiFactory f, Person owner, Guid planId)
     {
         await f.DbAsync(async db =>

@@ -43,7 +43,7 @@ public class TrackingRunnersTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         foreach (string e in new[] { "sam@example.com", "kai@example.com", "larry@example.com" }) await SendFixture.ConfirmRowAsync(_f, _planId, e);
     }
 
-    public async Task DisposeAsync() => await _f.DisposeAsync();
+    public async Task DisposeAsync() => await SendFixture.DisposeSettledAsync(_f);
 
     private string Route(string path) => $"api/plans/{_planId}/send/{path}";
 
