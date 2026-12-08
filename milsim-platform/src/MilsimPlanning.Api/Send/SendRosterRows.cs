@@ -65,4 +65,8 @@ public static class SendRosterRows
         }
         return result;
     }
+
+    /// <summary>A co-leader goes in as Faction leader, with no unit. The merge decides what Tracking already has.</summary>
+    public static List<TrackingRosterRow> CoLeaderRows(IEnumerable<(string Email, string Callsign)> coLeaders) =>
+        coLeaders.Select(c => new TrackingRosterRow(c.Email, c.Callsign, null, "FactionLeader")).ToList();
 }

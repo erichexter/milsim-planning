@@ -91,6 +91,9 @@ public sealed class FakeTrackingGame
     /// <summary>Everything a member of this side can read about a game: its points' names, for a leak check.</summary>
     public IReadOnlyList<string> PointNames(Guid eventId) { lock (_gate) return Find(eventId).Pois.Select(p => p.Body.TryGetProperty("name", out JsonElement n) ? n.GetString() ?? "" : "").ToList(); }
     public IReadOnlyList<string> ZoneLabels(Guid eventId) { lock (_gate) return Find(eventId).Zones.Select(z => z.TryGetProperty("label", out JsonElement n) ? n.GetString() ?? "" : "").ToList(); }
+    /// <summary>The callsign Tracking holds for an email, to check a send did not overwrite it.</summary>
+    public string? CallsignOf(Guid eventId, string email) { lock (_gate) return Find(eventId).Members.Single(m => m.Email == email).Callsign; }
+
     public IReadOnlyList<(string Email, string Role, string? Unit)> Roster(Guid eventId) { lock (_gate) return Find(eventId).Members.Select(m => (m.Email, Roles[m.Role], m.Unit)).ToList(); }
     public DateTimeOffset StartOf(Guid eventId) { lock (_gate) return Find(eventId).StartsAt; }
     public string? BoundaryOf(Guid eventId) { lock (_gate) return Find(eventId).Boundary?.GetRawText(); }

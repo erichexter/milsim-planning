@@ -479,17 +479,24 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
         List<(string Email, string Callsign)> coLeaders = await CoLeadersAsync(r);
         if (coLeaders.Count > 0)
         {
-            TrackingRosterResult result = await tracking.ImportRosterAsync(r.Token, r.EventId,
-                coLeaders.Select(c => new TrackingRosterRow(c.Email, c.Callsign, null, "FactionLeader")).ToList(), r.Ct);
-            if (result.Errors.Count > 0)
-                throw new StepFailure($"Tracking would not take {result.Errors.Count} co-leader(s): {result.Errors[0].Issue}");
+            // Through the same merge as the players (#1269): Tracking's import overwrites role, callsign and unit
+            // for an email it has, so a co-leader already in an owned game at Marshal, or with a callsign and
+            // unit of their own, would be lowered and wiped by a bare row. The merge keeps all three.
+            TrackingSendPlan.RosterMerge merge = TrackingSendPlan.MergeRoster(SendRosterRows.CoLeaderRows(coLeaders),
+                await TrackingUnitLabels.ReadRosterAsync(tracking, r.Token, r.EventId, r.Ct), r.Job.SenderWireId is { } sw ? (uint)sw : null, keepNameAndUnitOnHigherRole: true);
+            if (merge.ToSend.Count > 0)
+            {
+                TrackingRosterResult result = await tracking.ImportRosterAsync(r.Token, r.EventId, merge.ToSend, r.Ct);
+                if (result.Errors.Count > 0)
+                    throw new StepFailure($"Tracking would not take {result.Errors.Count} co-leader(s): {result.Errors[0].Issue}");
+            }
         }
 
         // Read it back.
         TrackingEventDetail game = await tracking.GetEventAsync(r.Token, r.EventId, r.Ct);
         if (r.Job.TargetGameId is null && game.Name != name) throw new StepFailure("Tracking shows the game under another name than the one sent.");
         foreach ((string email, _) in coLeaders)
-            if (!game.Members.Any(m => string.Equals(m.Email, email, StringComparison.OrdinalIgnoreCase) && m.Role == "FactionLeader"))
+            if (!game.Members.Any(m => string.Equals(m.Email, email, StringComparison.OrdinalIgnoreCase) && TrackingSendPlan.AtLeastFactionLeader(m.Role)))
                 throw new StepFailure("A co-leader is not in Tracking's game as a Faction leader.");
 
         string who = coLeaders.Count == 0 ? "you" : $"you and {string.Join(", ", coLeaders.Select(c => c.Callsign))}";
