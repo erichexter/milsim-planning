@@ -31,6 +31,15 @@ public class MapTraceLayer
     public string FileName { get; set; } = "";
     public string ContentType { get; set; } = "";
     public long SizeBytes { get; set; }
+
+    /// <summary>
+    /// Every byte this layer holds on disk: the source, the page image and all tiles (#1252). The
+    /// quota counts this. It was <see cref="SizeBytes"/> only, so up to 4,000 tiles counted against no limit.
+    /// </summary>
+    public long StoredBytes { get; set; }
+
+    /// <summary>Who uploaded it, so the per-account quota can count it. Null for a row older than #1252.</summary>
+    public Guid? UploadedByAccountId { get; set; }
     public Guid SourceFolder { get; set; }
 
     public TraceStatus Status { get; set; }

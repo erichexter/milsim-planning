@@ -137,6 +137,51 @@ public class SendChangesTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
         j.GetRawText().Should().NotContain("leaders cache").And.NotContain("leaders zone").And.NotContain("Co-leaders plan");
     }
 
+    /// <summary>#1295 (review M13). The first send stops at the points part. While it waits, the plan moves. The retry then finishes.</summary>
+    [Fact]
+    public async Task An_edit_made_while_a_first_send_waits_stopped_is_listed_after_the_retry_and_not_saved_as_sent()
+    {
+        _game.Inject("POST pois", 0, Fault.DropBefore);   // game, units and map arrive; points stop
+        (await _owner.Client.PostAsJsonAsync($"api/plans/{_planId}/send", new { })).StatusCode.Should().Be(HttpStatusCode.Accepted);
+        await WaitForAsync("stopped");
+
+        string rally = $"{{\"icon\":\"Rally\",\"color\":{0x22c55e},\"latE7\":302510000,\"lonE7\":-977510000,\"radiusM\":0,\"objective\":false,\"name\":\"Water point\",\"audience\":{{\"scope\":\"Faction\"}}}}";
+        (await _owner.Client.PostAsync($"api/plans/{_planId}/map/pois", new StringContent(rally, System.Text.Encoding.UTF8, "application/json"))).EnsureSuccessStatusCode();
+        await _f.DbAsync(async db =>
+        {
+            (await db.FactionPlans.SingleAsync(x => x.Id == _planId)).StartsOn = new DateOnly(2026, 12, 19);    // the game part already ran
+            (await db.Squads.SingleAsync(x => x.Id == _side.ViperSquad)).Name = "1-1 Mamba";                     // the units part already ran
+            EventPlayer kai = await db.EventPlayers.SingleAsync(x => x.FactionPlanId == _planId && x.Email == "kai@example.com");
+            kai.SquadId = null; kai.PlatoonId = _side.SecondPlatoon;                                             // so did the roster
+            await db.SaveChangesAsync();
+            return 0;
+        });
+
+        _game.ClearFaults();
+        (await _owner.Client.PostAsync($"api/plans/{_planId}/send/retry", null)).EnsureSuccessStatusCode();
+        await WaitForAsync("done");
+
+        JsonElement j = await ChangesAsync();
+        j.GetProperty("hasBaseline").GetBoolean().Should().BeTrue();
+        Titles(j).Should().BeEquivalentTo(
+            ["KITE: 1-2 Cobra → 2nd Platoon (Raven)", "Unit renamed: 1-1 Viper → 1-1 Mamba", "Start moved: Sat Dec 12 → Sat Dec 19, 09:00"],
+            "parts that ran before the edit did not see it, so it is a change. The point was added before the points part ran, so it went out and is not");
+        Titles(j).Should().NotContain(t => t.Contains("Water point"));
+        _game.PointNames(_game.GameIds().Single()).Should().Contain("Water point", "the control: the retry did send the point");
+    }
+
+    private async Task WaitForAsync(string want)
+    {
+        DateTime until = DateTime.UtcNow.AddSeconds(60);
+        while (DateTime.UtcNow < until)
+        {
+            HttpResponseMessage res = await _owner.Client.GetAsync($"api/plans/{_planId}/send");
+            if (res.StatusCode == HttpStatusCode.OK && (await res.JsonAsync()).GetProperty("state").GetString() == want) return;
+            await Task.Delay(100);
+        }
+        throw new InvalidOperationException("send never reached " + want);
+    }
+
     [Fact]
     public async Task Only_staff_may_read_the_list_and_a_plain_player_gets_no_roster()
     {

@@ -28,11 +28,14 @@ public sealed record SendScheduleView(
 public sealed record SendStepView(string Key, string Title, string State, string? Detail, string? Error);
 public sealed record SendLogView(DateTimeOffset At, string Text);
 
-/// <summary>A send as G04 shows it: its parts in order, its log, and whose it is.</summary>
+/// <summary>
+/// A send as G04 shows it: its parts in order, its log, and whose it is. <c>Emailed</c> is how many players
+/// have their email (#1274): the last part can stop after some mails went out, and the screen must say so.
+/// </summary>
 public sealed record SendJobView(
     Guid Id, string State, bool Mine, bool CanRetry, string SenderName, string? Error,
     IReadOnlyList<SendStepView> Steps, IReadOnlyList<SendLogView> Log, DateTimeOffset CreatedAt, DateTimeOffset? FinishedAt,
-    SendScheduleView? Schedule = null);
+    SendScheduleView? Schedule = null, int Emailed = 0, string Kind = SendJobKinds.Send, bool CanDrop = false);
 
 /// <summary>The runner's in-box: ids of jobs to do.</summary>
 public sealed class SendJobQueue
@@ -69,6 +72,16 @@ public sealed class SendJobService(
             throw new ApiProblemException(503, "sendNotOpen", "Sending to BLUFOR Tracking is not open yet.");
         FactionPlan plan = await db.FactionPlans.AsNoTracking().FirstAsync(p => p.Id == planId, ct);
         (bool later, bool follows, DateTimeOffset? at) = ParseWhen(req.When, plan);
+
+        /* A SIDE IS SENT ONCE (#1268). The lock below counts only a job that is not Done, so after a send
+         * finished it let a second one start: a second game, a second walk-up code. A withdrawn side is worse:
+         * its old game is Ended and not in the owned list, so a new send adopted that dead game and wrote into
+         * it. Changes after the first send go through the update route (SendUpdateService), not through here. */
+        if (plan.Status == PlanStatus.Ended)
+            throw new ApiProblemException(409, "planEnded", "This side was withdrawn from BLUFOR Tracking. It cannot be sent again.");
+        if (plan.Status == PlanStatus.InTracking
+            || await db.SendJobs.AsNoTracking().AnyAsync(j => j.FactionPlanId == planId && j.State == SendJobState.Done && j.Kind == SendJobKinds.Send, ct))
+            throw new ApiProblemException(409, "alreadySent", "This side is already in BLUFOR Tracking. Send changes instead of sending again.");
 
         // The lock, said in words. (The unique index below is what holds it.)
         SendJob? live = await LiveAsync(planId, ct);
@@ -206,13 +219,61 @@ public sealed class SendJobService(
         return await ViewAsync(job.Id, ct);
     }
 
-    /// <summary>G02b "Cancel sending". Any co-leader may. The side can be scheduled or sent again after.</summary>
+    /// <summary>
+    /// G02b "Cancel sending". Any co-leader may cancel a scheduled send. The side can be scheduled or sent again after.
+    /// The faction leader may also cancel a STOPPED send whose sender is no longer on the staff (#1268): only the
+    /// sender can retry, so without this the side stays locked for good. The game that send made, if any, stays in
+    /// Tracking under the old sender's name, and the log of the cancel says so.
+    /// </summary>
     public async Task CancelScheduledAsync(Guid planId, CancellationToken ct)
     {
+        if (me.IsApiToken) throw new InteractiveSessionRequiredException();
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        SendJob? stranded = await StrandedAsync(planId, ct);
+        if (stranded is not null)
+        {
+            await access.RequireAsync(planId, PlanRole.Owner, ct);
+            db.SendJobs.Remove(stranded);
+            activity.Record(planId, "send.cancelled", stranded.TrackingEventId is null ? "stopped send, its sender had left" : "stopped send, its sender had left; its game stays in Tracking");
+            await db.SaveChangesAsync(ct);
+            return;
+        }
         SendJob job = await ScheduledAsync(planId, ct);
         db.SendJobs.Remove(job);   // its parts and log go with it (cascade): nothing was sent, so there is nothing to keep
         activity.Record(planId, "send.cancelled");
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Drops a STOPPED UPDATE (#1290, M9). Only the sender can retry an update, and only a stranded send could be cancelled,
+    /// so a stopped update whose sender stays on staff had one exit: a retry that may fail the same way, and the send lock
+    /// held meanwhile. The sender or the faction leader may drop it. Nothing is lost: the baseline moves only when an update
+    /// is Done, so every change still shows in the list, and the next update reads Tracking again before it writes.
+    /// A first send is not dropped here: it made the game, and cancelling it has its own rules (<see cref="CancelScheduledAsync"/>).
+    /// </summary>
+    public async Task DropStoppedUpdateAsync(Guid planId, CancellationToken ct)
+    {
+        if (me.IsApiToken) throw new InteractiveSessionRequiredException();
+        PlanRole role = await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        SendJob job = await db.SendJobs.FirstOrDefaultAsync(j => j.FactionPlanId == planId && j.State == SendJobState.Stopped && j.Kind == SendJobKinds.Update, ct)
+            ?? throw new ApiProblemException(409, "nothingToDrop", "No stopped update is waiting on this side.");
+        if (job.SenderAccountId != me.AccountId && role < PlanRole.Owner)
+        {
+            string name = await SenderNameAsync(planId, job.SenderAccountId, ct);
+            throw new ApiProblemException(403, "notYourSend", $"Only {name} or the faction leader can drop this update.");
+        }
+        db.SendJobs.Remove(job);   // its parts and log go with it (cascade)
+        activity.Record(planId, "send.updateDropped");
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>A stopped send whose sender is no longer on this side's staff, or null.</summary>
+    private async Task<SendJob?> StrandedAsync(Guid planId, CancellationToken ct)
+    {
+        SendJob? job = await db.SendJobs.FirstOrDefaultAsync(j => j.FactionPlanId == planId && j.State == SendJobState.Stopped, ct);
+        if (job is null) return null;
+        bool stillStaff = await db.FactionStaff.AsNoTracking().AnyAsync(s => s.FactionPlanId == planId && s.AccountId == job.SenderAccountId, ct);
+        return stillStaff ? null : job;
     }
 
     /// <summary>
@@ -304,7 +365,8 @@ public sealed class SendJobService(
         if (job.SenderAccountId != me.AccountId)
         {
             string name = await SenderNameAsync(planId, job.SenderAccountId, ct);
-            throw new ApiProblemException(403, "notYourSend", $"Only {name} can retry this send, because it runs as {name}.");
+            throw new ApiProblemException(403, "notYourSend", $"Only {name} can retry this send, because it runs as {name}."
+                + (await StrandedAsync(planId, ct) is not null ? $" {name} no longer leads this side. The faction leader can cancel the send, then send again." : ""));
         }
         if (job.State != SendJobState.Stopped)
             throw new ApiProblemException(409, "notStopped", "The send is running. Wait for it to stop or finish.");
@@ -364,7 +426,11 @@ public sealed class SendJobService(
     {
         string name = await SenderNameAsync(live.FactionPlanId, live.SenderAccountId, ct);
         bool mine = live.SenderAccountId == me.AccountId;
-        string message = live.State == SendJobState.Stopped
+        bool gone = live.State == SendJobState.Stopped
+            && !await db.FactionStaff.AsNoTracking().AnyAsync(s => s.FactionPlanId == live.FactionPlanId && s.AccountId == live.SenderAccountId, ct);
+        string message = gone
+            ? $"{name}'s send stopped, and {name} no longer leads this side. The faction leader can cancel it, then send again."
+            : live.State == SendJobState.Stopped
             ? (mine ? "Your send stopped on a part that did not arrive. Retry the failed part." : $"{name}'s send stopped on a part that did not arrive. {name} can retry it.")
             : (mine ? "Your send is already running." : $"{name} is sending this side right now. Wait until it is done.");
         return new ApiProblemException(409, "sendInProgress", message);
@@ -381,12 +447,15 @@ public sealed class SendJobService(
             schedule = new SendScheduleView(due, due is { } d && plan.TimeZone is { Length: > 0 } z ? SendSchedule.Label(d, z) : null, job.FollowsDate, plan.TimeZone,
                 job.HoldReason, job.HoldRow, job.HoldAt, job.RemindPlayers, await SenderNameAsync(job.FactionPlanId, job.SenderAccountId, ct));
         }
+        bool stoppedUpdate = job.State == SendJobState.Stopped && job.Kind == SendJobKinds.Update;
+        bool canDrop = stoppedUpdate && (job.SenderAccountId == me.AccountId || await access.RoleAsync(job.FactionPlanId, ct) >= PlanRole.Owner);
         return new SendJobView(
             job.Id, job.State.ToString().ToLowerInvariant(), job.SenderAccountId == me.AccountId,
             job.State == SendJobState.Stopped && job.SenderAccountId == me.AccountId,
             await SenderNameAsync(job.FactionPlanId, job.SenderAccountId, ct), job.Error,
             job.Steps.OrderBy(s => s.Order).Select(s => new SendStepView(s.Key, SendJobExecutor.Title(s.Key), s.State.ToString().ToLowerInvariant(), s.Detail, s.Error)).ToList(),
-            job.Log.OrderBy(l => l.Id).Select(l => new SendLogView(l.At, l.Text)).ToList(), job.CreatedAt, job.FinishedAt, schedule);
+            job.Log.OrderBy(l => l.Id).Select(l => new SendLogView(l.At, l.Text)).ToList(), job.CreatedAt, job.FinishedAt, schedule,
+            await db.SendEmails.AsNoTracking().CountAsync(x => x.FactionPlanId == job.FactionPlanId && x.SentAt != null, ct), job.Kind, canDrop);
     }
 
     public async Task<string> SenderNameAsync(Guid planId, Guid accountId, CancellationToken ct)

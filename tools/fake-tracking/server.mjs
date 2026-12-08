@@ -172,6 +172,9 @@ createServer(async (req, res) => {
       basemap: null,
     })
   }
+  /* The field-move read (#1219): Planning's send review asks Tracking who is in which unit now. Without this route
+   * the read answered 404, the review had nothing to compare, and G06 could not show its amber row. */
+  if (req.method === 'GET' && path === `/events/${GAME}/roster`) return caller(req) ? json(res, 200, gameMembers()) : json(res, 401, {})
   if (req.method === 'GET' && path === `/events/${GAME}/join-codes`) return caller(req) ? json(res, 200, []) : json(res, 401, {})
 
   json(res, 404, { error: 'Not found' })

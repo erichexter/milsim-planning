@@ -161,6 +161,7 @@ public class McpCreatePlanTests(PostgreSqlFixture pg) : IClassFixture<PostgreSql
         string confirmToken = preview.GetProperty("confirmToken").GetString()!;
         (await OwnedAsync(me.Id)).Should().Be(0);
         (await _f.DbAsync(db => db.StaffInvites.CountAsync(i => i.InvitedByAccountId == me.Id))).Should().Be(0);
+        _f.Email.Sent.Where(m => m.Subject.Contains("co-lead")).Should().BeEmpty("a preview mails nobody");
 
         // A changed argument with that token is refused, and makes nothing.
         var changed = new Dictionary<string, object?>(args) { ["coLeaderEmails"] = new[] { "someone.else@example.com" } };
@@ -168,6 +169,7 @@ public class McpCreatePlanTests(PostgreSqlFixture pg) : IClassFixture<PostgreSql
         mismatchError.Should().BeTrue();
         mismatch.GetProperty("reason").GetString().Should().Be("confirmMismatch");
         (await OwnedAsync(me.Id)).Should().Be(0);
+        _f.Email.Sent.Where(m => m.Subject.Contains("co-lead")).Should().BeEmpty("a refused confirm mails nobody");
 
         // The confirm: the plan and both invitations.
         (JsonElement done, bool doneError) = await CallAsync(bot, "create_faction_plan", WithToken(args, confirmToken));
@@ -178,11 +180,16 @@ public class McpCreatePlanTests(PostgreSqlFixture pg) : IClassFixture<PostgreSql
         (await _f.DbAsync(db => db.StaffInvites.Where(i => i.FactionPlanId == planId).Select(i => i.Email).ToListAsync()))
             .Should().BeEquivalentTo("jo.park@example.com", "marcus.lee@example.com");
 
+        // Each invitee got one email with the accept link: the only copy of the token.
+        _f.Email.Sent.Where(m => m.Subject.Contains("co-lead")).Select(m => m.To)
+            .Should().BeEquivalentTo("jo.park@example.com", "marcus.lee@example.com");
+
         // A replay makes no second plan.
         (JsonElement replay, bool replayError) = await CallAsync(bot, "create_faction_plan", WithToken(args, confirmToken));
         replayError.Should().BeTrue();
         replay.GetProperty("reason").GetString().Should().Be("confirmUsed");
         (await OwnedAsync(me.Id)).Should().Be(1);
+        _f.Email.Sent.Count(m => m.Subject.Contains("co-lead")).Should().Be(2, "a replay sends no second mail");
 
         // The staff screen shows the same invitations the tool reported.
         JsonElement staff = await me.Client.GetFromJsonAsync<JsonElement>($"api/plans/{planId}/staff");

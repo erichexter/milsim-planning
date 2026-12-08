@@ -58,6 +58,8 @@ public class TrackingApiClientTests
             async api => { var r = await api.GetRosterAsync(Token, Game, default); r.Should().ContainSingle().Which.Callsign.Should().Be("BARON"); }),
         new(nameof(ITrackingApi.RevokeMemberAsync), $"POST events/{EventId}/members/4/revoke", 200, Revoked, Fields("reason"),
             async api => { var r = await api.RevokeMemberAsync(Token, Game, 4, "Left the side", default); r.WireId.Should().Be(4); r.Reason.Should().Be("Left the side"); }),
+        new(nameof(ITrackingApi.UnrevokeMemberAsync), $"POST events/{EventId}/members/4/unrevoke", 200, "{}", null,
+            api => api.UnrevokeMemberAsync(Token, Game, 4, default)),
         new(nameof(ITrackingApi.SetMemberRoleAsync), $"PUT events/{EventId}/members/4/role", 200, "{}", Fields("role"),
             api => api.SetMemberRoleAsync(Token, Game, 4, "SquadLeader", default), Meta: MetaWithMembersRole),
         new(nameof(ITrackingApi.GetAoConfigAsync), $"GET events/{EventId}/ao-config", 200, AoConfig, null,

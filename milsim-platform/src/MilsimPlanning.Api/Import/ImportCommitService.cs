@@ -240,7 +240,7 @@ public sealed class ImportCommitService(
         await notifications.EnqueueAsync(new ImportInviteJob(
             plan.ShortName ?? plan.SideName,
             plan.EventName,
-            $"{PublicBase()}/plan/join/{plan.JoinSlug}",
+            PublicUrls.JoinPage(PublicBase(), plan.JoinSlug),
             addresses), ct);
 
         return addresses.Count;

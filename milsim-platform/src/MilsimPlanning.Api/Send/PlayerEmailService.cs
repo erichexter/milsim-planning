@@ -17,8 +17,11 @@ public sealed record PlayerEmailView(Guid PlayerId, string State, DateTimeOffset
 /// the mail or clicked a dead link had no way back. Planning keeps one row for each player
 /// (<see cref="SendEmail"/>), so a resend is one row and "did this person get it" is a lookup.</para>
 ///
-/// <para><b>WHO.</b> The people who were sent to Tracking: on the side, with an email. Not the sender
-/// (the owner of the game), not a place nobody claimed (no address), not a waitlisted person.</para>
+/// <para><b>WHO.</b> The people who were sent to Tracking: on the side, with a CONFIRMED email (README step 7,
+/// G02, M1c review M7). Not the sender (the owner of the game), not a place nobody claimed (no address), not a
+/// waitlisted person. Not a person whose address came only from a ticket export or a pasted list: they never
+/// asked for a BLUFOR mail, and they are in Tracking with no role until they confirm. Confirming later does not
+/// mail them by itself: a leader can use "Resend our email to one player".</para>
 ///
 /// <para><b>WHAT IT SAYS.</b> The side, the game, the start, the two store links and one instruction:
 /// sign in with THIS address. Tracking matches the roster row by email, so another address finds nothing.
@@ -40,6 +43,18 @@ public sealed class PlayerEmailService(
         return Ok(apple) && Ok(google) ? new Links(apple!, google!) : null;
     }
 
+    /// <summary>
+    /// Keeps the players whose account has confirmed its email. Worked out in code, like the send check does,
+    /// because "confirmed" compares two columns of the account.
+    /// </summary>
+    private async Task<List<EventPlayer>> ConfirmedOnlyAsync(List<EventPlayer> players, CancellationToken ct)
+    {
+        List<Guid> ids = [.. players.Where(p => p.AccountId is not null).Select(p => p.AccountId!.Value).Distinct()];
+        HashSet<Guid> confirmed = (await db.Accounts.AsNoTracking().Where(a => ids.Contains(a.Id)).ToListAsync(ct))
+            .Where(a => a.IsEmailConfirmed).Select(a => a.Id).ToHashSet();
+        return [.. players.Where(p => p.AccountId is { } id && confirmed.Contains(id))];
+    }
+
     // ── The step: everybody not yet emailed ─────────────────────────────────────────────────────
 
     /// <summary>
@@ -56,6 +71,7 @@ public sealed class PlayerEmailService(
             .Where(p => p.FactionPlanId == plan.Id && p.Status == RosterStatus.OnTheSide && p.Email != null)
             .OrderBy(p => p.Email).ToListAsync(ct);
         players = players.Where(p => p.Email!.ToLowerInvariant() != sender).ToList();
+        players = await ConfirmedOnlyAsync(players, ct);
         Dictionary<Guid, SendEmail> rows = await db.SendEmails.Where(x => x.FactionPlanId == plan.Id).ToDictionaryAsync(x => x.EventPlayerId, ct);
 
         var todo = new List<(EventPlayer Player, SendEmail Row)>();
@@ -105,6 +121,8 @@ public sealed class PlayerEmailService(
             ?? throw new ApiProblemException(409, "notSent", "That player was not part of the send, so Tracking does not know them yet.");
         if (player.Email is null || player.Status != RosterStatus.OnTheSide)
             throw new ApiProblemException(409, "notSent", "That player has no email or is not on the side.");
+        if ((await ConfirmedOnlyAsync([player], ct)).Count == 0)
+            throw new ApiProblemException(409, "notConfirmed", "That player has not confirmed their email, so we send them no mail.");
 
         DateTimeOffset now = clock.GetUtcNow();
         if (row.UpdatedAt + ResendGap > now)
