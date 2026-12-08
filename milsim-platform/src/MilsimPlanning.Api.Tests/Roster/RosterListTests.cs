@@ -449,4 +449,79 @@ public class RosterListTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
         (await NamesAsync(player, "?sort=email&dir=desc")).Should().Equal(
             ["Zed Owner", "Dee Dunn", "Cal Cole", "Ben Bell", "Ann Able"], "a player gets the plain name order");
     }
+
+    /// <summary>
+    /// <paramref name="count"/> rows named "Person 001" up, all on one team, so a sort by team is
+    /// one long tie. Straight into the database in one save: 120 calls would only make it slow.
+    /// </summary>
+    private Task AddPeopleAsync(int count, string prefix = "Person", RosterStatus status = RosterStatus.OnTheSide) =>
+        _f.DbAsync(async db =>
+        {
+            for (int i = 1; i <= count; i++)
+            {
+                db.EventPlayers.Add(new EventPlayer
+                {
+                    FactionPlanId = _planId, Email = $"{prefix.ToLowerInvariant()}{i:D3}@example.com",
+                    Name = $"{prefix} {i:D3}", TeamAffiliation = "Bravo-6", Status = status,
+                    AccountId = Guid.NewGuid(),
+                });
+            }
+            return await db.SaveChangesAsync();
+        });
+
+    /// <summary>Every name on pages 1 to 4 at the default page size, in the order they came.</summary>
+    private async Task<List<string>> AllPagesAsync(Person who, string query)
+    {
+        var names = new List<string>();
+        for (int page = 1; page <= 4; page++)
+        {
+            JsonElement body = await ListAsync(who, $"?page={page}{query}");
+            body.GetProperty("perPage").GetInt32().Should().Be(50, "R01 pages 50 rows at a time");
+            body.GetProperty("page").GetInt32().Should().Be(page);
+            names.AddRange(body.GetProperty("players").EnumerateArray().Select(p => p.GetProperty("name").GetString()!));
+        }
+        return names;
+    }
+
+    [Theory]
+    [InlineData("")]
+    // Every row is on Bravo-6: the whole sort is one tie, the case where an unstable order would
+    // skip or repeat rows between pages.
+    [InlineData("&sort=team")]
+    [InlineData("&sort=team&dir=desc")]
+    public async Task Three_pages_of_120_people_show_every_person_once(string query)
+    {
+        /* #1348: the page sent no page number, so a side of more than 50 saw only the first 50.
+         * The server must hand out every row exactly once over the pages the pager walks. */
+        await AddPeopleAsync(120);
+
+        List<string> names = await AllPagesAsync(_owner, query);
+        List<string> people = names.Where(n => n.StartsWith("Person ", StringComparison.Ordinal)).ToList();
+
+        people.Should().HaveCount(120).And.OnlyHaveUniqueItems();
+        people.Should().BeEquivalentTo(Enumerable.Range(1, 120).Select(i => $"Person {i:D3}"));
+        (await ListAsync(_owner, $"?page=3{query}")).GetProperty("players").GetArrayLength()
+            .Should().BeGreaterThan(0, "page 3 holds the last rows").And.BeLessThan(50);
+    }
+
+    [Fact]
+    public async Task A_player_paging_the_roster_never_reaches_a_row_that_holds_no_place()
+    {
+        /* Paging must not open a way round #1226: a waiting or waitlisted row stays a staff row on
+         * every page, and the player's count of matches does not include it. Control: the owner
+         * sees the same rows on the same pages. */
+        await AddPeopleAsync(120);
+        await AddPeopleAsync(3, "Held", RosterStatus.WaitingForApproval);
+        await AddPeopleAsync(3, "Queued", RosterStatus.Waitlisted);
+        (Person player, _) = await _f.NewPlayerAsync(_planId, name: "Player");
+
+        List<string> staff = await AllPagesAsync(_owner, "");
+        staff.Count(n => n.StartsWith("Held ", StringComparison.Ordinal) || n.StartsWith("Queued ", StringComparison.Ordinal))
+            .Should().Be(6, "the control: staff see them");
+
+        List<string> seen = await AllPagesAsync(player, "");
+        seen.Should().NotContain(n => n.StartsWith("Held ", StringComparison.Ordinal) || n.StartsWith("Queued ", StringComparison.Ordinal));
+        seen.Count(n => n.StartsWith("Person ", StringComparison.Ordinal)).Should().Be(120, "the player still pages the whole side");
+        (await ListAsync(player, "?page=3")).GetProperty("matching").GetInt32().Should().Be(seen.Count);
+    }
 }
