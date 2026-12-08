@@ -19,6 +19,9 @@ public enum Fault
     /// case that makes a retry dangerous: the thing is there and the sender does not know it.
     /// </summary>
     DropAfter,
+
+    /// <summary>Tracking knows the token and refuses the person: not in the game, or too low a role (#1292). The 401 of a dead token is <see cref="FakeTrackingGame.RevokedBearers"/>.</summary>
+    Error403,
 }
 
 /// <summary>
@@ -222,6 +225,9 @@ public sealed class FakeTrackingGame
     /// <summary>Tokens Tracking has revoked: a call with one answers 401.</summary>
     public HashSet<string> RevokedBearers { get; } = [];
 
+    /// <summary>The caller is in none of the games (a co-leader added after the send, #1292): "mine" answers an empty list.</summary>
+    public bool MineEmpty { get; set; }
+
     public HttpResponseMessage Handle(string method, string path, string body, string? bearer = null)
     {
         if (bearer is not null && RevokedBearers.Contains(bearer)) return new HttpResponseMessage(HttpStatusCode.Unauthorized);
@@ -236,6 +242,7 @@ public sealed class FakeTrackingGame
             }
             if (fault == Fault.DropBefore) throw new HttpRequestException("Connection dropped before Tracking saw it");
             if (fault == Fault.Error500) return Json(500, new { error = "boom" });
+            if (fault == Fault.Error403) return Json(403, new { error = "forbidden" });
             HttpResponseMessage answer = Route(method, path, body);
             if (fault == Fault.DropAfter) throw new HttpRequestException("Connection dropped after Tracking applied it");
             return answer;
@@ -254,7 +261,7 @@ public sealed class FakeTrackingGame
     {
         string p = path.Split('?')[0];
         if (method == "POST" && p == "/events") return CreateEvent(body);
-        if (method == "GET" && p == "/events/mine") return Json(200, _games.Where(g => g.OwnerEmail == OwnerEmail).Select(Mine));
+        if (method == "GET" && p == "/events/mine") return Json(200, _games.Where(g => !MineEmpty && g.OwnerEmail == OwnerEmail).Select(Mine));
 
         Match m = Regex.Match(p, @"^/events/(?<id>[0-9a-f-]{36})(?<rest>/.*)?$");
         if (!m.Success) return new HttpResponseMessage(HttpStatusCode.NotFound);

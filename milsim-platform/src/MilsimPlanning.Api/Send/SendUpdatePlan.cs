@@ -43,7 +43,7 @@ public sealed record RoleChange(uint Wire, string Email, string Callsign, string
 /// </summary>
 public static class SendUpdatePlan
 {
-    public static readonly string[] RosterKinds = ["add", "move", "role", "callsign", "remove"];
+    public static readonly string[] RosterKinds = ["add", "move", "role", "callsign", "remove", "coleaderAdd", "coleaderRemove"];
 
     /// <summary>True for a change to a player (#1065).</summary>
     public static bool IsRosterKey(string key) => RosterKinds.Contains(Split(key).Kind);
@@ -57,7 +57,7 @@ public static class SendUpdatePlan
 
     public static string PartOf(SendChange c) => c.Kind switch
     {
-        "add" or "move" or "role" or "callsign" or "remove" => "roster",
+        "add" or "move" or "role" or "callsign" or "remove" or "coleaderAdd" or "coleaderRemove" => "roster",
         "unitRename" => "rename",
         "ao" or "grid" or "basemap" => "map",
         "point" or "zone" => "points",
@@ -131,6 +131,42 @@ public static class SendUpdatePlan
             string name = (after.GetValueOrDefault(email) ?? before.GetValueOrDefault(email))?.Callsign ?? email;
 
             if (isOwner) { notes.Add($"{name} owns the game. Their own row is never changed."); continue; }
+
+            /* CO-LEADERS (#1292). A co-leader is a Faction leader in Tracking, so an addition raises the member and a removal
+             * lowers them to their player role, or revokes them when they are not on the roster. Both are sent with the unit
+             * and callsign Tracking has now, so a field move is not undone. Tracking's higher rank (a marshal) is left alone. */
+            if (kinds.Contains("coleaderRemove") || kinds.Contains("coleaderAdd"))
+            {
+                bool adding = kinds.Contains("coleaderAdd");
+                SentCoLeader? listed = (adding ? now.CoLeaders : then.CoLeaders)?.FirstOrDefault(c => c.Email == email);
+                if (listed is null) { notes.Add($"{name} is no longer a change to make."); continue; }
+                string target;
+                if (adding) target = "FactionLeader";
+                else if (after.TryGetValue(email, out SentPlayer? stays)) target = stays.Role;
+                else
+                {
+                    if (m is null || m.Revoked) { Finish(); continue; }
+                    revokes.Add((m.WireId, listed.Name));
+                    Finish();
+                    continue;
+                }
+                if (m is null)
+                {
+                    if (!adding) { Finish(); continue; }
+                    rows.Add(new TrackingRosterRow(email, listed.Callsign, null, target));
+                    Finish();
+                    continue;
+                }
+                if (m.Revoked) { notes.Add($"{listed.Name} was removed in Tracking. They are not added back."); continue; }
+                if (Rank(m.Role) > Rank("FactionLeader")) { notes.Add($"{listed.Name} has a higher role in Tracking. It stays."); Finish(); continue; }
+                if (!Same(m.Role, target))
+                {
+                    if (roleRoute) roleChanges.Add(new RoleChange(m.WireId, m.Email!, m.Callsign, target));
+                    else rows.Add(new TrackingRosterRow(m.Email!, m.Callsign, string.IsNullOrWhiteSpace(m.Unit) ? null : m.Unit, target));
+                }
+                Finish();
+                continue;
+            }
 
             if (kinds.Contains("remove"))
             {
@@ -220,6 +256,15 @@ public static class SendUpdatePlan
             }
             if (!RosterKinds.Contains(kind)) continue;
             if (kind == "remove") { players.Remove(email); continue; }
+            if (kind == "coleaderAdd" || kind == "coleaderRemove")
+            {
+                List<SentCoLeader> list = [.. (then.CoLeaders ?? []).Where(c => c.Email != email)];
+                if (kind == "coleaderAdd" && now.CoLeaders?.FirstOrDefault(c => c.Email == email) is { } added) list.Add(added);
+                then = then with { CoLeaders = list };
+                // Back on the roster as a player: kept in the baseline, so "added" is not shown for someone Tracking already holds.
+                if (kind == "coleaderRemove" && after.TryGetValue(email, out SentPlayer? back)) players[email] = back;
+                continue;
+            }
             if (!after.TryGetValue(email, out SentPlayer? planned)) continue;
             if (kind == "add") { players[email] = planned; continue; }
             if (!players.TryGetValue(email, out SentPlayer? was)) continue;

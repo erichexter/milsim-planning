@@ -113,6 +113,7 @@ public sealed class SendUpdateService(
         // The sender's own access: made in this session if there is none (#1049). An assistant cannot make it, so it must exist.
         if (viaAssistant) await sends.SenderTokenForAssistantAsync(planId, ct);
         else await tokens.EnsureAsync(planId, ct);
+        await RequireInGameAsync(planId, last.TrackingEventId!.Value, plan.ShortName ?? plan.SideName, ct);
         var job = new SendJob
         {
             FactionPlanId = planId,
@@ -143,5 +144,24 @@ public sealed class SendUpdateService(
         }
         queue.Enqueue(job.Id);
         return await sends.ViewAsync(job.Id, ct);
+    }
+
+    /// <summary>
+    /// A co-leader added after the send has no member row in Tracking, and the game's roster read hides addresses from them, so
+    /// Tracking would answer 403 to every write (#1292, M7). Say so here, in plain words, before a job is made. If Tracking cannot
+    /// be asked, the check is skipped: the job reads Tracking again and has its own words for a 403.
+    /// </summary>
+    private async Task RequireInGameAsync(Guid planId, Guid gameId, string side, CancellationToken ct)
+    {
+        TrackingToken? token = await tokens.OpenAsync(planId, me.AccountId, ct);
+        if (token is null) return;
+        IReadOnlyList<TrackingMine> mine;
+        try { mine = await tracking.GetMineAsync(token.Value, false, ct); }
+        catch (Exception ex) when (ex is TrackingApiException or Auth.TrackingUnavailableException) { return; }
+        TrackingMine? game = mine.FirstOrDefault(m => m.Id == gameId);
+        bool leads = game is { Revoked: false } && (game.OwnerIsMe || string.Equals(game.Role, "FactionLeader", StringComparison.OrdinalIgnoreCase)
+                                                     || string.Equals(game.Role, "Marshal", StringComparison.OrdinalIgnoreCase));
+        if (!leads)
+            throw new ApiProblemException(409, "notInGame", $"You are not a Faction leader in {side}'s game in Tracking yet. Ask the leader who sent it to send the \"co-leader added\" change first.");
     }
 }
