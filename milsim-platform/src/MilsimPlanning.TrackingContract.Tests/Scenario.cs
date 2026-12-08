@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
@@ -107,6 +109,30 @@ public static class Scenario
         await Call("read map (G03)", () => client.GetAoConfigAsync(t, id, ct));
         await Call("read points (G03)", () => client.ListPoisAsync(t, id, owner, ct));
         await Call("read zones (G03)", () => client.ListZonesAsync(t, id, ct));
+
+        // #1310. What happens to people after the send. Wire ids come from the roster read above.
+        uint Wire(string email) => members.Single(m => m.Email == email).WireId;
+        uint p1 = Wire("p1@example.com"), p2 = Wire("p2@example.com");
+
+        await Call("member revoke", () => client.RevokeMemberAsync(t, id, p2, "Left the side", ct));
+        await Call("read roster after revoke", () => client.GetRosterAsync(t, id, ct));
+        await Call0("member unrevoke", () => client.UnrevokeMemberAsync(t, id, p2, ct));
+        // The real server answers 200 when the member is not removed. A fake that says 409 would hide a retry bug.
+        await Call0("member unrevoke again", () => client.UnrevokeMemberAsync(t, id, p2, ct));
+        await Call("read roster after unrevoke", () => client.GetRosterAsync(t, id, ct));
+
+        // A marshal moves a player in Tracking's own app. Planning has no call for it, so this goes by hand.
+        var move = new HttpRequestMessage(HttpMethod.Put, $"events/{id}/members/{p1}/unit") { Content = JsonContent.Create(new { unitWireId = platoon.WireId }) };
+        move.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        HttpResponseMessage moved = await http.SendAsync(move, ct);
+        moved.EnsureSuccessStatusCode();
+        seen.Add(new Seen("field move", typeof(JsonElement), rec.Last!.Value.Route, rec.Last.Value.Status, rec.Last.Value.Body));
+        await Call("read roster after field move", () => client.GetRosterAsync(t, id, ct));
+
+        // The role goes in again with Planning's current unit name. Only p2 is sent, so the moved player is left alone.
+        await Call("role re-import", () => client.ImportRosterAsync(t, id,
+            [new TrackingRosterRow("p2@example.com", "WOLF", "1st Platoon (Blue)/Alpha", "SquadLeader")], ct));
+        await Call("read roster after role re-import", () => client.GetRosterAsync(t, id, ct));
         return seen;
     }
 
