@@ -234,7 +234,7 @@ export function PlanStepPeoplePage() {
             data-testid={`source-${s.id}`}
             onClick={() => { pick(s.id) }}
             className={cn(
-              'flex items-start gap-3 rounded-[12px] border p-4 text-left transition-colors',
+              'flex items-start gap-3 rounded-card border p-4 text-left transition-colors',
               source === s.id ? 'border-link bg-info-bg' : 'border-line bg-panel hover:bg-raised',
             )}
           >
@@ -302,7 +302,7 @@ export function PlanStepPeoplePage() {
           {canFilter && (
             <div
               data-testid="side-filter"
-              className={cn('mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border px-4 py-3',
+              className={cn('mt-4 flex flex-wrap items-center justify-between gap-3 rounded-card border px-4 py-3',
                 emptyAfterFilter ? 'border-warn-line bg-warn-bg' : 'border-link bg-info-bg')}
             >
               <span className="flex items-center gap-2.5 text-[14px]">
@@ -420,7 +420,7 @@ function FilePicker({
       ) : (
         <Card className="mt-4 p-5">
           <p className="m-0 text-[13.5px] text-muted">{option.exampleLead}</p>
-          <pre className="mt-2 overflow-x-auto rounded-[8px] bg-ink px-3 py-2 font-mono text-[12.5px] text-muted">{option.example}</pre>
+          <pre className="mt-2 overflow-x-auto rounded-control bg-ink px-3 py-2 font-mono text-[12.5px] text-muted">{option.example}</pre>
           <Button className="mt-4" onClick={() => inputRef.current?.click()}>Choose a file</Button>
         </Card>
       )}
@@ -455,7 +455,7 @@ function PasteBox({
           onChange={(e) => { onText(e.target.value) }}
           placeholder={option.example}
           rows={10}
-          className="w-full rounded-[10px] border border-control bg-ink px-3 py-2.5 font-mono text-[13px] text-fg outline-none focus:border-link"
+          className="w-full rounded-note border border-control bg-ink px-3 py-2.5 font-mono text-[13px] text-fg outline-none focus:border-link"
         />
         {kept.length > 0 ? (
           <Card className="p-5" data-testid="kept-names">
@@ -475,7 +475,7 @@ function PasteBox({
         ) : (
           <Card className="p-5">
             <p className="m-0 text-[13.5px] text-muted">{option.exampleLead}</p>
-            <pre className="mt-2 overflow-x-auto rounded-[8px] bg-ink px-3 py-2 font-mono text-[12.5px] text-muted">{option.example}</pre>
+            <pre className="mt-2 overflow-x-auto rounded-control bg-ink px-3 py-2 font-mono text-[12.5px] text-muted">{option.example}</pre>
           </Card>
         )}
       </div>
@@ -492,7 +492,7 @@ function PasteBox({
           onChange={(e) => { onEmails(e.target.value) }}
           placeholder={'Dana Ruiz, dana.ruiz@example.com\nSam Patel, sam.patel@example.com'}
           rows={4}
-          className="mt-2 w-full rounded-[10px] border border-control bg-ink px-3 py-2.5 font-mono text-[13px] text-fg outline-none focus:border-link"
+          className="mt-2 w-full rounded-note border border-control bg-ink px-3 py-2.5 font-mono text-[13px] text-fg outline-none focus:border-link"
         />
       )}
       <p className="mt-2 m-0 text-[12.5px] text-muted">
@@ -599,7 +599,7 @@ function BuyerExample({ preview }: { preview: ImportPreview }) {
       </p>
       <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {group.list.map((p, i) => (
-          <div key={`${p.name ?? ''}-${String(i)}`} className="rounded-[10px] border border-line bg-ink p-3">
+          <div key={`${p.name ?? ''}-${String(i)}`} className="rounded-note border border-line bg-ink p-3">
             <p className="m-0 text-[14px] font-semibold">{p.name}</p>
             <p className={cn('mt-0.5 m-0 text-[12.5px]', p.isPlaceToClaim ? 'text-warn' : 'text-muted')}>
               {p.isPlaceToClaim ? 'no attendee email · place to claim' : `${p.email ?? ''} · player`}

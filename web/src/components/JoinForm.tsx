@@ -74,7 +74,7 @@ export function JoinForm({ slug, sideName, isOpen, invitedBy }: Props) {
             type="email" required value={email} autoComplete="email"
             onChange={(e) => { setEmail(e.target.value) }}
             placeholder="you@example.com"
-            className="rounded-md border border-line bg-raised px-3 py-2 text-fg"
+            className="rounded-chip border border-line bg-raised px-3 py-2 text-fg"
           />
         </label>
         <label className="flex flex-col gap-1 text-sm">
@@ -84,7 +84,7 @@ export function JoinForm({ slug, sideName, isOpen, invitedBy }: Props) {
             autoComplete="current-password"
             onChange={(e) => { setPassword(e.target.value) }}
             placeholder={`${MIN_PASSWORD} characters or more`}
-            className="rounded-md border border-line bg-raised px-3 py-2 text-fg"
+            className="rounded-chip border border-line bg-raised px-3 py-2 text-fg"
           />
         </label>
         <p className="text-xs text-muted">
@@ -101,14 +101,14 @@ export function JoinForm({ slug, sideName, isOpen, invitedBy }: Props) {
             Name *
             <input
               required value={name} onChange={(e) => { setName(e.target.value) }}
-              className="rounded-md border border-line bg-raised px-3 py-2 text-fg"
+              className="rounded-chip border border-line bg-raised px-3 py-2 text-fg"
             />
           </label>
           <label className="flex flex-col gap-1 text-sm">
             Callsign *
             <input
               required value={callsign} onChange={(e) => { setCallsign(e.target.value) }}
-              className="rounded-md border border-line bg-raised px-3 py-2 font-mono text-fg"
+              className="rounded-chip border border-line bg-raised px-3 py-2 font-mono text-fg"
             />
           </label>
         </div>
@@ -117,7 +117,7 @@ export function JoinForm({ slug, sideName, isOpen, invitedBy }: Props) {
           <input
             value={team} onChange={(e) => { setTeam(e.target.value) }}
             placeholder="Optional"
-            className="rounded-md border border-line bg-raised px-3 py-2 text-fg"
+            className="rounded-chip border border-line bg-raised px-3 py-2 text-fg"
           />
         </label>
       </fieldset>
@@ -126,7 +126,7 @@ export function JoinForm({ slug, sideName, isOpen, invitedBy }: Props) {
 
       <button
         type="submit" disabled={busy}
-        className="rounded-md bg-button px-4 py-2.5 text-sm font-medium text-ink disabled:opacity-50"
+        className="rounded-chip bg-button px-4 py-2.5 text-sm font-medium text-ink disabled:opacity-50"
       >
         {busy ? 'Working…' : 'Continue: confirm my email'}
       </button>

@@ -104,7 +104,7 @@ export function GalleryPage() {
           <p className="m-0 mt-1 text-[13px] text-muted">18 players · 3 squads · Sat 14 Mar</p>
         </Card>
         <MarkTile />
-        <div className="flex items-center gap-2 rounded-[10px] border border-line bg-panel px-3 py-2">
+        <div className="flex items-center gap-2 rounded-note border border-line bg-panel px-3 py-2">
           <BluforMark />
           <span className="text-[14.5px] font-semibold">BLUFOR</span>
         </div>

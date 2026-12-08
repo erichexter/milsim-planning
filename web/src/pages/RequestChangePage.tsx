@@ -123,7 +123,7 @@ export function RequestChangePage() {
 
           {kind !== 'other' && (
             <Field label={kind === 'squad' ? 'Which squad? (optional)' : 'Which platoon? (optional)'} htmlFor="target">
-              <select id="target" value={target} onChange={(e) => setTarget(e.target.value)} className="h-11 w-full rounded-[8px] border border-control bg-ink px-3 text-[15px] text-fg">
+              <select id="target" value={target} onChange={(e) => setTarget(e.target.value)} className="h-11 w-full rounded-control border border-control bg-ink px-3 text-[15px] text-fg">
                 <option value="">Any</option>
                 {kind === 'squad'
                   ? squads.map((s) => (
@@ -147,7 +147,7 @@ export function RequestChangePage() {
               maxLength={1000}
               rows={4}
               onChange={(e) => setNote(e.target.value)}
-              className="w-full rounded-[8px] border border-control bg-ink px-3 py-2.5 text-[15px] text-fg outline-none focus:border-2 focus:border-link focus:px-[11px]"
+              className="w-full rounded-control border border-control bg-ink px-3 py-2.5 text-[15px] text-fg outline-none focus:border-2 focus:border-link focus:px-[11px]"
             />
           </Field>
           {error && <Note tone="error">{error}</Note>}

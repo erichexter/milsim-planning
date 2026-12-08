@@ -54,8 +54,8 @@ export default function PlayerMapCanvas({ view }: { view: PlayerMapView }) {
       for (const p of view.pois) {
         const tag = document.createElement('div')
         tag.className = p.objective
-          ? 'rounded-[6px] border-2 border-white bg-err px-1.5 py-0.5 text-[12px] font-bold text-white shadow'
-          : 'rounded-[6px] border-2 border-white bg-panel px-1.5 py-0.5 text-[12px] font-semibold text-fg shadow'
+          ? 'rounded-chip border-2 border-white bg-err px-1.5 py-0.5 text-[12px] font-bold text-white shadow'
+          : 'rounded-chip border-2 border-white bg-panel px-1.5 py-0.5 text-[12px] font-semibold text-fg shadow'
         tag.textContent = p.name ?? p.icon
         tag.setAttribute('data-testid', 'map-point')
         markers.push(new maplibregl.Marker({ element: tag }).setLngLat([p.lonE7 / 1e7, p.latE7 / 1e7]).addTo(m))

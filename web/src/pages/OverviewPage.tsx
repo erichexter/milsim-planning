@@ -58,7 +58,7 @@ export function OverviewPage() {
         </div>
       </div>
 
-      <p className="mt-4 flex items-start gap-2 rounded-[10px] border border-info-line bg-info-bg px-3.5 py-2.5 text-[13px] text-fg lg:hidden">
+      <p className="mt-4 flex items-start gap-2 rounded-note border border-info-line bg-info-bg px-3.5 py-2.5 text-[13px] text-fg lg:hidden">
         <Activity size={15} aria-hidden className="mt-px shrink-0 text-link" />
         Sending and the map editor need a computer; you can move players here.
       </p>
@@ -81,7 +81,7 @@ function Header({ view, isStaff }: { view: OverviewView; isStaff: boolean }) {
           {f.joinSlug && <CopyLink slug={f.joinSlug} shortName={f.shortName} />}
           <Link
             to={`/plans/${view.planId}/roster`}
-            className="inline-flex h-9 items-center gap-2 rounded-[8px] border border-control px-4 text-[14px] font-semibold text-fg no-underline hover:bg-raised"
+            className="inline-flex h-9 items-center gap-2 rounded-control border border-control px-4 text-[14px] font-semibold text-fg no-underline hover:bg-raised"
           >
             <Eye size={15} aria-hidden /> Player view
           </Link>
@@ -106,7 +106,7 @@ function CopyLink({ slug, shortName }: { slug: string; shortName: string }) {
     <button
       type="button"
       onClick={copy}
-      className="inline-flex h-9 items-center gap-2 rounded-[8px] border border-control px-4 text-[14px] font-semibold text-fg hover:bg-raised"
+      className="inline-flex h-9 items-center gap-2 rounded-control border border-control px-4 text-[14px] font-semibold text-fg hover:bg-raised"
     >
       {copied ? <Check size={15} aria-hidden /> : <Link2 size={15} aria-hidden />} Copy {shortName} link
     </button>
@@ -117,7 +117,7 @@ function FactsBanner({ view }: { view: OverviewView }) {
   const f = view.facts
   const bits = [f.eventName, f.fieldName, datesLine(f)].filter(Boolean)
   return (
-    <div className="mt-4 flex items-center gap-3 rounded-[10px] border border-line bg-raised/40 px-4 py-2.5">
+    <div className="mt-4 flex items-center gap-3 rounded-note border border-line bg-raised/40 px-4 py-2.5">
       <Flag size={15} aria-hidden className="shrink-0 text-muted" />
       <p className="min-w-0 flex-1 truncate text-[13px] text-muted">
         <span className="text-fg/80">Event facts you typed in:</span> {bits.join(' · ')}. Tickets are the event's.
@@ -190,7 +190,7 @@ function Readiness({ view }: { view: OverviewView }) {
       </ul>
 
       {/* Send to Tracking is a later milestone (#1009): show the summary, not a button that does nothing. */}
-      <div className="mt-4 flex items-center gap-2 rounded-[10px] border border-line bg-raised/50 px-3.5 py-2.5 text-[13px] text-muted">
+      <div className="mt-4 flex items-center gap-2 rounded-note border border-line bg-raised/50 px-3.5 py-2.5 text-[13px] text-muted">
         <AlertTriangle size={15} aria-hidden className="shrink-0 text-muted" />
         {todo === 0
           ? 'Every item is ready. Send to Tracking opens in a later update.'

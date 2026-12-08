@@ -66,7 +66,7 @@ export function PlayerMapPage() {
 
       <Card className="mt-4 border-ok bg-ok-bg p-4" data-testid="tracking-card">
         <div className="flex gap-3">
-          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-[8px] bg-bg text-ok">
+          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-control bg-bg text-ok">
             <MapIcon size={20} aria-hidden />
           </div>
           <div>

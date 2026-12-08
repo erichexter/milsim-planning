@@ -131,14 +131,14 @@ export function RosterPage() {
               type="button"
               data-testid="start-import"
               onClick={() => { void navigate(`/plans/${planId}/roster/import`) }}
-              className="rounded-md bg-button px-3 py-2 text-sm font-medium text-ink"
+              className="rounded-chip bg-button px-3 py-2 text-sm font-medium text-ink"
             >
               Paste or import
             </button>
             {showsEmails && (
               <a
                 href={`${API_BASE}/plans/${planId}/roster/export.csv`}
-                className="rounded-md border border-line px-3 py-2 text-sm text-fg hover:bg-raised"
+                className="rounded-chip border border-line px-3 py-2 text-sm text-fg hover:bg-raised"
                 data-testid="export-csv"
               >
                 Export CSV
@@ -149,7 +149,7 @@ export function RosterPage() {
       </header>
 
       {isEmpty ? (
-        <div className="mt-10 rounded-lg border border-line bg-raised p-10 text-center" data-testid="roster-empty">
+        <div className="mt-10 rounded-control border border-line bg-raised p-10 text-center" data-testid="roster-empty">
           <h2 className="text-lg font-semibold text-fg">No players yet</h2>
           <p className="mx-auto mt-2 max-w-xl text-sm text-muted">
             Upload the ticket export, paste names from Facebook or a group chat, or share the
@@ -159,7 +159,7 @@ export function RosterPage() {
             type="button"
             data-testid="start-import"
             onClick={() => { void navigate(`/plans/${planId}/roster/import`) }}
-            className="mt-6 rounded-md bg-button px-4 py-2 text-sm font-medium text-ink"
+            className="mt-6 rounded-chip bg-button px-4 py-2 text-sm font-medium text-ink"
           >
             Paste or import
           </button>
@@ -189,7 +189,7 @@ export function RosterPage() {
             value={search}
             onChange={(e) => { setSearch(e.target.value) }}
             placeholder={showsEmails ? 'Search name, callsign, email, team' : 'Search name, callsign, team'}
-            className="mt-4 w-full rounded-md border border-line bg-raised px-3 py-2 text-sm text-fg"
+            className="mt-4 w-full rounded-chip border border-line bg-raised px-3 py-2 text-sm text-fg"
             data-testid="roster-search"
           />
 
@@ -197,7 +197,7 @@ export function RosterPage() {
 
           {/* R01, desktop. The table is the desktop board and it is hidden on a phone,
               because R06 is not this table made narrow: it is a different list. */}
-          <div className="mt-4 hidden overflow-x-auto rounded-lg border border-line sm:block">
+          <div className="mt-4 hidden overflow-x-auto rounded-control border border-line sm:block">
             <table className="w-full text-left text-sm">
               <thead className="bg-raised text-xs uppercase tracking-wide text-muted">
                 <tr>
@@ -242,7 +242,7 @@ export function RosterPage() {
                             disabled={busy === row.id}
                             onClick={() => void decide(row, true)}
                             data-testid={`approve-${row.id}`}
-                            className="rounded-md bg-button px-3 py-1 text-xs font-medium text-ink disabled:opacity-50"
+                            className="rounded-chip bg-button px-3 py-1 text-xs font-medium text-ink disabled:opacity-50"
                           >
                             Approve
                           </button>
@@ -251,7 +251,7 @@ export function RosterPage() {
                             disabled={busy === row.id}
                             onClick={() => void decide(row, false)}
                             data-testid={`decline-${row.id}`}
-                            className="rounded-md border border-line px-3 py-1 text-xs text-fg disabled:opacity-50"
+                            className="rounded-chip border border-line px-3 py-1 text-xs text-fg disabled:opacity-50"
                           >
                             Decline
                           </button>
@@ -298,7 +298,7 @@ export function RosterPage() {
                         disabled={busy === row.id}
                         onClick={() => void decide(row, true)}
                         data-testid={`approve-m-${row.id}`}
-                        className="rounded-md bg-button px-3 py-1 text-xs font-medium text-ink disabled:opacity-50"
+                        className="rounded-chip bg-button px-3 py-1 text-xs font-medium text-ink disabled:opacity-50"
                       >
                         Approve
                       </button>
@@ -306,7 +306,7 @@ export function RosterPage() {
                         type="button"
                         disabled={busy === row.id}
                         onClick={() => void decide(row, false)}
-                        className="rounded-md border border-line px-3 py-1 text-xs text-fg disabled:opacity-50"
+                        className="rounded-chip border border-line px-3 py-1 text-xs text-fg disabled:opacity-50"
                       >
                         Decline
                       </button>

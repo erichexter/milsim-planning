@@ -96,12 +96,12 @@ export function BriefingPage() {
         <div className="flex shrink-0 flex-wrap gap-2" data-print-hide>
           {/* B04 (#1025, #1246): the A4 page was built but nothing led to it. */}
           {list.length > 0 && (
-            <Link to={`/plans/${planId}/briefing/print`} className="inline-flex items-center gap-2 rounded-lg border border-line px-3.5 py-2 text-[14px] font-semibold text-fg no-underline">
+            <Link to={`/plans/${planId}/briefing/print`} className="inline-flex items-center gap-2 rounded-control border border-line px-3.5 py-2 text-[14px] font-semibold text-fg no-underline">
               <Printer size={16} aria-hidden /> Print
             </Link>
           )}
           {staff && (
-            <Link to={`/plans/${planId}/briefing`} className="inline-flex items-center gap-2 rounded-lg border border-line px-3.5 py-2 text-[14px] font-semibold text-fg no-underline">
+            <Link to={`/plans/${planId}/briefing`} className="inline-flex items-center gap-2 rounded-control border border-line px-3.5 py-2 text-[14px] font-semibold text-fg no-underline">
               <Pencil size={16} aria-hidden /> Edit briefing
             </Link>
           )}
@@ -117,7 +117,7 @@ export function BriefingPage() {
             <ul className="mt-3 space-y-0.5">
               {list.map((s) => (
                 <li key={s.id}>
-                  <a href={`#${slug(s.id)}`} className="flex items-center justify-between gap-2 rounded px-3 py-2 text-[14.5px] text-fg no-underline hover:bg-raised">
+                  <a href={`#${slug(s.id)}`} className="flex items-center justify-between gap-2 rounded-tag px-3 py-2 text-[14.5px] text-fg no-underline hover:bg-raised">
                     <span>{s.title}</span>
                     {isChanged(s, seen) && <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-link"><span aria-hidden className="size-1.5 rounded-full bg-link" />changed</span>}
                   </a>
@@ -141,7 +141,7 @@ function SectionView({ s, base, changed, open, onToggle }: { s: BriefingSection;
   const bodyId = `${slug(s.id)}-body`
   return (
     <section id={slug(s.id)} aria-labelledby={`${slug(s.id)}-h`} data-testid="briefing-section" data-changed={changed ? 'true' : 'false'}
-      className="scroll-mt-20 rounded-xl border border-line bg-panel md:rounded-none md:border-0 md:bg-transparent">
+      className="scroll-mt-20 rounded-card border border-line bg-panel md:rounded-none md:border-0 md:bg-transparent">
       {/* A phone folds each section; a desktop shows them all, so the button is drawn on a phone only. */}
       <h2 id={`${slug(s.id)}-h`} className="m-0 text-[17px] font-bold text-fg md:text-[24px]">
         <button type="button" onClick={onToggle} aria-expanded={open} aria-controls={bodyId}
@@ -176,7 +176,7 @@ function FileRow({ a, url }: { a: BriefingAttachment; url: string }) {
     }
   }
   return (
-    <li className="flex items-center gap-3 rounded-lg border border-line bg-ink px-3.5 py-3 text-[14px] text-fg md:max-w-[360px]">
+    <li className="flex items-center gap-3 rounded-control border border-line bg-ink px-3.5 py-3 text-[14px] text-fg md:max-w-[360px]">
       <FileIcon size={18} className="shrink-0 text-muted" aria-hidden />
       <span className="min-w-0 flex-1 truncate">{a.friendlyName} · {kb(a.fileSizeBytes)}</span>
       <button type="button" onClick={openIt} aria-label={`Open ${a.friendlyName}`} className="font-semibold text-link">Open</button>
