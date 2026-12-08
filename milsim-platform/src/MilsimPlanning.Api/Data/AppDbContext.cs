@@ -320,6 +320,8 @@ public class AppDbContext : DbContext
              * looks a place up BY HASH, so two rows sharing one would make which place you claim a
              * matter of row order. Filtered, because every real player has no token. */
             e.Property(ep => ep.ImportSource).HasMaxLength(64);
+            e.Property(ep => ep.PlayWith).HasMaxLength(200);
+            e.Property(ep => ep.EmergencyContact).HasMaxLength(200);
 
             e.HasIndex(ep => ep.ClaimTokenHash)
                 .IsUnique()

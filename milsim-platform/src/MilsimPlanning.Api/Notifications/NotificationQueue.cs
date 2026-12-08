@@ -86,6 +86,18 @@ public sealed record CoLeaderInviteJob(
 /// <c>approved</c>, <c>waitlisted</c>, <c>offered</c> or <c>declined</c>. <see cref="OfferExpiresAt"/> is set
 /// only for an offer, because the offer is the one answer that lapses if nobody reads it.</para>
 /// </summary>
+/// <summary>
+/// Sign-up is open for this year's event (path B, K01 and K03, #1090). Queued once, when the organizer publishes
+/// sign-up, and only when K01's "Email last year's players" box was ticked. <see cref="RecipientEmails"/> is fixed
+/// when the job is made.
+/// </summary>
+public sealed record SignUpOpenJob(
+    string EventName,
+    string? FieldName,
+    DateOnly StartsOn,
+    string SignUpUrl,
+    IReadOnlyList<string> RecipientEmails) : NotificationJob;
+
 public sealed record JoinDecisionJob(
     string RecipientEmail,
     string RecipientName,

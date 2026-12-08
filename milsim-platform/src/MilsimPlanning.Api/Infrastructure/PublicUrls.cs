@@ -43,4 +43,6 @@ public static class PublicUrls
 
     public static string PlanPage(string planBase, Guid planId) => $"{planBase}/plans/{planId:D}";
     public static string JoinPage(string planBase, string slug) => $"{planBase}/join/{slug}";
+    /// <summary>A field event's public sign-up page, K03 (#1090).</summary>
+    public static string SignUpPage(string planBase, Guid eventId) => $"{planBase}/events/{eventId:D}/sign-up";
 }

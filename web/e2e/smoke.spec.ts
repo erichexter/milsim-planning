@@ -1370,7 +1370,7 @@ test('K01: year two from a copy of last year, timed', async ({ page }) => {
   await expect(page.getByTestId('start-copy')).toContainText('No past event here yet')
   await page.getByLabel('New date').fill('2026-01-17')
   await page.getByRole('button', { name: 'Create Cedar Hill Airsoft 2026' }).click()
-  await expect(page).toHaveURL(/\/plans\/[0-9a-f-]{36}/)
+  await expect(page).toHaveURL(/\/events\/[0-9a-f-]{36}/)
 
   // Year two, timed from the field page to the new plan.
   await page.goto(fieldUrl)
@@ -1385,7 +1385,9 @@ test('K01: year two from a copy of last year, timed', async ({ page }) => {
   const text = await page.getByTestId('field-event-new').innerText()
   expect(text).not.toMatch(/\bK0\d\b|#\d{3,}|playWith|emergencyContact|FieldEvent/)
   await page.getByRole('button', { name: 'Create Cedar Hill Airsoft 2027' }).click()
-  await expect(page).toHaveURL(/\/plans\/[0-9a-f-]{36}/)
+  // The new event opens on its event page, K02 (#1089).
+  await expect(page).toHaveURL(/\/events\/[0-9a-f-]{36}/)
+  await expect(page.getByRole('heading', { name: 'Cedar Hill Airsoft 2027' })).toBeVisible()
   const seconds = (Date.now() - started) / 1000
   console.log(`K01 year two took ${seconds.toFixed(1)} s`)
   expect(seconds).toBeLessThan(30)
@@ -1395,4 +1397,145 @@ test('K01: year two from a copy of last year, timed', async ({ page }) => {
   const events = page.getByTestId('field-events')
   await expect(events).toContainText('Cedar Hill Airsoft 2027')
   await expect(events).toContainText('Cedar Hill Airsoft 2026')
+})
+
+/* K02, the event page (#1089). Ten players sign up on BLUFOR, four of them as two pairs of friends
+ * ("play with"). Auto-balance makes 5 and 5 and keeps each pair in one squad. A walk-up then lands on
+ * the smaller side. The page text has no board ids, issue numbers or field names. */
+test('K02: auto-balance keeps friends together and a walk-up lands on the smaller side', async ({ page }) => {
+  const email = `field.k02.${Date.now() % 1000000}@example.com`
+  await signIn(page, email, 'field-owner-password')
+  await expect(page.getByRole('heading', { name: 'Account made' })).toBeVisible()
+  await page.getByLabel('Name').fill('Dee Marsh')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page).not.toHaveURL(/welcome/)
+  const made = await page.evaluate(async () => {
+    const token = window.localStorage.getItem('fc_token')
+    const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+    const field = (await (await fetch('/plan/api/fields', { method: 'POST', headers: h, body: JSON.stringify({ name: 'Cedar Hill Airsoft', location: 'Bastrop, TX' }) })).json()) as { id: string }
+    const ev = (await (await fetch(`/plan/api/fields/${field.id}/events`, {
+      method: 'POST', headers: h,
+      body: JSON.stringify({ name: 'Winter Op 2027', startsOn: '2027-01-16', startsAtTime: '10:00', endsAtTime: '15:00', timeZone: 'America/Chicago' }),
+    })).json()) as { id: string; planIds: string[] }
+    const stamp = Date.now() % 100000
+    const rows = ['name,email,callsign,play with',
+      ...Array.from({ length: 10 }, (_, n) => `Player ${n},k02p${n}.${stamp}@example.com,P${n}${stamp},${n === 0 ? `P1${stamp}` : n === 2 ? `Player 3` : ''}`)]
+    const form = new FormData()
+    form.append('file', new Blob([rows.join('\n')], { type: 'text/csv' }), 'signups.csv')
+    const res = await fetch(`/plan/api/plans/${ev.planIds[0]}/roster/commit`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form })
+    if (!res.ok) throw new Error(`roster: ${res.status} ${await res.text()}`)
+    return { fieldId: field.id, eventId: ev.id, stamp }
+  })
+  await page.goto(`/plan/fields/${made.fieldId}/events/${made.eventId}`)
+  const sides = page.getByTestId('event-sides')
+  await expect(sides.getByRole('region', { name: 'BLUFOR' })).toContainText('BLUFOR · 10 players')
+  await expect(sides.getByRole('region', { name: 'OPFOR' })).toContainText('OPFOR · 0 players')
+  await page.getByRole('button', { name: 'Auto-balance' }).click()
+  await expect(sides.getByRole('region', { name: 'BLUFOR' })).toContainText('BLUFOR · 5 players')
+  await expect(sides.getByRole('region', { name: 'OPFOR' })).toContainText('OPFOR · 5 players')
+  await expect(page.getByTestId('friends-line')).toHaveText('Friends who asked to play together stay in one squad. 2 pairs moved to keep them together.')
+
+  const walkUp = await page.evaluate(async (eventId) => {
+    const token = window.localStorage.getItem('fc_token')
+    const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+    const res = await fetch(`/plan/api/field-events/${eventId}/walk-ups`, { method: 'POST', headers: h, body: JSON.stringify({ name: 'Walk Up', callsign: 'WALKUP' }) })
+    return (await res.json()) as { side: string }
+  }, made.eventId)
+  expect(walkUp.side).toBe('BLUFOR')   // 5 and 5: a tie goes to the first side
+  await page.reload()
+  await expect(sides.getByRole('region', { name: 'BLUFOR' })).toContainText('BLUFOR · 6 players')
+  await expect(page.getByTestId('send-card')).toContainText('Two games, BLUFOR and OPFOR, the evening before')
+  const text = await page.getByTestId('field-event-page').innerText()
+  expect(text).not.toMatch(/\bK0\d\b|#\d{3,}|playWith|FieldEvent|notSent|inTracking/)
+})
+
+/* K03, the sign-up page (#1090). The organizer publishes sign-up from K02. Two players with no account sign up
+ * on the public page: Ana names nobody, Ben names Ana's callsign in "Play with". Each one confirms the email with
+ * the code, and the details they typed before the code are kept. The field puts Ben on Ana's side, and K02 counts
+ * them as one friend group. The page has no waiver tick box and no side picker. */
+test('K03: sign-up with no account, the field picks the side, and play with links friends', async ({ page, request }) => {
+  const stamp = Date.now() % 1000000
+  await signIn(page, `field.k03.${stamp}@example.com`, 'field-owner-password')
+  await expect(page.getByRole('heading', { name: 'Account made' })).toBeVisible()
+  await page.getByLabel('Name').fill('Dee Marsh')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page).not.toHaveURL(/welcome/)
+  const made = await page.evaluate(async () => {
+    const token = window.localStorage.getItem('fc_token')
+    const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+    const ok = async (r: Promise<Response>, what: string) => {
+      const x = await r
+      if (!x.ok) throw new Error(`${what}: ${x.status} ${await x.text()}`)
+      return x
+    }
+    const field = (await (await ok(fetch('/plan/api/fields', { method: 'POST', headers: h, body: JSON.stringify({ name: 'Cedar Hill Airsoft', location: 'Bastrop, TX' }) }), 'field')).json()) as { id: string }
+    await ok(fetch(`/plan/api/fields/${field.id}`, { method: 'PUT', headers: h, body: JSON.stringify({ name: 'Cedar Hill Airsoft', location: 'Bastrop, TX', waiverUrl: 'https://cedarhill.example/waiver' }) }), 'waiver')
+    const ev = (await (await ok(fetch(`/plan/api/fields/${field.id}/events`, {
+      method: 'POST', headers: h,
+      body: JSON.stringify({ name: 'Winter Op 2027', startsOn: '2027-01-16', startsAtTime: '10:00', endsAtTime: '15:00', timeZone: 'America/Chicago' }),
+    }), 'event')).json()) as { id: string; planIds: string[] }
+    // One player on BLUFOR already, so the smaller side is OPFOR and the friend rule has to do the work for Ben.
+    await ok(fetch(`/plan/api/field-events/${ev.id}/walk-ups`, { method: 'POST', headers: h, body: JSON.stringify({ name: 'Early Bird', callsign: 'EARLY' }) }), 'walk-up')
+    return { fieldId: field.id, eventId: ev.id }
+  })
+
+  // Not published: the page does not exist yet.
+  await page.goto(`/plan/fields/${made.fieldId}/events/${made.eventId}`)
+  expect((await request.get(`/plan/api/sign-up/${made.eventId}`)).status()).toBe(404)
+  await page.getByTestId('publish-sign-up').click()
+  await expect(page.getByTestId('sign-up-link')).toContainText('Copy sign-up link')
+  expect((await request.get(`/plan/api/sign-up/${made.eventId}`)).status()).toBe(200)
+
+  async function signUp(email: string, name: string, callsign: string, playWith: string) {
+    await page.evaluate(() => { window.localStorage.clear(); window.sessionStorage.clear() })
+    await page.goto(`/plan/events/${made.eventId}/sign-up`)
+    await expect(page.getByRole('heading', { name: 'Sign up' })).toBeVisible()
+    await page.getByLabel('Email').fill(email)
+    await page.getByLabel('Password', { exact: true }).fill('player-password-10')
+    await page.getByLabel(/^Name/).fill(name)
+    await page.getByLabel(/^Callsign/).fill(callsign)
+    if (playWith) await page.getByLabel('Play with (optional)').fill(playWith)
+    await page.getByLabel(/^Emergency contact/).fill('Pat Ruiz 512-555-0100')
+    await page.getByRole('button', { name: 'Continue: confirm my email' }).click()
+    await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+    let code = ''
+    await expect(async () => {
+      const mails = await (await request.get(`/plan/api/dev/outbox?to=${encodeURIComponent(email)}`)).json()
+      code = (mails[0]?.text.match(/(\d{3}) (\d{3})/) ?? []).slice(1).join('')
+      expect(code).toHaveLength(6)
+    }).toPass()
+    await page.getByLabel('Digit 1').click()
+    await page.keyboard.insertText(code)
+    await page.getByRole('button', { name: 'Confirm' }).click()
+    await expect(page.getByRole('heading', { name: 'Email confirmed' })).toBeVisible()
+    await page.getByRole('button', { name: 'Continue' }).click()
+    await expect(page.getByTestId('signed-up')).toContainText(`You are signed up, ${callsign}`)
+  }
+
+  // The page itself: no tick box, the side is not the player's choice, the waiver is a link.
+  await page.evaluate(() => { window.localStorage.clear() })
+  await page.goto(`/plan/events/${made.eventId}/sign-up`)
+  await expect(page.getByTestId('sign-up-fields')).toBeVisible()
+  await expect(page.getByRole('checkbox')).toHaveCount(0)
+  await expect(page.getByLabel('Side')).toBeDisabled()
+  await expect(page.getByTestId('waiver-link')).toHaveAttribute('href', 'https://cedarhill.example/waiver')
+  const text = await page.getByTestId('sign-up-page').innerText()
+  expect(text).not.toMatch(/\bK0\d\b|#\d{3,}|playWith|emergencyContact|FieldEvent|signedUp/)
+  expect(text).toContain('OPFOR')
+
+  await signUp(`ana.k03.${stamp}@example.com`, 'Ana Diaz', `ANA${stamp}`, '')
+  await signUp(`ben.k03.${stamp}@example.com`, 'Ben Cole', `BEN${stamp}`, `ana${stamp}`)
+
+  // The organizer's view: Ana went to the smaller side (OPFOR), and Ben went with her.
+  await page.evaluate(() => { window.localStorage.clear() })
+  await signIn(page, `field.k03.${stamp}@example.com`, 'field-owner-password')
+  await page.goto(`/plan/fields/${made.fieldId}/events/${made.eventId}`)
+  const sides = page.getByTestId('event-sides')
+  await expect(sides.getByRole('region', { name: 'BLUFOR' })).toContainText('BLUFOR · 1 player')
+  await expect(sides.getByRole('region', { name: 'OPFOR' })).toContainText('OPFOR · 2 players')
+  const groups = await page.evaluate(async (id) => {
+    const h = { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}` }
+    return ((await (await fetch(`/plan/api/field-events/${id}`, { headers: h })).json()) as { friendGroups: number }).friendGroups
+  }, made.eventId)
+  expect(groups).toBe(1)
 })

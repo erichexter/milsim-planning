@@ -65,6 +65,7 @@ public sealed class RosterService(AppDbContext db, IPlanAccess access, IActivity
                 player.Name = row.Name.Trim();
                 player.Callsign = Blank(row.Callsign);
                 player.TeamAffiliation = Blank(row.TeamAffiliation);
+                player.PlayWith = Blank(row.PlayWith) ?? player.PlayWith;
                 updated++;
             }
             else
@@ -76,6 +77,7 @@ public sealed class RosterService(AppDbContext db, IPlanAccess access, IActivity
                     Name = row.Name.Trim(),
                     Callsign = Blank(row.Callsign),
                     TeamAffiliation = Blank(row.TeamAffiliation),
+                    PlayWith = Blank(row.PlayWith),
                 });
                 added++;
             }
@@ -154,6 +156,7 @@ public sealed class RosterService(AppDbContext db, IPlanAccess access, IActivity
 
             if ((data.Callsign?.Trim().Length ?? 0) > 50) Error("callsign", "Callsign is longer than 50 characters");
             if ((data.TeamAffiliation?.Trim().Length ?? 0) > 100) Error("team", "Team is longer than 100 characters");
+            if ((data.PlayWith?.Trim().Length ?? 0) > 200) Error("playWith", "Play with is longer than 200 characters");
 
             // Warnings never block a commit (ROST-03).
             if (string.IsNullOrWhiteSpace(data.Callsign))

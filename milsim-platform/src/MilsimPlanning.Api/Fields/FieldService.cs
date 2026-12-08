@@ -15,7 +15,8 @@ public sealed record FieldMapSource(Guid? PlanId);
 public sealed record MyField(Guid Id, string Name, string? Location, string Role);
 public sealed record FieldMapView(JsonElement? Boundary, int Points, string Basemap);
 public sealed record FieldStaffView(Guid AccountId, string Name, string Role);
-public sealed record FieldEventView(Guid PlanId, string EventName, DateOnly? StartsOn, string Status, int Players, int? Cap, bool CanOpen);
+/// <summary>One line on K00. <c>EventId</c> is the field event of two sides (#1088); K02's page opens it (#1089).</summary>
+public sealed record FieldEventView(Guid PlanId, string EventName, DateOnly? StartsOn, string Status, int Players, int? Cap, bool CanOpen, Guid? EventId = null);
 public sealed record FieldView(
     Guid Id, string Name, string? Location, string Role,
     FieldMapView? Map, string? FpsLimits, string? EyeProtection, string? WaiverUrl,
@@ -224,7 +225,7 @@ public sealed class FieldService(AppDbContext db, ICurrentUser me, IPlanAccess a
                 var open = sides.FirstOrDefault(p => p.Mine) ?? sides[0];
                 int? cap = sides.All(p => p.Cap is not null) ? sides.Sum(p => p.Cap) : null;
                 return new FieldEventView(open.Id, open.EventName, open.StartsOn, StatusName(sides.Max(p => p.Status)),
-                    sides.Sum(p => p.Players), cap, open.Mine);
+                    sides.Sum(p => p.Players), cap, open.Mine, open.FieldEventId);
             })
             .OrderByDescending(e => e.StartsOn ?? DateOnly.MaxValue)
             .ToList();
