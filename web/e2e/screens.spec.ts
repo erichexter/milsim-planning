@@ -1150,6 +1150,11 @@ for (const { w, h } of WIDTHS) {
       await expect(page.getByTestId('trace-status')).toContainText('3 of 3 pins placed')
       await page.waitForTimeout(1500)
       await shot(page, 'MP2', w)
+      /* The offline state (#1083): the same screen with the network cut, filed beside the board. */
+      await page.context().setOffline(true)
+      await expect(page.getByTestId('map-paused')).toBeVisible()
+      await page.screenshot({ path: `${DIR}/MP2-offline-${w}.png`, fullPage: true })
+      await page.context().setOffline(false)
     })
 
     /* MP1, the map page (#1027), on Raven's plan. The sample AO and two checkpoints are put back
