@@ -11,7 +11,7 @@ namespace MilsimPlanning.Api.Controllers;
 [ApiController]
 [Route("api/field-events/{eventId:guid}")]
 [Authorize]
-public sealed class FieldEventsController(FieldEventPageService events) : ControllerBase
+public sealed class FieldEventsController(FieldEventPageService events, SignUpService signUps) : ControllerBase
 {
     [HttpGet]
     public Task<FieldEventPage> Get(Guid eventId, CancellationToken ct) => events.ViewAsync(eventId, ct);
@@ -29,4 +29,8 @@ public sealed class FieldEventsController(FieldEventPageService events) : Contro
     [HttpPost("send")]
     public async Task<ActionResult<IReadOnlyList<SideSendStarted>>> SendBoth(Guid eventId, SendBothRequest body, CancellationToken ct) =>
         StatusCode(StatusCodes.Status202Accepted, await events.SendBothAsync(eventId, body, ct));
+
+    /// <summary>K03: open the sign-up page, and email last year's players when K01's box was ticked. Owner of every side.</summary>
+    [HttpPost("publish-sign-up")]
+    public Task<SignUpPublished> PublishSignUp(Guid eventId, CancellationToken ct) => signUps.PublishAsync(eventId, ct);
 }

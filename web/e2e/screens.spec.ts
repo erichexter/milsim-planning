@@ -107,6 +107,7 @@ const BOARDS: Record<string, string> = {
   K00: 'k00-path-b-small-field-annual-event-the-field-page-desktop-1440',
   K01: 'k01-path-b-small-field-annual-event-copy-last-year-s-event-desktop-1440',
   K02: 'k02-path-b-small-field-annual-event-event-page-desktop-1440',
+  K03: 'k03-path-b-small-field-annual-event-sign-up-page-desktop-1440',
 }
 
 for (const id of ONLY) {
@@ -2002,6 +2003,57 @@ for (const { w, h } of WIDTHS) {
       await expect(page.getByTestId('event-sides')).toContainText('OPFOR · 48 players')
       await page.waitForTimeout(800)
       await shot(page, 'K02', w)
+    })
+
+    /* K03, the sign-up page (#1090). Winter Op 2027 at Cedar Hill, with the field's rules and waiver link, 60
+     * places a side and 48 taken on each, published by the organizer. Shot signed out: that is who opens it. */
+    test('K03 sign-up page', async ({ page }) => {
+      test.skip(!wanted('K03'), 'not in SHOTS_BOARDS')
+      const email = `dee.k03.${w}.${Date.now() % 100000}@example.com`
+      await signIn(page, email, 'field-owner-password')
+      await expect(page.getByRole('heading', { name: 'Account made' })).toBeVisible()
+      await page.getByLabel('Name').fill('Dee Marsh')
+      await page.getByRole('button', { name: 'Continue' }).click()
+      await expect(page).not.toHaveURL(/welcome/)
+      const eventId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+        const ok = async (r: Promise<Response>, what: string) => {
+          const x = await r
+          if (!x.ok) throw new Error(`${what}: ${x.status} ${await x.text()}`)
+          return x
+        }
+        const field = (await (await ok(fetch('/plan/api/fields', { method: 'POST', headers: h, body: JSON.stringify({ name: 'Cedar Hill Airsoft', location: 'Bastrop, TX' }) }), 'field')).json()) as { id: string }
+        await ok(fetch(`/plan/api/fields/${field.id}`, {
+          method: 'PUT', headers: h,
+          body: JSON.stringify({
+            name: 'Cedar Hill Airsoft', location: 'Bastrop, TX', waiverUrl: 'https://cedarhill.example/waiver',
+            eyeProtection: 'Full-seal eye protection (ANSI Z87.1+)', fpsLimits: 'AEG max 400 FPS (0.20 g); DMR 450 FPS with 30 m minimum distance',
+          }),
+        }), 'rules')
+        const ev = (await (await ok(fetch(`/plan/api/fields/${field.id}/events`, {
+          method: 'POST', headers: h,
+          body: JSON.stringify({ name: 'Winter Op 2027', startsOn: '2027-01-16', startsAtTime: '10:00', endsAtTime: '15:00', timeZone: 'America/Chicago' }),
+        }), 'event')).json()) as { id: string; planIds: string[] }
+        for (const id of ev.planIds) {
+          const plan = await (await ok(fetch(`/plan/api/plans/${id}`, { headers: h }), 'plan')).json()
+          await ok(fetch(`/plan/api/plans/${id}`, { method: 'PUT', headers: h, body: JSON.stringify({ ...plan, cap: 60 }) }), 'cap')
+        }
+        const stamp = Date.now() % 100000
+        const rows = ['name,email,callsign', ...Array.from({ length: 96 }, (_, n) => `Player ${n + 1},k03.${n}.${stamp}@example.com,P${n}X${stamp}`)]
+        const form = new FormData()
+        form.append('file', new Blob([rows.join('\n')], { type: 'text/csv' }), 'signups.csv')
+        await ok(fetch(`/plan/api/plans/${ev.planIds[0]}/roster/commit`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form }), 'sign-ups')
+        await ok(fetch(`/plan/api/field-events/${ev.id}/balance`, { method: 'POST', headers: h }), 'balance')
+        await ok(fetch(`/plan/api/field-events/${ev.id}/publish-sign-up`, { method: 'POST', headers: h }), 'publish')
+        return ev.id
+      })
+      await page.evaluate(() => { window.localStorage.clear() })
+      await page.goto(`/plan/events/${eventId}/sign-up`)
+      await expect(page.getByRole('heading', { name: 'Winter Op 2027' })).toBeVisible()
+      await expect(page.getByTestId('places')).toContainText('48 of 60 taken')
+      await page.waitForTimeout(500)
+      await shot(page, 'K03', w)
     })
   })
 }

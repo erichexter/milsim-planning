@@ -94,6 +94,14 @@ public sealed class NotificationWorker(INotificationQueue queue, IServiceProvide
                         "Map reminder for {Side}: {Failed} of {Total} recipients failed", reminder.SideName, result.Failed, result.Outcomes.Count);
                 break;
             }
+            case SignUpOpenJob signUp:
+            {
+                EmailBatchResult result = await email.SendBatchAsync([.. signUp.RecipientEmails.Select(to => BuildSignUpOpen(to, signUp))], ct);
+                if (result.Failed > 0)
+                    sp.GetRequiredService<ILogger<NotificationWorker>>().LogWarning(
+                        "Sign-up email for {Event}: {Failed} of {Total} recipients failed", signUp.EventName, result.Failed, result.Outcomes.Count);
+                break;
+            }
             case ImportInviteJob invite:
             {
                 EmailBatchResult result = await email.SendBatchAsync(
@@ -209,6 +217,22 @@ public sealed class NotificationWorker(INotificationQueue queue, IServiceProvide
         return new OutgoingEmail(to, HeaderSafe(subject),
             EmailHtml.Paragraphs(subject, $"{line1}\n\n{line2}", job.HelpUrl, "BLUFOR Planning."),
             $"{line1}\n\n{line2}\n\n{job.HelpUrl}\n\nBLUFOR Planning.");
+    }
+
+    /// <summary>Last year's players hear that this year's sign-up is open. It says nothing about any side.</summary>
+    internal static OutgoingEmail BuildSignUpOpen(string to, SignUpOpenJob job)
+    {
+        string where = job.FieldName is null ? "" : $" at {job.FieldName}";
+        string subject = $"Sign-up is open: {job.EventName}";
+        string line1 = $"You played last year. Sign-up for {job.EventName}{where} on {job.StartsOn:ddd MMM d, yyyy} is open.";
+        string line2 = "Open the link to sign up. The field puts players on sides, and you can name who you play with.";
+        string line3 = job.SignUpUrl;
+
+        return new OutgoingEmail(
+            to,
+            HeaderSafe(subject),
+            EmailHtml.Paragraphs(subject, $"{line1}\n\n{line2}", line3, "BLUFOR Planning."),
+            $"{line1}\n\n{line2}\n\n{line3}\n\nBLUFOR Planning.");
     }
 
     /// <summary>

@@ -321,6 +321,7 @@ public class AppDbContext : DbContext
              * matter of row order. Filtered, because every real player has no token. */
             e.Property(ep => ep.ImportSource).HasMaxLength(64);
             e.Property(ep => ep.PlayWith).HasMaxLength(200);
+            e.Property(ep => ep.EmergencyContact).HasMaxLength(200);
 
             e.HasIndex(ep => ep.ClaimTokenHash)
                 .IsUnique()

@@ -121,6 +121,7 @@ builder.Services.AddScoped<MilsimPlanning.Api.Staff.StaffService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Fields.FieldService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Fields.FieldEventService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Fields.FieldEventPageService>();
+builder.Services.AddScoped<MilsimPlanning.Api.Fields.SignUpService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Roster.RosterListService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Roster.PlayerHomeService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Share.ShareService>();

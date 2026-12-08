@@ -26,7 +26,7 @@ public sealed record EventMapView(bool HasAo, int Points);
 public sealed record FieldEventPage(
     Guid Id, Guid? FieldId, string? FieldName, string Name, DateOnly StartsOn, TimeOnly? StartsAtTime, TimeOnly? EndsAtTime, string? TimeZone,
     string? CopiedFrom, int Imported, int? WalkUpsLastYear, int FriendGroups, IReadOnlyList<EventSideView> Sides,
-    EventBriefingView Briefing, EventMapView Map, int RadioNets);
+    EventBriefingView Briefing, EventMapView Map, int RadioNets, DateTimeOffset? SignUpPublishedAt = null);
 
 /// <summary>What the auto-balance did, for K02's line under the sides: "4 pairs moved to keep them together".</summary>
 public sealed record BalanceDone(FieldEventPage Event, int Groups, int Moved, bool Pairs);
@@ -128,36 +128,11 @@ public sealed class FieldEventPageService(
         if (email is not null && !EmailShape.IsMatch(email)) throw Problems.Invalid("badEmail", "That email does not look right.");
 
         Guid[] ids = sides.Select(s => s.Id).ToArray();
-        var rows = await db.EventPlayers.AsNoTracking()
-            .Where(p => ids.Contains(p.FactionPlanId) && (p.Status == RosterStatus.OnTheSide || p.Status == RosterStatus.Offered))
-            .Select(p => new { p.FactionPlanId, p.Name, p.Callsign, p.Email, p.SquadId })
-            .ToListAsync(ct);
-        if (email is not null && rows.Any(r => r.Email == email))
+        if (email is not null && await db.EventPlayers.AnyAsync(p => ids.Contains(p.FactionPlanId)
+                && (p.Status == RosterStatus.OnTheSide || p.Status == RosterStatus.Offered) && p.Email == email, ct))
             throw new ApiProblemException(409, "alreadyOnTheEvent", "That email is already on this event.");
 
-        /* The friend they named, if one is here: the first match, on a callsign or a full name. */
-        HashSet<string> named = SideBalancer.Named(playWith).ToHashSet();
-        var friend = rows.FirstOrDefault(r => named.Contains(SideBalancer.Key(r.Callsign)) || named.Contains(SideBalancer.Key(r.Name)));
-        int side = SideBalancer.WalkUpSide(
-            sides.Select(s => rows.Count(r => r.FactionPlanId == s.Id)).ToList(),
-            sides.Select(s => s.Cap).ToList(),
-            friend is null ? null : Array.IndexOf(ids, friend.FactionPlanId));
-        FactionPlan plan = sides[side];
-
-        /* The squad: the friend's, when the walk-up went to the friend's side; otherwise the smallest. */
-        Squad? squad = friend?.SquadId is { } fs && friend.FactionPlanId == plan.Id
-            ? await db.Squads.FirstAsync(q => q.Id == fs, ct)
-            : (await db.Squads.Where(q => q.Platoon.FactionPlanId == plan.Id && !q.Platoon.IsCommandElement)
-                .Select(q => new { Squad = q, q.Platoon.Order, Size = q.Players.Count(p => p.Status == RosterStatus.OnTheSide) })
-                .ToListAsync(ct))
-                .OrderBy(x => x.Size).ThenBy(x => x.Order).ThenBy(x => x.Squad.Order).Select(x => x.Squad).FirstOrDefault();
-
-        var row = new EventPlayer
-        {
-            FactionPlanId = plan.Id, Name = name, Callsign = callsign, Email = email, PlayWith = playWith,
-            Status = RosterStatus.OnTheSide, ImportSource = WalkUpSource, PlatoonId = squad?.PlatoonId, SquadId = squad?.Id,
-        };
-        db.EventPlayers.Add(row);
+        (EventPlayer row, FactionPlan plan, Squad? squad) = await PlaceAsync(sides, name, callsign, email, playWith, WalkUpSource, refuseWhenFull: false, ct);
         activity.Record(plan.Id, "event.walkUp", squad is null ? name : $"{name} · {squad.Name}");
         await db.SaveChangesAsync(ct);
         return new WalkUpPlaced(row.Id, plan.Id, plan.SideName, squad?.Name);
@@ -198,13 +173,58 @@ public sealed class FieldEventPageService(
         return started;
     }
 
+    /// <summary>
+    /// Puts one new player on the event, unsaved: the walk-up (K02) and the sign-up page (K03) share it. The
+    /// side is the named friend's when it has a place, else the smaller side with a place (#1089 acceptance).
+    /// The squad is the friend's on that side, else the side's smallest; none when the side has no squads yet,
+    /// and the auto-balance places them later.
+    ///
+    /// <para><paramref name="refuseWhenFull"/>: the sign-up page refuses when every side is at its cap. The gate
+    /// does not: a walk-up is standing at the gate, and the organizer decides there.</para>
+    /// </summary>
+    internal async Task<(EventPlayer Row, FactionPlan Plan, Squad? Squad)> PlaceAsync(
+        IReadOnlyList<FactionPlan> sides, string name, string? callsign, string? email, string? playWith, string source,
+        bool refuseWhenFull, CancellationToken ct)
+    {
+        Guid[] ids = sides.Select(s => s.Id).ToArray();
+        var rows = await db.EventPlayers.AsNoTracking()
+            .Where(p => ids.Contains(p.FactionPlanId) && (p.Status == RosterStatus.OnTheSide || p.Status == RosterStatus.Offered))
+            .Select(p => new { p.FactionPlanId, p.Name, p.Callsign, p.SquadId })
+            .ToListAsync(ct);
+        List<int> counts = sides.Select(s => rows.Count(r => r.FactionPlanId == s.Id)).ToList();
+        if (refuseWhenFull && sides.Select((s, i) => s.Cap is { } cap && counts[i] >= cap).All(full => full))
+            throw new ApiProblemException(409, "eventFull", "Every place is taken.");
+
+        /* The friend they named, if one is here: the first match, on a callsign or a full name. */
+        HashSet<string> named = SideBalancer.Named(playWith).ToHashSet();
+        var friend = rows.FirstOrDefault(r => named.Contains(SideBalancer.Key(r.Callsign)) || named.Contains(SideBalancer.Key(r.Name)));
+        int side = SideBalancer.WalkUpSide(counts, sides.Select(s => s.Cap).ToList(),
+            friend is null ? null : Array.IndexOf(ids, friend.FactionPlanId));
+        FactionPlan plan = sides[side];
+
+        Squad? squad = friend?.SquadId is { } fs && friend.FactionPlanId == plan.Id
+            ? await db.Squads.FirstAsync(q => q.Id == fs, ct)
+            : (await db.Squads.Where(q => q.Platoon.FactionPlanId == plan.Id && !q.Platoon.IsCommandElement)
+                .Select(q => new { Squad = q, q.Platoon.Order, Size = q.Players.Count(p => p.Status == RosterStatus.OnTheSide) })
+                .ToListAsync(ct))
+                .OrderBy(x => x.Size).ThenBy(x => x.Order).ThenBy(x => x.Squad.Order).Select(x => x.Squad).FirstOrDefault();
+
+        var row = new EventPlayer
+        {
+            FactionPlanId = plan.Id, Name = name, Callsign = callsign, Email = email, PlayWith = playWith,
+            Status = RosterStatus.OnTheSide, ImportSource = source, PlatoonId = squad?.PlatoonId, SquadId = squad?.Id,
+        };
+        db.EventPlayers.Add(row);
+        return (row, plan, squad);
+    }
+
     // ── Reading ──────────────────────────────────────────────────────────────────────────────────
 
     /// <summary>
     /// The event and its sides, or 404 when the caller is below <paramref name="minimum"/> on ANY side.
     /// One answer for "no such event" and "not yours", so ids cannot be probed.
     /// </summary>
-    private async Task<(FieldEvent, List<FactionPlan>)> RequireAsync(Guid eventId, PlanRole minimum, CancellationToken ct)
+    internal async Task<(FieldEvent, List<FactionPlan>)> RequireAsync(Guid eventId, PlanRole minimum, CancellationToken ct)
     {
         FieldEvent? ev = await db.FieldEvents.AsNoTracking().FirstOrDefaultAsync(e => e.Id == eventId, ct);
         List<FactionPlan> sides = ev is null ? [] : await db.FactionPlans.AsNoTracking()
@@ -273,7 +293,7 @@ public sealed class FieldEventPageService(
         return new FieldEventPage(ev.Id, ev.FieldId, fieldName, ev.Name, ev.StartsOn, ev.StartsAtTime, ev.EndsAtTime, ev.TimeZone,
             copiedFrom, players.Count(p => p.ImportSource == "Ticket export"), walkUps, friendGroups, sideViews,
             new EventBriefingView(sections.Count, sections.Count(x => x.PublishedAt is not null), ev.CopiedFromId is not null),
-            new EventMapView(sides.Any(s => s.AoBoundaryGeoJson is not null), points), nets);
+            new EventMapView(sides.Any(s => s.AoBoundaryGeoJson is not null), points), nets, ev.SignUpPublishedAt);
     }
 
     /// <summary>

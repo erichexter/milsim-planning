@@ -50,6 +50,7 @@ import { FieldsPage } from '@/pages/FieldsPage'
 import { FieldPage } from '@/pages/FieldPage'
 import { FieldEventNewPage } from '@/pages/FieldEventNewPage'
 import { FieldEventPage } from '@/pages/FieldEventPage'
+import { SignUpPage } from '@/pages/SignUpPage'
 
 export const makeQueryClient = () =>
   new QueryClient({
@@ -87,6 +88,9 @@ export const routes: RouteObject[] = [
       { path: '/staff-invite/:token', element: <CoLeaderInvitePage /> },
       /* A personal claim link (#1228). Outside the shell like the join page: the person is not on the side yet. */
       { path: '/claim/:token', element: <ClaimPage /> },
+      /* K03, a field event's sign-up page (#1090). Outside the shell like the join page: whoever opens it has
+       * no account yet. The API shows it only once the organizer publishes sign-up. */
+      { path: '/events/:eventId/sign-up', element: <SignUpPage /> },
       { element: <SessionOnly />, children: [{ path: '/welcome', element: <WelcomePage /> }] },
       {
         element: <AppShell />,

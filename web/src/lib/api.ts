@@ -998,5 +998,7 @@ export interface FieldEventPage {
   briefing: { sections: number; published: number; copied: boolean }
   map: { hasAo: boolean; points: number }
   radioNets: number
+  /** When the organizer published sign-up (K03), or null: the sign-up page is a 404 until then. */
+  signUpPublishedAt: string | null
 }
 export interface BalanceDone { event: FieldEventPage; groups: number; moved: number; pairs: boolean }

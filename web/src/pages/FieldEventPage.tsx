@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeftRight, BookOpen, ChevronLeft, Map as MapIcon, Play, Radio } from 'lucide-react'
+import { ArrowLeftRight, BookOpen, ChevronLeft, Link2, Map as MapIcon, Play, Radio } from 'lucide-react'
 import { Button, Card, Note } from '@/components/ui'
 import { ApiError, NetworkError, get, post, type BalanceDone, type EventSide, type FieldEventPage as EventPage } from '@/lib/api'
 import { briefingLine, daysToGo, eventSubtitle, friendsLine, hoursLine, mapLine, radioLine, sendLine, shortDay, walkUpsExpected } from '@/lib/fieldEvents'
 import { cn } from '@/lib/utils'
+import { signUpPath } from '@/lib/signUp'
 
 /**
  * The event page, K02 (#1089, path B). Both sides of one field event on one page: the head count,
@@ -24,6 +25,7 @@ export function FieldEventPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [reviewing, setReviewing] = useState(false)
+  const [copied, setCopied] = useState(false)
 
   if (ev.isPending) return <main className="mx-auto w-full max-w-[1160px] px-4 pt-10 text-muted md:px-6">Loading the event…</main>
   if (ev.isError) {
@@ -66,6 +68,18 @@ export function FieldEventPage() {
     await qc.invalidateQueries({ queryKey: key })
   })
 
+  /* K03 (#1090). Before publish the button publishes; after it, K02's "Copy sign-up link". Publishing emails
+     last year's players once, when K01's box was ticked; the server makes sure a second press emails nobody. */
+  const publish = () => run(async () => {
+    await post(`/field-events/${eventId}/publish-sign-up`)
+    await qc.invalidateQueries({ queryKey: key })
+  })
+  const signUpUrl = `${window.location.origin}/plan${signUpPath(eventId)}`   // the router's basename (main.tsx)
+  const copyLink = () => run(async () => {
+    await navigator.clipboard.writeText(signUpUrl)
+    setCopied(true)
+  })
+
   return (
     <div data-testid="field-event-page" className="mx-auto flex w-full max-w-[1440px]">
       <aside className="hidden w-[248px] shrink-0 border-r border-line px-5 pt-6 lg:block">
@@ -76,6 +90,11 @@ export function FieldEventPage() {
         )}
         <div className="mt-3 text-[17px] font-bold">{e.name}</div>
         <div className="text-[13px] text-muted">{[shortDay(e.startsOn), hours].filter(Boolean).join(' · ')}</div>
+        {e.signUpPublishedAt && (
+          <span className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-info-bg px-2.5 py-0.5 text-[12px] font-bold uppercase tracking-wide text-link">
+            <span aria-hidden>●</span> Sign-up open
+          </span>
+        )}
         <nav className="mt-6 space-y-1 text-[15px]">
           <span className="block rounded-control border border-line bg-raised px-3 py-2 font-semibold">Event</span>
           <a href="#sides" className="block px-3 py-2 text-muted no-underline hover:text-fg">Sides and squads</a>
@@ -86,8 +105,24 @@ export function FieldEventPage() {
       </aside>
 
       <main className="min-w-0 flex-1 px-4 pb-16 pt-8 md:px-10 md:pt-12">
-        <h1 className="m-0 text-[28px] font-bold">{e.name}</h1>
-        <p className="m-0 mt-1 text-[15px] text-muted">{eventSubtitle(e)}</p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="m-0 text-[28px] font-bold">{e.name}</h1>
+            <p className="m-0 mt-1 text-[15px] text-muted">{eventSubtitle(e)}</p>
+          </div>
+          {e.signUpPublishedAt ? (
+            <div className="flex flex-col items-end gap-1" data-testid="sign-up-link">
+              <Button variant="ghost" onClick={copyLink} disabled={busy}>
+                <Link2 size={18} aria-hidden /> {copied ? 'Link copied' : 'Copy sign-up link'}
+              </Button>
+              <Link to={signUpPath(eventId)} className="text-[14px] text-link no-underline hover:underline">Open the sign-up page</Link>
+            </div>
+          ) : (
+            <Button variant="ghost" onClick={publish} disabled={busy} data-testid="publish-sign-up">
+              <Link2 size={18} aria-hidden /> Publish sign-up
+            </Button>
+          )}
+        </div>
 
         <div className="mt-6 grid gap-4 sm:grid-cols-3">
           <Stat label="Signed up" value={String(signedUp)} sub={places != null ? `of ${places} places` : 'no cap'} />
