@@ -214,27 +214,26 @@ async function signIn(page: Page, email = BARON.email, password = BARON.password
 }
 
 /**
- * Raven's join slug, for P01 to P04 (#1191). The link carries a random tail since M7 (raven-kestrel-ridge-k7m2xq),
- * so a slug typed into the spec never matches and the page says "That link does not work". This signs in as
- * BARON, opens Raven's link (POST makes it, or returns the one that exists), and signs out again, so the
- * caller starts from the same signed-out page it had.
+ * The join link of Raven, as the server made it (P01, P02a, P02b, P04).
+ *
+ * ASKED FOR, NOT TYPED IN. The link was `raven-kestrel-ridge` until M7 (#1230) put a random tail on it,
+ * so a guess cannot find a side. The harness kept the old fixed slug, got "no such link" and shot
+ * nothing. It signs in as BARON to ask, so a caller that needs nobody signed in clears storage after.
  */
-async function ravenJoinSlug(page: Page): Promise<string> {
+async function ravenSlug(page: Page): Promise<string> {
   await signIn(page)
-  await page.goto('/plan/plans')
-  await expect(page.getByRole('heading', { name: 'My plans' })).toBeVisible()
   const slug = await page.evaluate(async () => {
     const h = { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}` }
-    const body = (await (await fetch('/plan/api/plans', { headers: h })).json()) as { lead: { id: string; sideName: string }[] }
+    const res = await fetch('/plan/api/plans', { headers: h })
+    if (!res.ok) return null
+    const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
     const id = body.lead.find((x) => x.sideName.includes('Raven'))?.id
-    if (!id) return 'error: this account leads no Raven side'
-    const res = await fetch(`/plan/api/plans/${id}/recruiting/link`, { method: 'POST', headers: h })
-    if (!res.ok) return `error: open link ${res.status}`
-    return ((await res.json()) as { slug: string | null }).slug ?? 'error: the link has no slug'
+    if (!id) return null
+    // POST makes the link, or returns the one that exists.
+    const link = await fetch(`/plan/api/plans/${id}/recruiting/link`, { method: 'POST', headers: h })
+    return link.ok ? ((await link.json()) as { slug: string | null }).slug : null
   })
-  if (slug.startsWith('error:')) throw new Error(`no join link for Raven (${slug})`)
-  await page.evaluate(() => window.localStorage.clear())
-  await page.context().clearCookies()
+  if (!slug) throw new Error('Raven has no join link, so there is no join page to shoot')
   return slug
 }
 
@@ -333,32 +332,30 @@ for (const { w, h } of WIDTHS) {
        * res.json() threw "Unexpected end of JSON input". It failed at 1440 and passed at 390. */
       await expect(page.getByRole('heading', { name: 'My plans' })).toBeVisible()
 
-      const made = await page.evaluate(async (email) => {
+      const token = await page.evaluate(async (email) => {
         const auth = { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}` }
         const plansRes = await fetch('/plan/api/plans', { headers: auth })
-        if (!plansRes.ok) return { error: `plans: ${plansRes.status}` }
+        if (!plansRes.ok) return null
         const plans = await plansRes.json()
         const planId = plans.lead?.[0]?.id
-        if (!planId) return { error: 'this account leads no side' }
+        if (!planId) return null
         const res = await fetch(`/plan/api/plans/${planId}/staff/invites`, {
           method: 'POST',
           headers: { ...auth, 'Content-Type': 'application/json' },
           body: JSON.stringify({ email }),
         })
-        if (!res.ok) return { error: `invite: ${res.status} ${(await res.text()).slice(0, 160)}` }
-        return { made: true }
+        if (!res.ok) return null
+        /* READ THE LINK FROM THE EMAIL, as the invitee does. The reply carried the token until B2
+         * (#1225): now the token goes out only by email, and the development outbox holds it. */
+        const box = await fetch(`/plan/api/dev/outbox?to=${encodeURIComponent(email)}`)
+        const mails = box.ok ? ((await box.json()) as { text: string }[]) : []
+        for (const m of mails) {
+          const found = /staff-invite\/([A-Za-z0-9_-]+)/.exec(m.text)
+          if (found) return found[1]
+        }
+        return null
       }, invitee)
-      if ('error' in made) throw new Error(`the invitation was not made, so there is no A05 to shoot (${made.error})`)
-
-      /* THE TOKEN IS ONLY IN THE EMAIL. The invite answer stopped carrying it, so a leader's browser
-       * never holds a link meant for somebody else. The dev outbox has the email, and the email is
-       * sent by a background job, so wait for it. */
-      let token = ''
-      await expect(async () => {
-        const mails = (await (await page.request.get(`/plan/api/dev/outbox?to=${encodeURIComponent(invitee)}`)).json()) as { text: string }[]
-        token = mails.map((m) => /\/plan\/staff-invite\/([A-Za-z0-9_-]+)/.exec(m.text)?.[1]).find(Boolean) ?? ''
-        expect(token, `no staff-invite link in the outbox for ${invitee}`).not.toBe('')
-      }).toPass({ timeout: 15000 })
+      if (!token) throw new Error('the invitation was not made or not emailed, so there is no A05 to shoot')
 
       // Now as the invited person, who has no account until they sign in.
       await page.context().clearCookies()
@@ -1279,7 +1276,7 @@ for (const { w, h } of WIDTHS) {
         const planId = await giveRavenACheck(page)
         await page.goto(`/plan/plans/${planId}/send`)
         await expect(page.getByTestId('check')).toBeVisible()
-        /* NAME THE ROW THAT BLOCKS. "continue is disabled" does not say which check row the seed left red. */
+        /* NAME THE ROW THAT BLOCKS (#1191). "continue is disabled" did not say that the store-links row was red. */
         const blocking = await page.locator('[data-testid^="row-"]').evaluateAll((rows) =>
           rows.filter((r) => r.getAttribute('data-state') !== 'ok').map((r) => `${r.getAttribute('data-testid')}=${r.getAttribute('data-state')}: ${(r.textContent ?? '').slice(0, 80)}`))
         await expect(page.getByTestId('continue'), `rows not ok: ${blocking.join(' | ')}`).toBeEnabled()
@@ -1427,7 +1424,7 @@ for (const { w, h } of WIDTHS) {
       /* NOBODY IS SIGNED IN. That is the whole point of this page: it is a link in a Facebook
          group, opened by somebody who has no account yet. Signing in first would shoot a screen
          no new player ever sees. */
-      const slug = await ravenJoinSlug(page)
+      const slug = await ravenSlug(page)
       await page.context().clearCookies()
       await page.goto('/plan/')
       await page.evaluate(() => { window.localStorage.clear() })
@@ -1465,7 +1462,7 @@ for (const { w, h } of WIDTHS) {
 
       /* A REAL ACCOUNT THAT HAS NOT CONFIRMED. The board's whole subject is the screen between
          a person and a side, so an already-confirmed account would shoot the wrong screen. */
-      const slug = await ravenJoinSlug(page)
+      const slug = await ravenSlug(page)
       await page.goto('/plan/')
       await page.evaluate(() => { window.localStorage.clear() })
 
@@ -1509,13 +1506,12 @@ for (const { w, h } of WIDTHS) {
          The default account is used because /me needs a CONFIRMED email, as the join itself
          does. An unconfirmed account gets 403 there, the page falls back to the form, and the
          shot would be of the wrong screen. */
-      const slug = await ravenJoinSlug(page)
-      await signIn(page)
+      const slug = await ravenSlug(page)
       await page.goto(`/plan/join/${slug}`)
 
-      const state = await page.evaluate(async (side) => {
+      const state = await page.evaluate(async (s) => {
         const token = window.localStorage.getItem('fc_token')
-        const res = await fetch(`/plan/api/join/${side}/me`, {
+        const res = await fetch(`/plan/api/join/${s}/me`, {
           headers: { Authorization: `Bearer ${token}` },
         })
         if (!res.ok) return `me failed: ${res.status}`
