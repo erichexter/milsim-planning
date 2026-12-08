@@ -104,6 +104,7 @@ const BOARDS: Record<string, string> = {
   B02: 'b02-briefing-player-view-desktop-1440',
   B03: 'b03-briefing-player-view-mobile-390',
   B04: 'b04-briefing-print-light-a4-794x1123',
+  K00: 'k00-path-b-small-field-annual-event-the-field-page-desktop-1440',
 }
 
 for (const id of ONLY) {
@@ -1816,6 +1817,55 @@ for (const { w, h } of WIDTHS) {
       expect(summary, `the summary should carry real counts, not zeros: ${summary}`).not.toMatch(/^0 on/)
 
       await shot(page, 'C04', w)
+    })
+
+    /* K00, the field page (#1087). A FRESH account owns the field, as on O02: the events here are
+     * plans, and making them as BARON would put three more plans on O01. BARON joins as staff.
+     * Each event is a new plan, so it is a draft; the board's "sign-up open" and "ended" need a
+     * side that recruited and played. */
+    test('K00 field page', async ({ page }) => {
+      test.skip(!wanted('K00'), 'not in SHOTS_BOARDS')
+      const email = `dee.marsh${w}.${Date.now() % 100000}@example.com`
+      await signIn(page, email, 'field-owner-password')
+      await expect(page.getByRole('heading', { name: 'Account made' })).toBeVisible()
+      await page.getByLabel('Name').fill('Dee Marsh')
+      await page.getByRole('button', { name: 'Continue' }).click()
+      await expect(page).not.toHaveURL(/welcome/)
+      const fieldId = await page.evaluate(async (staffEmail) => {
+        const token = window.localStorage.getItem('fc_token')
+        const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+        const ok = async (r: Promise<Response>, what: string) => {
+          const x = await r
+          if (!x.ok) throw new Error(`${what}: ${x.status} ${await x.text()}`)
+          return x
+        }
+        const field = (await (await ok(fetch('/plan/api/fields', { method: 'POST', headers: h, body: JSON.stringify({ name: 'Cedar Hill Airsoft', location: 'Bastrop, TX' }) }), 'field')).json()) as { id: string }
+        await ok(fetch(`/plan/api/fields/${field.id}`, {
+          method: 'PUT', headers: h,
+          body: JSON.stringify({ name: 'Cedar Hill Airsoft', location: 'Bastrop, TX', fpsLimits: 'AEG 400 · DMR 450, 30 m', eyeProtection: 'Full seal, ANSI Z87.1+', waiverUrl: 'cedarhill.example/waiver' }),
+        }), 'rules')
+        await ok(fetch(`/plan/api/fields/${field.id}/staff`, { method: 'POST', headers: h, body: JSON.stringify({ email: staffEmail }) }), 'staff')
+        let first = ''
+        for (const [name, day] of [['Winter Op 2025', '2025-01-18'], ['Winter Op 2026', '2026-01-17'], ['Winter Op 2027', '2027-01-16']]) {
+          const plan = (await (await ok(fetch('/plan/api/plans', {
+            method: 'POST', headers: h,
+            body: JSON.stringify({ eventName: name, startsOn: day, sideName: 'BLUFOR', cap: 120, fieldId: field.id }),
+          }), name)).json()) as { id: string }
+          if (!first) first = plan.id
+        }
+        // A six-point AO, as K00 draws, kept from the first event as the field map.
+        const ring = [[-97.8, 30.25], [-97.79, 30.249], [-97.782, 30.253], [-97.783, 30.262], [-97.792, 30.265], [-97.801, 30.259], [-97.8, 30.25]]
+        await ok(fetch(`/plan/api/plans/${first}/map/boundary`, { method: 'PUT', headers: h, body: JSON.stringify({ type: 'Polygon', coordinates: [ring] }) }), 'boundary')
+        await ok(fetch(`/plan/api/fields/${field.id}/map`, { method: 'PUT', headers: h, body: JSON.stringify({ planId: first }) }), 'map')
+        return field.id
+      }, BARON.email)
+      await page.goto(`/plan/fields/${fieldId}`)
+      await expect(page.getByTestId('field-page')).toBeVisible()
+      await expect(page.getByText('AO, 6 points, Satellite · reused by every event here')).toBeVisible()
+      await expect(page.getByTestId('field-events')).toContainText('Winter Op 2027')
+      await expect(page.getByTestId('field-staff')).toContainText('Staff · can run events')
+      await page.waitForTimeout(1500)
+      await shot(page, 'K00', w)
     })
   })
 }
