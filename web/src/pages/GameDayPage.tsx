@@ -194,12 +194,12 @@ export function GameDayPage() {
                       <td className="px-4 py-3">{r.unit ?? '—'}</td>
                       <td className={`px-4 py-3 ${word.cls}`} data-testid="row-state">{word.text}</td>
                       <td className="relative px-2 py-3">
-                        {/* 32 px wide and high: the board asks for at least 24. */}
+                        {/* 32 px with a mouse (the board asks for at least 24), 44 px on a phone (review 2, Minor 25). */}
                         <button
                           aria-label={`Actions for ${r.callsign}`}
                           aria-expanded={menu === key}
                           onClick={() => { setMenu(menu === key ? null : key); setResult(null) }}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-control bg-transparent text-muted hover:bg-raised"
+                          className="inline-flex h-11 w-11 items-center justify-center rounded-control bg-transparent text-muted hover:bg-raised md:h-8 md:w-8"
                         >
                           <MoreHorizontal size={18} aria-hidden />
                         </button>

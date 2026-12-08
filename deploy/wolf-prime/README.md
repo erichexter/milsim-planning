@@ -1,7 +1,12 @@
 # BLUFOR Planning on wolf-prime
 
-Production layout from BUILD-PLAN section 2.1. **Nothing here is running yet.** The first release needs
-Hex's explicit OK, and so does the tunnel change below.
+Production layout from BUILD-PLAN section 2.1. It went live on 2026-12-06 with Hex's OK (release
+`2c53ac7d0f12`). Every later release needs Hex's explicit OK too.
+
+**Never release on an event weekend.** No release, rollback test or tunnel change from Friday to Sunday
+of a weekend with a scheduled game. Players and leaders use Planning most in those days, and a bad
+release could stop a game. This is the same rule as the `publish.sh` header. The script cannot check it:
+it does not know the game calendar. The person who runs it checks the calendar first.
 
 | Piece | Value |
 |---|---|
@@ -25,9 +30,10 @@ Hex's explicit OK, and so does the tunnel change below.
 `publish.sh --hex-approved --rollback` restores the previous image. It does not roll the database back;
 each release leaves a `pg_dump` in `/home/eric/deploy/planning/backups/`.
 
-## The `/plan` tunnel rule (not applied)
+## The `/plan` tunnel rule (applied 2026-12-06)
 
-Today `/plan` falls through to the Tracking API and answers 404. The `blufor-prod` ingress is replaced as a
+The rule went live at go-live (tunnel config v2 to v3, #982). Before it, `/plan` fell through to the
+Tracking API and answered 404. The steps below are for a re-run. The `blufor-prod` ingress is replaced as a
 whole by one `PUT` (airsoft-app `deploy/cloudflare/setup-tunnel.sh`), so the change must:
 
 1. `GET` the live ingress config and save it for rollback.
