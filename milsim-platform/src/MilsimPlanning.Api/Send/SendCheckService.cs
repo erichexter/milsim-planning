@@ -131,8 +131,15 @@ public sealed class SendCheckService(
             .FirstOrDefault(g => g.Id == gameId && g.OwnerIsMe && !string.Equals(g.State, "Ended", StringComparison.OrdinalIgnoreCase))
             ?? throw new ApiProblemException(400, "notYourGame", "That Tracking game is not one you own, or it has ended.");
         (List<TrackingRosterRow> rows, List<string> problems) = await SendRosterRows.BuildAsync(db, planId, me.Email, ct);
-        TrackingSendPlan.RosterMerge m = TrackingSendPlan.MergeRoster(rows, await TrackingUnitLabels.ReadRosterAsync(tracking, token, gameId, ct), game.MyWireId);
-        return new MergePreview(game.Id, game.Name, m.Added, m.Updated, m.Unchanged, m.KeptHigherRole, m.OnlyInTracking, m.OwnerSkipped, problems);
+        IReadOnlyList<TrackingMember> roster = await TrackingUnitLabels.ReadRosterAsync(tracking, token, gameId, ct);
+        // The co-leaders go through the same merge as the job runs on them (#1269), so a co-leader the send would
+        // change shows here. Two merges, as in the job: a co-leader row keeps its callsign and unit at a higher role.
+        List<TrackingRosterRow> coRows = SendRosterRows.CoLeaderRows((await SendRosterRows.CoLeadersAsync(db, planId, me.AccountId, me.Email, ct)).Select(c => (c.Email, c.Callsign)));
+        TrackingSendPlan.RosterMerge m = TrackingSendPlan.MergeRoster(rows, roster, game.MyWireId);
+        TrackingSendPlan.RosterMerge c = TrackingSendPlan.MergeRoster(coRows, roster, game.MyWireId, keepNameAndUnitOnHigherRole: true);
+        int onlyInTracking = TrackingSendPlan.MergeRoster([.. rows, .. coRows], roster, game.MyWireId).OnlyInTracking;
+        return new MergePreview(game.Id, game.Name, m.Added + c.Added, m.Updated + c.Updated, m.Unchanged + c.Unchanged,
+            m.KeptHigherRole + c.KeptHigherRole, onlyInTracking, m.OwnerSkipped, problems);
     }
 
     // ── The check ────────────────────────────────────────────────────────────────────────────────

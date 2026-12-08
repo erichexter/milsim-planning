@@ -1,7 +1,7 @@
 import { useRef, useState, type DragEvent, type FormEvent, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Check, File, Image, Layers, Link as LinkIcon, Map as MapIcon, Pencil, Upload } from 'lucide-react'
+import { AlertTriangle, Check, Eye, File, Image, Layers, Link as LinkIcon, Map as MapIcon, Pencil, Upload } from 'lucide-react'
 import { buttonClass } from '@/components/buttonStyle'
 import { Button, Card, Chip, Field, Input, Note } from '@/components/ui'
 import { usePlan } from '@/hooks/usePlan'
@@ -46,7 +46,13 @@ export function MapPage() {
 
   return (
     <main data-testid="map-page" className="mx-auto w-full max-w-[1180px] px-4 pb-16 pt-8 md:px-6 md:pt-10">
-      <h1 className="m-0 text-[28px] font-bold">Map</h1>
+      <div className="flex items-start justify-between gap-4">
+        <h1 className="m-0 text-[28px] font-bold">Map</h1>
+        {/* MP3 (#1030, #1246): staff check what a player sees. */}
+        <Link to={`/plans/${planId}/map/player`} className="inline-flex items-center gap-2 rounded-lg border border-line px-3.5 py-2 text-[14px] font-semibold text-fg no-underline">
+          <Eye size={16} aria-hidden /> Player view
+        </Link>
+      </div>
       <p className="mb-0 mt-2 text-[15px] text-muted">
         {short}'s map goes to {short}'s game in BLUFOR Tracking. Players download it there for the field.
       </p>
@@ -320,6 +326,11 @@ function FilesAndLinks({ planId, short }: { planId: string; short: string }) {
           <LinkIcon size={16} aria-hidden /> Add link
         </Button>
       </div>
+
+      {/* MP1 draws a per-file "leaders only"; the build has no such audience (M7, #1248, Q24). */}
+      <p className="m-0 mt-1 text-[13.5px] text-muted" data-testid="files-audience">
+        Every player on {short} can see and open each file and link here. Do not add a private link.
+      </p>
 
       {adding && (
         <Card className="mt-3 p-4">

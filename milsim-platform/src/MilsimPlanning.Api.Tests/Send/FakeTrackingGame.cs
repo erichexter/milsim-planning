@@ -91,6 +91,9 @@ public sealed class FakeTrackingGame
     /// <summary>Everything a member of this side can read about a game: its points' names, for a leak check.</summary>
     public IReadOnlyList<string> PointNames(Guid eventId) { lock (_gate) return Find(eventId).Pois.Select(p => p.Body.TryGetProperty("name", out JsonElement n) ? n.GetString() ?? "" : "").ToList(); }
     public IReadOnlyList<string> ZoneLabels(Guid eventId) { lock (_gate) return Find(eventId).Zones.Select(z => z.TryGetProperty("label", out JsonElement n) ? n.GetString() ?? "" : "").ToList(); }
+    /// <summary>The callsign Tracking holds for an email, to check a send did not overwrite it.</summary>
+    public string? CallsignOf(Guid eventId, string email) { lock (_gate) return Find(eventId).Members.Single(m => m.Email == email).Callsign; }
+
     public IReadOnlyList<(string Email, string Role, string? Unit)> Roster(Guid eventId) { lock (_gate) return Find(eventId).Members.Select(m => (m.Email, Roles[m.Role], m.Unit)).ToList(); }
     public DateTimeOffset StartOf(Guid eventId) { lock (_gate) return Find(eventId).StartsAt; }
     public string? BoundaryOf(Guid eventId) { lock (_gate) return Find(eventId).Boundary?.GetRawText(); }
@@ -621,7 +624,7 @@ public sealed class FakeTrackingGame
         if (uses is < 1 or > 300) return Json(400, new { error = "A code takes 1 to 300 uses.", reason = "badMaxUses" });
         var code = (Guid.NewGuid(), kind, uses, g.StartsAt.AddHours(24));
         g.Codes.Add(code);
-        return Json(201, new { id = code.Item1, code = "WALK-" + code.Item1.ToString("N")[..6], joinUrl = "https://example.invalid/join", expiresAt = code.Item4, maxUses = uses, role = "Soldier", unitId = (Guid?)null, kind });
+        return Json(201, new { id = code.Item1, code = "WALK-" + code.Item1.ToString("N")[..6], joinUrl = "https://example.invalid/join?c=WALK-" + code.Item1.ToString("N")[..6], expiresAt = code.Item4, maxUses = uses, role = "Soldier", unitId = (Guid?)null, kind });
     }
 
     /// <summary>#1068: Tracking's end. It cannot be undone and the real route has no reopen, so neither has this.</summary>

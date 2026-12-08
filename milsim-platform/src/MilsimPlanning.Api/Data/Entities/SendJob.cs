@@ -63,12 +63,16 @@ public class SendJob
 
     /// <summary>
     /// The walk-up code Tracking made for this game (README step 7), kept so a retry of the emails part
-    /// does not make a second one. Only the id, the cap and the expiry: Tracking shows the code itself
-    /// once, and Planning has no use for it, so it is never stored.
+    /// does not make a second one. Tracking shows the code itself once, and Planning is the one that made
+    /// it, so the join link (which carries the code) is kept SEALED in <see cref="JoinLinkCipher"/> (#1271)
+    /// for the leader's page. It is never stored in the clear.
     /// </summary>
     public Guid? JoinCodeId { get; set; }
     public int? JoinCodeUses { get; set; }
     public DateTimeOffset? JoinCodeExpiresAt { get; set; }
+
+    /// <summary>The walk-up join link, sealed by <c>SenderTokenProtector.SealJoinLink</c>. Null for a job that made its code before #1271.</summary>
+    public string? JoinLinkCipher { get; set; }
 
     public SendJobState State { get; set; }
 

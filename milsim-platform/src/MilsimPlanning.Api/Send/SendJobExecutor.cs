@@ -34,7 +34,7 @@ public sealed class StepFailure(string message) : Exception(message);
 /// has an unknown result and simply runs again. It never touches the sender's own roster row, so the
 /// owner is never re-imported with a lower role.</para>
 /// </summary>
-public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, TrackingMeta meta, SenderTokenService tokens, PlayerEmailService playerEmails, LocalFileService files, TimeProvider clock, ILogger<SendJobExecutor> log, IConfiguration config)
+public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, TrackingMeta meta, SenderTokenService tokens, SenderTokenProtector protector, PlayerEmailService playerEmails, LocalFileService files, TimeProvider clock, ILogger<SendJobExecutor> log, IConfiguration config)
 {
     public static readonly (string Key, string Title)[] Parts =
     [
@@ -479,17 +479,24 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
         List<(string Email, string Callsign)> coLeaders = await CoLeadersAsync(r);
         if (coLeaders.Count > 0)
         {
-            TrackingRosterResult result = await tracking.ImportRosterAsync(r.Token, r.EventId,
-                coLeaders.Select(c => new TrackingRosterRow(c.Email, c.Callsign, null, "FactionLeader")).ToList(), r.Ct);
-            if (result.Errors.Count > 0)
-                throw new StepFailure($"Tracking would not take {result.Errors.Count} co-leader(s): {result.Errors[0].Issue}");
+            // Through the same merge as the players (#1269): Tracking's import overwrites role, callsign and unit
+            // for an email it has, so a co-leader already in an owned game at Marshal, or with a callsign and
+            // unit of their own, would be lowered and wiped by a bare row. The merge keeps all three.
+            TrackingSendPlan.RosterMerge merge = TrackingSendPlan.MergeRoster(SendRosterRows.CoLeaderRows(coLeaders),
+                await TrackingUnitLabels.ReadRosterAsync(tracking, r.Token, r.EventId, r.Ct), r.Job.SenderWireId is { } sw ? (uint)sw : null, keepNameAndUnitOnHigherRole: true);
+            if (merge.ToSend.Count > 0)
+            {
+                TrackingRosterResult result = await tracking.ImportRosterAsync(r.Token, r.EventId, merge.ToSend, r.Ct);
+                if (result.Errors.Count > 0)
+                    throw new StepFailure($"Tracking would not take {result.Errors.Count} co-leader(s): {result.Errors[0].Issue}");
+            }
         }
 
         // Read it back.
         TrackingEventDetail game = await tracking.GetEventAsync(r.Token, r.EventId, r.Ct);
         if (r.Job.TargetGameId is null && game.Name != name) throw new StepFailure("Tracking shows the game under another name than the one sent.");
         foreach ((string email, _) in coLeaders)
-            if (!game.Members.Any(m => string.Equals(m.Email, email, StringComparison.OrdinalIgnoreCase) && m.Role == "FactionLeader"))
+            if (!game.Members.Any(m => string.Equals(m.Email, email, StringComparison.OrdinalIgnoreCase) && TrackingSendPlan.AtLeastFactionLeader(m.Role)))
                 throw new StepFailure("A co-leader is not in Tracking's game as a Faction leader.");
 
         string who = coLeaders.Count == 0 ? "you" : $"you and {string.Join(", ", coLeaders.Select(c => c.Callsign))}";
@@ -754,8 +761,8 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
     ///
     /// <para>The code is made AS THE OWNER (the sender's token): Tracking will not let an issuer mint
     /// above their own role. Its size is the check's number (<see cref="SendCheckService.WalkUpUses"/>),
-    /// and Tracking sets the expiry (start + 24 hours), which is read back and logged. The code itself is
-    /// not kept. If the answer is lost between Tracking and us, a retry makes a second code: it is a
+    /// and Tracking sets the expiry (start + 24 hours), which is read back and logged. The join link carries the
+    /// code, and Tracking shows it only now, so it is kept sealed (#1271): the leader's page needs it. If the answer is lost between Tracking and us, a retry makes a second code: it is a
     /// spare, it expires with the game, and the leader can revoke it in Tracking.</para>
     /// </summary>
     private async Task<Result> EmailsAsync(Run r)
@@ -774,6 +781,7 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
             r.Job.JoinCodeId = code.Id;
             r.Job.JoinCodeUses = code.MaxUses;
             r.Job.JoinCodeExpiresAt = code.ExpiresAt;
+            r.Job.JoinLinkCipher = string.IsNullOrWhiteSpace(code.JoinUrl) ? null : protector.SealJoinLink(r.Plan.Id, r.Job.Id, code.JoinUrl);
             await db.SaveChangesAsync(r.Ct);   // saved before the emails, so a retry does not make another
             codeText = $"walk-up code made ({code.MaxUses} uses)";
         }

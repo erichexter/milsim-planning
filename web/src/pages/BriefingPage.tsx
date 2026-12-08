@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, File as FileIcon, Pencil } from 'lucide-react'
+import { ChevronDown, File as FileIcon, Pencil, Printer } from 'lucide-react'
 import { Card, Chip, Note } from '@/components/ui'
 import { usePlan } from '@/hooks/usePlan'
 import { ApiError, get, post, type BriefingAttachment, type BriefingSection } from '@/lib/api'
@@ -24,7 +24,6 @@ import { cn } from '@/lib/utils'
  * reload then clears them, which is what "since your last visit" means. The record call is best effort:
  * if it fails the reader still has the briefing.
  *
- * <b>What the board shows that is left out:</b> the Print button, which belongs to B04 (#1025).
  */
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
@@ -94,11 +93,19 @@ export function BriefingPage() {
           <h1 className="text-[28px] font-bold leading-tight text-fg">Briefing</h1>
           <p className="mt-1 text-[14.5px] text-muted" data-testid="briefing-sub">{sub}</p>
         </div>
-        {staff && (
-          <Link to={`/plans/${planId}/briefing`} className="inline-flex items-center gap-2 rounded-lg border border-line px-3.5 py-2 text-[14px] font-semibold text-fg no-underline">
-            <Pencil size={16} aria-hidden /> Edit briefing
-          </Link>
-        )}
+        <div className="flex shrink-0 flex-wrap gap-2" data-print-hide>
+          {/* B04 (#1025, #1246): the A4 page was built but nothing led to it. */}
+          {list.length > 0 && (
+            <Link to={`/plans/${planId}/briefing/print`} className="inline-flex items-center gap-2 rounded-lg border border-line px-3.5 py-2 text-[14px] font-semibold text-fg no-underline">
+              <Printer size={16} aria-hidden /> Print
+            </Link>
+          )}
+          {staff && (
+            <Link to={`/plans/${planId}/briefing`} className="inline-flex items-center gap-2 rounded-lg border border-line px-3.5 py-2 text-[14px] font-semibold text-fg no-underline">
+              <Pencil size={16} aria-hidden /> Edit briefing
+            </Link>
+          )}
+        </div>
       </div>
 
       {list.length === 0 ? (

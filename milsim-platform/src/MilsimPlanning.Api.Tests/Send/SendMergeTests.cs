@@ -68,17 +68,18 @@ public class SendMergeTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
         int before = _game.Roster(g).Count;
 
         JsonElement p = await _owner.Client.GetFromJsonAsync<JsonElement>(Route($"/games/{g}/merge"));
-        // Planning sends dana, sam, kai, larry. dana is new; kai changed; larry and sam (role kept) are already right.
+        // Planning sends dana, sam, kai, larry, and the co-leader ATLAS (#1269). dana and ATLAS are new; kai changed;
+        // larry and sam (role kept) are already right.
         (p.GetProperty("added").GetInt32(), p.GetProperty("updated").GetInt32(), p.GetProperty("unchanged").GetInt32(),
-         p.GetProperty("keptHigherRole").GetInt32(), p.GetProperty("onlyInTracking").GetInt32()).Should().Be((1, 1, 2, 1, 1));
+         p.GetProperty("keptHigherRole").GetInt32(), p.GetProperty("onlyInTracking").GetInt32()).Should().Be((2, 1, 2, 1, 1));
         _game.Roster(g).Should().HaveCount(before, "a preview changes nothing");
         _f.TrackingApi.Requests.Should().NotContain(r => r.Method == "POST", "a preview only reads");
 
         (await SendIntoAsync(g)).GetProperty("state").GetString().Should().Be("done");
 
         // The counts match the result: that many people arrived, that many rows went, and the rest were not touched.
-        _game.Roster(g).Count.Should().Be(before + p.GetProperty("added").GetInt32() + 1, "plus the co-leader the game step adds");
-        PostedPlayerRows().Should().HaveCount(p.GetProperty("added").GetInt32() + p.GetProperty("updated").GetInt32());
+        _game.Roster(g).Count.Should().Be(before + p.GetProperty("added").GetInt32(), "the preview counts the co-leader the game step adds");
+        PostedPlayerRows().Should().HaveCount(p.GetProperty("added").GetInt32() + p.GetProperty("updated").GetInt32() - 1, "minus ATLAS, whose row is posted apart");
         var roster = _game.Roster(g).ToDictionary(r => r.Email);
         roster["sam@example.com"].Role.Should().Be("FactionLeader", "Planning never lowers a role Tracking already gave");
         roster["kai@example.com"].Should().Be(("kai@example.com", "Soldier", "1st Platoon/1-2 Cobra"));
@@ -87,6 +88,38 @@ public class SendMergeTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
         // The same preview after the send says there is nothing left to do.
         JsonElement after = await _owner.Client.GetFromJsonAsync<JsonElement>(Route($"/games/{g}/merge"));
         (after.GetProperty("added").GetInt32(), after.GetProperty("updated").GetInt32()).Should().Be((0, 0));
+    }
+
+    // #1269 (M3 of the M1c review): Tracking's import overwrites role, callsign and unit for an email it has.
+    [Fact]
+    public async Task A_co_leader_who_is_higher_in_the_owned_game_keeps_role_callsign_and_unit()
+    {
+        Guid g = _game.AddOwnedGame("My earlier game", new DateTimeOffset(2026, 11, 30, 15, 0, 0, TimeSpan.Zero));
+        string atlas = _side.Atlas.Email.ToLowerInvariant();
+        _game.AddMember(g, atlas, "FIELD-ATLAS", "Marshal", "1st Platoon");
+
+        JsonElement p = await _owner.Client.GetFromJsonAsync<JsonElement>(Route($"/games/{g}/merge"));
+        p.GetProperty("keptHigherRole").GetInt32().Should().BeGreaterThanOrEqualTo(1, "the preview shows the co-leader whose role is kept");
+        p.GetProperty("onlyInTracking").GetInt32().Should().Be(0, "ATLAS is in the send, not only in Tracking");
+
+        (await SendIntoAsync(g)).GetProperty("state").GetString().Should().Be("done");
+        _game.Roster(g).Single(r => r.Email == atlas).Should().Be((atlas, "Marshal", "1st Platoon"), "the send did not lower the role or clear the unit");
+        _game.CallsignOf(g, atlas).Should().Be("FIELD-ATLAS", "the send did not rename the co-leader");
+    }
+
+    [Fact]
+    public async Task A_co_leader_who_is_lower_in_the_owned_game_is_raised_and_counted()
+    {
+        // Control for the test above: the same path still raises a co-leader who is below Faction leader.
+        Guid g = _game.AddOwnedGame("My earlier game", new DateTimeOffset(2026, 11, 30, 15, 0, 0, TimeSpan.Zero));
+        string atlas = _side.Atlas.Email.ToLowerInvariant();
+        _game.AddMember(g, atlas, "OLD-ATLAS", "Soldier", "1st Platoon");
+
+        JsonElement p = await _owner.Client.GetFromJsonAsync<JsonElement>(Route($"/games/{g}/merge"));
+        p.GetProperty("updated").GetInt32().Should().BeGreaterThanOrEqualTo(1, "the co-leader change is in the preview");
+
+        (await SendIntoAsync(g)).GetProperty("state").GetString().Should().Be("done");
+        _game.Roster(g).Single(r => r.Email == atlas).Role.Should().Be("FactionLeader");
     }
 
     [Fact]

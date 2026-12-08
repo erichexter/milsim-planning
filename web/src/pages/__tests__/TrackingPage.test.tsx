@@ -20,7 +20,7 @@ const VIEW: TrackingStatusView = {
   emailed: 141,
   notConfirmed: 23,
   gameDay: null,
-  walkUp: { hint: '…2RQX', maxUses: 181, uses: 22, expiresAt: '2026-12-13T15:00:00Z', usable: true },
+  walkUp: { hint: '…2RQX', joinUrl: 'https://tracking.example/join?c=K7MP-2RQX', maxUses: 181, uses: 22, expiresAt: '2026-12-13T15:00:00Z', usable: true },
   pending: [{ kind: 'roster', count: 2 }, { kind: 'map', count: 1 }],
   runners: 'everyPlayer',
   coverage: null,
@@ -90,12 +90,20 @@ describe('G03: the side in Tracking (#1056)', () => {
     expect(await screen.findByTestId('state-word')).toHaveTextContent(new RegExp(`^${word}$`))
   })
 
-  it('shows the code’s uses and expiry and says the code itself is not kept', async () => {
+  it('shows the code’s uses and expiry and the join link, and does not claim Planning cannot show it', async () => {
     show()
     const code = await screen.findByTestId('walk-up-code')
     expect(code).toHaveTextContent('22 of 181 uses')
     expect(code).toHaveTextContent('Until')
-    expect(screen.getByTestId('walk-up')).toHaveTextContent('Tracking shows the code once')
+    expect(screen.getByTestId('walk-up-link')).toHaveTextContent('https://tracking.example/join?c=K7MP-2RQX')
+    expect(screen.getByTestId('walk-up')).not.toHaveTextContent('Planning cannot show it again')
+  })
+
+  it('says so when the link was not kept (a code made before #1271)', async () => {
+    show({ walkUp: { ...VIEW.walkUp!, joinUrl: null } })
+    await screen.findByTestId('walk-up-code')
+    expect(screen.queryByTestId('walk-up-link')).toBeNull()
+    expect(screen.getByTestId('walk-up')).toHaveTextContent('made before Planning kept the link')
   })
 
   it('hides "Review and send" for a withdrawn side', async () => {

@@ -99,19 +99,27 @@ describe('B04 print briefing', () => {
     expect(s.queryByText('Half-written plan')).toBeNull()
   })
 
-  it('prints the leaders annex only when the API sends it (control: squad leader sees it, player does not)', async () => {
-    fake([SITUATION, ANNEX])
-    const leader = renderAt('/plans/p1/briefing/print', { overview: { ...DEFAULT_OVERVIEW, planId: 'p1', myRole: 'squadLeader' } })
-    expect(await (await sheet()).findByRole('heading', { name: 'Leaders annex' })).toBeTruthy()
-    leader.unmount()
-
-    // The server withholds the annex from a plain player; the page must not invent it.
-    fake([SITUATION])
-    renderAt('/plans/p1/briefing/print', { overview: { ...DEFAULT_OVERVIEW, planId: 'p1', myRole: 'player' } })
+  it('leaves leaders-only sections off the sheet, even for a leader who is sent them (M2, #1248)', async () => {
+    // The reader view gives staff every published section. The sheet goes to the whole side, so it must
+    // print only the "everyone" ones. Control: Situation (everyone) is printed, so an empty sheet cannot pass.
+    const CO = sec('s5', 'Co-leaders plan', 'Fallback is Route Blue.', { audience: 'coLeaders' })
+    fake([SITUATION, ANNEX, CO])
+    renderAt('/plans/p1/briefing/print', { overview: { ...DEFAULT_OVERVIEW, planId: 'p1', myRole: 'coLeader' } })
     const s = await sheet()
     expect(s.getByRole('heading', { name: 'Situation' })).toBeTruthy()
     expect(s.queryByText('Leaders annex')).toBeNull()
     expect(s.queryByText(/Reserve moves/)).toBeNull()
+    expect(s.queryByText('Co-leaders plan')).toBeNull()
+    expect(s.queryByText(/Fallback is Route Blue/)).toBeNull()
+    // The leader is told, on screen only, why two sections are missing.
+    expect(s.getByTestId('brief-left-out').textContent).toMatch(/2 sections are for leaders only/)
+  })
+
+  it('shows no left-out note when every published section is for everyone', async () => {
+    fake([SITUATION, MISSION])
+    renderAt('/plans/p1/briefing/print')
+    await sheet()
+    expect(screen.queryByTestId('brief-left-out')).toBeNull()
   })
 
   it('says so, and prints no sections, when nothing is published', async () => {

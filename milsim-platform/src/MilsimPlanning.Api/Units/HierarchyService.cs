@@ -48,6 +48,7 @@ public sealed class HierarchyService(AppDbContext db, IPlanAccess access, ICurre
     {
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
         Platoon platoon = await PlatoonAsync(planId, platoonId, ct);
+        await DemoteLeadersAsync(planId, [platoonId], [], ct);
         db.Platoons.Remove(platoon);
         activity.Record(planId, "platoon.deleted", platoon.Name);
         await db.SaveChangesAsync(ct);
@@ -87,6 +88,7 @@ public sealed class HierarchyService(AppDbContext db, IPlanAccess access, ICurre
     {
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
         Squad squad = await SquadAsync(planId, squadId, ct);
+        await DemoteLeadersAsync(planId, [], [squadId], ct);
         db.Squads.Remove(squad);
         activity.Record(planId, "squad.deleted", squad.Name);
         await db.SaveChangesAsync(ct);
@@ -299,6 +301,12 @@ public sealed class HierarchyService(AppDbContext db, IPlanAccess access, ICurre
         foreach (Platoon p in existing.Where(p => !keptPlatoonIds.Contains(p.Id)))
             db.Platoons.Remove(p);
 
+        // Worked out BEFORE the loop below, which adds new squads to the same collections.
+        /* Leader access comes from UnitRole, not from the unit, so a deleted unit would leave its
+         * leader with leader access and no unit (#1257). Everyone whose unit goes loses the role. */
+        (HashSet<Guid> goneUnitPlatoons, HashSet<Guid> goneUnitSquads) = DeletedUnits(existing, platoons);
+        await DemoteLeadersAsync(planId, goneUnitPlatoons, goneUnitSquads, ct);
+
         int order = 0;
         foreach (SetUnitsPlatoon p in platoons)
         {
@@ -350,6 +358,46 @@ public sealed class HierarchyService(AppDbContext db, IPlanAccess access, ICurre
         return await GetRosterHierarchyAsync(planId, ct);
     }
 
+    /// <summary>The platoons and squads a <c>set_units</c> list leaves out, so they will be deleted.</summary>
+    private static (HashSet<Guid> Platoons, HashSet<Guid> Squads) DeletedUnits(IReadOnlyList<Platoon> existing, IReadOnlyList<SetUnitsPlatoon> platoons)
+    {
+        var keptPlatoons = platoons.Where(p => p.Id is not null).ToDictionary(p => p.Id!.Value);
+        var gonePlatoons = existing.Where(p => !keptPlatoons.ContainsKey(p.Id)).Select(p => p.Id).ToHashSet();
+        var goneSquads = new HashSet<Guid>();
+        foreach (Platoon p in existing.Where(p => keptPlatoons.ContainsKey(p.Id)))
+        {
+            var keptSquads = (keptPlatoons[p.Id].Squads ?? []).Where(s => s.Id is not null).Select(s => s.Id!.Value).ToHashSet();
+            foreach (Squad s in p.Squads.Where(s => !keptSquads.Contains(s.Id))) goneSquads.Add(s.Id);
+        }
+        return (gonePlatoons, goneSquads);
+    }
+
+    /// <summary>
+    /// The leaders whose unit is going: a squad leader of a deleted squad (or of a squad in a deleted
+    /// platoon), and a platoon leader of a deleted platoon. A platoon leader who only sits in a deleted
+    /// squad keeps the role, because the platoon is still there.
+    /// </summary>
+    private async Task<List<EventPlayer>> LeadersOfAsync(Guid planId, ICollection<Guid> platoonIds, ICollection<Guid> squadIds, CancellationToken ct)
+    {
+        if (platoonIds.Count == 0 && squadIds.Count == 0) return [];
+        return await db.EventPlayers
+            .Where(p => p.FactionPlanId == planId && p.UnitRole != UnitRole.Player &&
+                ((p.UnitRole == UnitRole.SquadLeader &&
+                    ((p.SquadId != null && squadIds.Contains(p.SquadId.Value)) || (p.PlatoonId != null && platoonIds.Contains(p.PlatoonId.Value)))) ||
+                 (p.UnitRole == UnitRole.PlatoonLeader && p.PlatoonId != null && platoonIds.Contains(p.PlatoonId.Value))))
+            .ToListAsync(ct);
+    }
+
+    /// <summary>Sets those leaders back to Player. Saved with the caller's own SaveChanges, so it is one change.</summary>
+    private async Task DemoteLeadersAsync(Guid planId, ICollection<Guid> platoonIds, ICollection<Guid> squadIds, CancellationToken ct)
+    {
+        foreach (EventPlayer leader in await LeadersOfAsync(planId, platoonIds, squadIds, ct))
+        {
+            leader.UnitRole = UnitRole.Player;
+            activity.Record(planId, "player.leaderRemoved", $"{leader.Name} no longer leads a unit");
+        }
+    }
+
     /// <summary>
     /// The leaders a <c>set_units</c> call names, checked: each must already be in the unit they lead
     /// (set_units moves nobody), and a new unit has nobody yet. Shared by the real call and by the
@@ -388,7 +436,7 @@ public sealed class HierarchyService(AppDbContext db, IPlanAccess access, ICurre
     }
 
     /// <summary>Who gains or loses a unit role (and so leader access).</summary>
-    public sealed record RoleChange(Guid PlayerId, string Name, string? Callsign, string From, string To);
+    public sealed record RoleChange(Guid PlayerId, string Name, string? Callsign, string From, string To, string? Unit = null);
 
     /// <summary>
     /// The unit-role changes a <c>set_units</c> call WOULD make, without making them (#1247, BUILD-PLAN 3.3).
@@ -399,6 +447,7 @@ public sealed class HierarchyService(AppDbContext db, IPlanAccess access, ICurre
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
         (var leaders, Dictionary<Guid, EventPlayer> rows) = await ResolveLeadersAsync(planId, platoons ?? [], ct);
         var final = new Dictionary<Guid, UnitRole>();
+        var unitNames = new Dictionary<Guid, string?>();
         foreach (var l in leaders)
         {
             EventPlayer row = rows[l.PlayerId];
@@ -409,8 +458,18 @@ public sealed class HierarchyService(AppDbContext db, IPlanAccess access, ICurre
                 .ToListAsync(ct);
             foreach (EventPlayer d in displaced) { final.TryAdd(d.Id, UnitRole.Player); rows.TryAdd(d.Id, d); }
         }
+        // A leader whose unit is deleted goes back to Player (#1257), so the preview names them too.
+        List<Platoon> existing = await db.Platoons.AsNoTracking().Include(p => p.Squads).Where(p => p.FactionPlanId == planId).ToListAsync(ct);
+        (HashSet<Guid> gonePlatoons, HashSet<Guid> goneSquads) = DeletedUnits(existing, platoons ?? []);
+        foreach (EventPlayer gone in await LeadersOfAsync(planId, gonePlatoons, goneSquads, ct))
+        {
+            final[gone.Id] = UnitRole.Player;
+            rows.TryAdd(gone.Id, gone);
+            unitNames[gone.Id] = existing.SelectMany(p => p.Squads).FirstOrDefault(sq => sq.Id == gone.SquadId)?.Name
+                ?? existing.FirstOrDefault(p => p.Id == gone.PlatoonId)?.Name;
+        }
         return final.Where(f => rows[f.Key].UnitRole != f.Value)
-            .Select(f => new RoleChange(f.Key, rows[f.Key].Name, rows[f.Key].Callsign, rows[f.Key].UnitRole.ToString(), f.Value.ToString()))
+            .Select(f => new RoleChange(f.Key, rows[f.Key].Name, rows[f.Key].Callsign, rows[f.Key].UnitRole.ToString(), f.Value.ToString(), unitNames.GetValueOrDefault(f.Key)))
             .ToList();
     }
 
@@ -452,7 +511,13 @@ public sealed class HierarchyService(AppDbContext db, IPlanAccess access, ICurre
         return changes;
     }
 
-    /// <summary>HIER-06: the side's units and who is in them. Anyone on the side may look.</summary>
+
+    /// <summary>
+    /// HIER-06: the side's units and who is in them. Anyone on the side may look, so only rows that hold a
+    /// place are named (M3, #1248). A declined, waiting, wait-listed or offered row is not on the side, and
+    /// P02b says a waiting player "sees nothing of the plan": listing them here told everyone else who the
+    /// leaders had turned away. Staff get the same list. The roster page is where they handle those rows.
+    /// </summary>
     public async Task<RosterHierarchyDto> GetRosterHierarchyAsync(Guid planId, CancellationToken ct = default)
     {
         await access.RequireAsync(planId, PlanRole.Player, ct);
@@ -465,7 +530,7 @@ public sealed class HierarchyService(AppDbContext db, IPlanAccess access, ICurre
             .ToListAsync(ct);
         List<EventPlayer> players = await db.EventPlayers
             .AsNoTracking()
-            .Where(p => p.FactionPlanId == planId)
+            .Where(p => p.FactionPlanId == planId && p.Status == RosterStatus.OnTheSide)
             .OrderBy(p => p.Name)
             .ToListAsync(ct);
 

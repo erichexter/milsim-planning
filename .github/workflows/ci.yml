@@ -224,7 +224,9 @@ jobs:
       # quietly photographs an empty set still shows up here as a failed step.
       - name: Screenshots
         id: shots
-        if: github.event_name == 'pull_request'
+        # Only on a PR with the `screenshots` label (2026-12-08: this step was 5.3 of the job's 8.7 min, on every PR,
+        # and CI on two runners was the merge bottleneck). Add the label, then re-run the job.
+        if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'screenshots')
         continue-on-error: true
         working-directory: web
         env:

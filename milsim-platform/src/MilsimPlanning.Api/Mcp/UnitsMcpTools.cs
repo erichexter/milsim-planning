@@ -121,8 +121,11 @@ public sealed partial class PlanningMcpTools
     /// the current units: a unit with an id is kept and renamed, a unit without one is made, and a unit
     /// left out is deleted. Players in a deleted unit are not deleted; they return to "Not assigned".
     ///
-    /// <para><b>NO CONFIRM STEP.</b> Restructuring units emails nobody and changes nobody's access, so
-    /// there is nothing to preview. It still needs a write token and is audited.</para>
+    /// <para><b>A CONFIRM STEP ONLY WHEN A LEADER LOSES ACCESS (#1257).</b> Restructuring units emails
+    /// nobody. But a deleted unit sets its leader back to Player, which takes away leaders-only access.
+    /// So when the list would do that, the first call changes nothing and names those people (as in
+    /// #1256); the second call brings the token. A list that demotes nobody runs at once, as before.
+    /// It needs a write token and is audited.</para>
     /// </summary>
     [McpServerTool(Name = SetUnitsTool, Title = "Set the side's units", ReadOnly = false, Destructive = true, Idempotent = true)]
     [Description("Sets the side's whole unit structure at once: the full list of platoons, each with its squads, in order. " +
@@ -175,6 +178,7 @@ public sealed partial class PlanningMcpTools
             roleChanges = changes.Select(c => new
             {
                 playerId = c.PlayerId,
+                unit = c.Unit,
                 player = Label(c),
                 from = c.From,
                 to = c.To,

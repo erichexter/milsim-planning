@@ -6,8 +6,8 @@ using MilsimPlanning.Api.Data.Entities;
 
 namespace MilsimPlanning.Api.Send;
 
-/// <summary>What Tracking says about the walk-up code. The code itself is never here: Tracking lists only a hint.</summary>
-public sealed record WalkUpCodeView(string? Hint, int MaxUses, int Uses, DateTimeOffset ExpiresAt, bool Usable);
+/// <summary>What Tracking says about the walk-up code, and the join link Planning kept when it made the code (#1271). Staff only: the route needs CoLeader.</summary>
+public sealed record WalkUpCodeView(string? Hint, int MaxUses, int Uses, DateTimeOffset ExpiresAt, bool Usable, string? JoinUrl = null);
 
 /// <summary>"Checked in" counts. Present only from game day on (review 2 M6).</summary>
 public sealed record CheckedInView(int CheckedIn, int Total);
@@ -44,7 +44,7 @@ public sealed record TrackingStatusView(
 /// with the owner's token; nothing is written. If the token is gone, the page still shows Planning's own numbers.</para>
 /// </summary>
 public sealed class TrackingStatusService(
-    AppDbContext db, IPlanAccess access, SenderTokenService tokens, ITrackingApi tracking, SendChangesService changes, TimeProvider clock, ILogger<TrackingStatusService> log)
+    AppDbContext db, IPlanAccess access, SenderTokenService tokens, SenderTokenProtector protector, ITrackingApi tracking, SendChangesService changes, TimeProvider clock, ILogger<TrackingStatusService> log)
 {
     public async Task<TrackingStatusView> StatusAsync(Guid planId, CancellationToken ct)
     {
@@ -100,7 +100,7 @@ public sealed class TrackingStatusService(
                 if (job.JoinCodeId is { } codeId)
                 {
                     TrackingJoinCodeInfo? code = (await tracking.ListJoinCodesAsync(token, job.TrackingEventId.Value, ct)).FirstOrDefault(c => c.Id == codeId);
-                    if (code is not null) walkUp = new WalkUpCodeView(code.Hint, code.MaxUses, code.Uses, code.ExpiresAt, code.Usable);
+                    if (code is not null) walkUp = new WalkUpCodeView(code.Hint, code.MaxUses, code.Uses, code.ExpiresAt, code.Usable, protector.OpenJoinLink(planId, job.Id, job.JoinLinkCipher));
                 }
             }
             catch (Exception ex) when (ex is TrackingApiException or TrackingUnavailableException && !ct.IsCancellationRequested)
