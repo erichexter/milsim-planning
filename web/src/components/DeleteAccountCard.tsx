@@ -56,7 +56,7 @@ export function DeleteAccountCard() {
       <p className="mb-0 mt-1 text-[14px] text-muted">Deletes your account in Planning and Tracking. What happens to what you own:</p>
 
       {preview.isError && <LoadError error={preview.error} onRetry={() => preview.refetch()} what="Your plans did not load" />}
-      {preview.isPending && <div className="skeleton mt-4 h-16 w-full rounded-[10px]" aria-label="Loading what you own" />}
+      {preview.isPending && <div className="skeleton mt-4 h-16 w-full rounded-note" aria-label="Loading what you own" />}
 
       {preview.data && plans.length > 0 && (
         <>

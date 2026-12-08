@@ -141,7 +141,7 @@ export function PlanStepEventPage() {
           <Field label="Time zone" htmlFor="zone">
             <select
               id="zone" value={zoneId} onChange={(e) => { set('timeZone', e.target.value); setZoneOpen(false) }}
-              className="w-full rounded-[10px] border border-line bg-raised px-3 py-2 text-[14.5px]"
+              className="w-full rounded-note border border-line bg-raised px-3 py-2 text-[14.5px]"
             >
               {ZONE_CHOICES.map((z) => (
                 <option key={z.id} value={z.id}>{z.label}</option>

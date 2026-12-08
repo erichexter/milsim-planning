@@ -12,7 +12,7 @@ type Variant = 'primary' | 'ghost' | 'danger'
  */
 export function buttonClass(variant: Variant = 'primary', className?: string) {
   return cn(
-    'inline-flex h-10 items-center justify-center gap-2 rounded-[8px] px-5 text-[15px] font-semibold transition-colors no-underline',
+    'inline-flex h-10 items-center justify-center gap-2 rounded-control px-5 text-[15px] font-semibold transition-colors no-underline',
     'disabled:cursor-not-allowed',
     variant === 'primary' && 'bg-button text-white hover:bg-button-hover disabled:bg-button-off disabled:text-button-off-fg',
     variant === 'ghost' && 'border border-line bg-panel text-fg hover:bg-raised disabled:text-muted',

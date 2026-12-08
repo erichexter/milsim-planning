@@ -268,7 +268,7 @@ function StaffCard({ field, onSaved, onChanged }: { field: FieldView; onSaved: (
               <p className="m-0 text-[14px] text-muted">Add the new owner to the staff first.</p>
             ) : (
               <Field label="New owner" htmlFor="new-owner" hint="You stay on the staff. Only the owner adds staff and hands the field on.">
-                <select id="new-owner" value={to} onChange={(e) => setTo(e.target.value)} className="h-11 w-full rounded-[8px] border border-control bg-ink px-3 text-[15px] text-fg">
+                <select id="new-owner" value={to} onChange={(e) => setTo(e.target.value)} className="h-11 w-full rounded-control border border-control bg-ink px-3 text-[15px] text-fg">
                   <option value="">Choose a staff member</option>
                   {others.map((s) => <option key={s.accountId} value={s.accountId}>{s.name}</option>)}
                 </select>

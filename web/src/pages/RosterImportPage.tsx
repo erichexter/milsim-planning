@@ -159,7 +159,7 @@ export function RosterImportPage() {
             A CSV or an Excel sheet. Its first row names the columns, and you match them on the next
             step:
           </p>
-          <pre className="mt-2 overflow-x-auto rounded-[8px] bg-ink px-3 py-2 font-mono text-[12.5px] text-muted">
+          <pre className="mt-2 overflow-x-auto rounded-control bg-ink px-3 py-2 font-mono text-[12.5px] text-muted">
             full_name, email, callsign, team, facebook_name, ticket_no
           </pre>
           <Button className="mt-4" disabled={busy} onClick={() => fileInput.current?.click()}>
@@ -288,7 +288,7 @@ function Tile({ n, label, tone }: { n: number; label: string; tone: 'ok' | 'link
   return (
     <div
       className={cn(
-        'rounded-[12px] border p-4',
+        'rounded-card border p-4',
         tone === 'ok' && 'border-ok-line bg-ok-bg',
         tone === 'link' && 'border-info-line bg-info-bg',
         tone === 'warn' && 'border-warn-line bg-warn-bg',

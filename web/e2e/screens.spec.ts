@@ -404,15 +404,22 @@ for (const { w, h } of WIDTHS) {
       await shot(page, 'S03', w)
     })
 
-    /* S04 (#1068), the Danger zone. The board draws a side that is IN TRACKING, and the dev seed has none (the
-     * dev Tracking is a stand-in for sign-in only, so it cannot take a send). So this asks the server what
-     * state the side is in and fails by name if it is not "inTracking": a shot of "not in Tracking yet" filed
-     * against this board would be a different screen. Put the side there first, in the dev database:
-     *   UPDATE "FactionPlans" SET "Status" = 2 WHERE "SideName" LIKE '%Raven%';
-     * The shot only reads; it never presses Withdraw. */
+    /* S04 (#1068), the Danger zone. The board draws a side that is IN TRACKING, and the dev seed has none. So
+     * this puts Raven there with the dev-only /api/dev/game-day route (state=changes: a finished send, the
+     * plan's date not moved) and takes it out again in `finally` (#1191). It still fails by name if the side
+     * is not "inTracking": a shot of "not in Tracking yet" filed against this board would be a different
+     * screen. The shot only reads; it never presses Withdraw. */
     test('S04 danger zone', async ({ page }) => {
       test.skip(!wanted('S04'), 'not in SHOTS_BOARDS')
       await signIn(page)
+      try {
+        await devState(page, 'changes')
+        await s04(page)
+      } finally {
+        await devState(page, null)
+      }
+    })
+    async function s04(page: Page): Promise<void> {
       await page.goto('/plan/plans')
       const planId = await page.evaluate(async () => {
         const token = window.localStorage.getItem('fc_token')
@@ -430,7 +437,7 @@ for (const { w, h } of WIDTHS) {
       ).toBeVisible()
       await expect(page.getByTestId('delete-card').getByRole('button', { name: /delete plan/i })).toBeDisabled()
       await shot(page, 'S04', w)
-    })
+    }
 
     /* E04 recruiting (#1003). BARON leads Raven, so this signs in as him and walks to the side's
      * Recruiting page the way a leader does. The plan sidebar is #1009's, so this shoots the
@@ -715,6 +722,9 @@ for (const { w, h } of WIDTHS) {
       /* The swatches are read from the running stylesheet, so an empty list here means the tokens
        * did not resolve -- and a blank board PNG would otherwise look like a design decision. */
       await expect(page.getByTestId('color-count')).not.toHaveText('(0)')
+      /* #1118: the radius tokens were declared and then bypassed, so Tailwind pruned them and this
+       * group came up empty. Components now use them; an empty group means someone bypassed them again. */
+      await expect(page.getByTestId('radius-count')).not.toHaveText('(0)')
       await shot(page, 'DS1', w)
     })
 
@@ -1043,6 +1053,15 @@ for (const { w, h } of WIDTHS) {
       await page.goto(`/plan/plans/${planId}/home`)
       await expect(page.getByTestId('unit-card')).toBeVisible()
       if (wanted('P05')) await shot(page, 'P05', w)
+      /* The narrow phones, 360 and 320 (#1080): the issue asks for P05 at both, next to the board. */
+      if (wanted('P05') && w <= 600) {
+        for (const n of [360, 320]) {
+          await page.setViewportSize({ width: n, height: 844 })
+          await expect(page.getByTestId('unit-card')).toBeVisible()
+          await shot(page, 'P05', n)
+        }
+        await page.setViewportSize({ width: w, height: 844 })
+      }
       if (wanted('P06')) await shot(page, 'P06', w)
     })
 
@@ -1270,7 +1289,11 @@ for (const { w, h } of WIDTHS) {
         await devState(page, 'ready')
         const planId = await giveRavenACheck(page)
         await page.goto(`/plan/plans/${planId}/send`)
-        await expect(page.getByTestId('continue')).toBeEnabled()
+        await expect(page.getByTestId('check')).toBeVisible()
+        /* NAME THE ROW THAT BLOCKS (#1191). "continue is disabled" did not say that the store-links row was red. */
+        const blocking = await page.locator('[data-testid^="row-"]').evaluateAll((rows) =>
+          rows.filter((r) => r.getAttribute('data-state') !== 'ok').map((r) => `${r.getAttribute('data-testid')}=${r.getAttribute('data-state')}: ${(r.textContent ?? '').slice(0, 80)}`))
+        await expect(page.getByTestId('continue'), `rows not ok: ${blocking.join(' | ')}`).toBeEnabled()
         await page.getByTestId('continue').click()
         await expect(page.getByTestId('confirm-dialog')).toBeVisible()
         await shotDialog(page, 'G02', w, 'confirm-dialog')
@@ -1430,6 +1453,9 @@ for (const { w, h } of WIDTHS) {
 
       if (wanted('P01') && w > 600) await shot(page, 'P01', w)
 
+      /* P02a is a phone board, but the issue (#1080) asks to see it at 1440 as well. */
+      if (wanted('P02A') && w > 600) await shot(page, 'P02A', w)
+
       if (wanted('P02A') && w <= 600) {
         await shot(page, 'P02A', w)
 
@@ -1442,6 +1468,10 @@ for (const { w, h } of WIDTHS) {
           document.documentElement.scrollWidth > document.documentElement.clientWidth)
         expect(overflows, 'the join page must not scroll sideways at 320 px').toBe(false)
 
+        await page.setViewportSize({ width: 360, height: 844 })
+        await expect(page.getByTestId('join-form-fields')).toBeVisible()
+        await shot(page, 'P02A', 360)
+        await page.setViewportSize({ width: 320, height: 844 })
         await shot(page, 'P02A', 320)
         await page.setViewportSize({ width: w, height: 844 })
       }

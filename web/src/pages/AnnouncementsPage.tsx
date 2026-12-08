@@ -143,7 +143,7 @@ export function AnnouncementsPage() {
                   maxLength={20000}
                   rows={7}
                   onChange={(e) => setBody(e.target.value)}
-                  className="w-full rounded-[8px] border border-control bg-ink px-3 py-2.5 text-[15px] text-fg outline-none focus:border-2 focus:border-link focus:px-[11px]"
+                  className="w-full rounded-control border border-control bg-ink px-3 py-2.5 text-[15px] text-fg outline-none focus:border-2 focus:border-link focus:px-[11px]"
                 />
               </Field>
               {fromDraft && (
@@ -171,7 +171,7 @@ export function AnnouncementsPage() {
         <Card className="p-6" data-testid="sent">
           {sent.data && sent.data.length === 0 ? (
             <div data-testid="nothing-sent">
-              <span className="flex h-12 w-12 items-center justify-center rounded-[10px] bg-ink" aria-hidden>
+              <span className="flex h-12 w-12 items-center justify-center rounded-note bg-ink" aria-hidden>
                 <Mail size={18} className="text-muted" />
               </span>
               <h2 className="mb-0 mt-5 text-[17px] font-semibold">Nothing sent yet</h2>
@@ -287,14 +287,14 @@ function CopyPanel({ source }: { source: CopySource }) {
 
   return (
     <div className="mt-2 grid gap-3 md:grid-cols-2" data-testid="copy-panel">
-      <div className="rounded-[10px] border border-line bg-ink p-3">
+      <div className="rounded-note border border-line bg-ink p-3">
         <div className="text-[13px] font-semibold">For your Facebook group</div>
         <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words font-sans text-[13px] text-fg" data-testid="copy-facebook">{fb}</pre>
         <Button type="button" variant="ghost" className="mt-2" onClick={() => copy(fb, 'facebook')}>
           {copied === 'facebook' ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />} {copied === 'facebook' ? 'Copied' : 'Copy for your Facebook group'}
         </Button>
       </div>
-      <div className="rounded-[10px] border border-line bg-ink p-3">
+      <div className="rounded-note border border-line bg-ink p-3">
         <div className="text-[13px] font-semibold">For a group text</div>
         <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words font-sans text-[13px] text-fg" data-testid="copy-sms">{sms.text}</pre>
         <p className={cn('mb-0 mt-1 text-[12.5px]', sms.longer ? 'text-warn' : 'text-muted')} data-testid="copy-sms-size">

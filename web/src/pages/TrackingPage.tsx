@@ -88,7 +88,7 @@ export function TrackingPage() {
           </span>
         </div>
         {/* Same origin as Planning: Tracking web lives at /airsoft. */}
-        <a href="/airsoft/" className="inline-flex items-center gap-2 rounded-[8px] bg-link px-4 py-2.5 text-[15px] font-semibold text-white no-underline">
+        <a href="/airsoft/" className="inline-flex items-center gap-2 rounded-control bg-link px-4 py-2.5 text-[15px] font-semibold text-white no-underline">
           <ExternalLink size={16} aria-hidden /> Open in Tracking
         </a>
       </div>
@@ -173,7 +173,7 @@ function CopyLink({ url }: { url: string }) {
   return (
     <button
       type="button"
-      className="rounded border border-line px-2 py-1 text-[13px] font-semibold"
+      className="rounded-tag border border-line px-2 py-1 text-[13px] font-semibold"
       onClick={() => { void navigator.clipboard?.writeText(url).then(() => setDone(true)) }}
     >
       {done ? 'Copied' : 'Copy link'}
@@ -250,7 +250,7 @@ function Players({ s, planId }: { s: TrackingStatusView; planId: string }) {
           <span className="font-semibold">{s.gameDay.checkedIn} of {s.gameDay.total}</span> checked in
         </p>
       ) : (
-        <div className="mt-4 flex gap-2 rounded-[8px] border border-link p-3 text-[13px]" data-testid="no-signin-note">
+        <div className="mt-4 flex gap-2 rounded-control border border-link p-3 text-[13px]" data-testid="no-signin-note">
           <Info size={15} className="mt-0.5 shrink-0 text-link" aria-hidden />
           <span>Tracking counts a player as &ldquo;checked in&rdquo; only on game day. Sign-ins and map downloads before that are not reported, so we don&rsquo;t show them.</span>
         </div>
@@ -261,7 +261,7 @@ function Players({ s, planId }: { s: TrackingStatusView; planId: string }) {
           <Mail size={15} aria-hidden /> Resend our email to one player
         </label>
         <div className="mt-2 flex gap-2">
-          <select id="resend-who" value={who} onChange={(e) => { setWho(e.target.value); setResult(null) }} className="min-w-0 flex-1 rounded-[8px] border border-line bg-bg px-3 py-2 text-[14px]">
+          <select id="resend-who" value={who} onChange={(e) => { setWho(e.target.value); setResult(null) }} className="min-w-0 flex-1 rounded-control border border-line bg-bg px-3 py-2 text-[14px]">
             <option value="">Pick a player</option>
             {s.players.map((p) => (
               <option key={p.playerId} value={p.playerId}>{p.callsign ? `${p.callsign} · ${p.name}` : p.name}{p.email === 'failed' ? ' (not emailed)' : ''}</option>

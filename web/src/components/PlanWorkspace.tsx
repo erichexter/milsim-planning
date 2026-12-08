@@ -168,7 +168,7 @@ function PlanSidebar({ planId, view }: { planId: string; view: OverviewView }) {
           end={end}
           className={({ isActive }) =>
             cn(
-              'flex items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-[14px] no-underline',
+              'flex items-center gap-2.5 rounded-control px-2.5 py-2 text-[14px] no-underline',
               isActive ? 'bg-raised font-semibold text-fg' : 'text-muted hover:bg-raised hover:text-fg',
             )
           }
@@ -184,7 +184,7 @@ function PlanSidebar({ planId, view }: { planId: string; view: OverviewView }) {
           to={link('game-day')}
           className={({ isActive }) =>
             cn(
-              'flex items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-[14px] no-underline',
+              'flex items-center gap-2.5 rounded-control px-2.5 py-2 text-[14px] no-underline',
               isActive ? 'bg-raised font-semibold text-fg' : 'text-muted hover:bg-raised hover:text-fg',
             )
           }
@@ -200,7 +200,7 @@ function PlanSidebar({ planId, view }: { planId: string; view: OverviewView }) {
         to={link(view.facts.status === 'InTracking' ? 'tracking' : 'send')}
         className={({ isActive }) =>
           cn(
-            'mt-1 flex items-center gap-2.5 rounded-[8px] border px-2.5 py-2 text-[14px] font-semibold no-underline',
+            'mt-1 flex items-center gap-2.5 rounded-control border px-2.5 py-2 text-[14px] font-semibold no-underline',
             isActive ? 'border-ok bg-ok-bg text-ok' : 'border-transparent text-ok hover:bg-ok-bg',
           )
         }
@@ -213,7 +213,7 @@ function PlanSidebar({ planId, view }: { planId: string; view: OverviewView }) {
           to={link('settings')}
           className={({ isActive }) =>
             cn(
-              'flex items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-[14px] no-underline',
+              'flex items-center gap-2.5 rounded-control px-2.5 py-2 text-[14px] no-underline',
               isActive ? 'bg-raised font-semibold text-fg' : 'text-muted hover:bg-raised hover:text-fg',
             )
           }

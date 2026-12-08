@@ -38,7 +38,7 @@ export function FieldsPage() {
         <ul className="mt-6 list-none space-y-3 p-0">
           {q.data.map((f) => (
             <li key={f.id}>
-              <Link to={`/fields/${f.id}`} className="block rounded-[12px] border border-line bg-panel px-5 py-4 text-fg no-underline hover:bg-raised">
+              <Link to={`/fields/${f.id}`} className="block rounded-card border border-line bg-panel px-5 py-4 text-fg no-underline hover:bg-raised">
                 <div className="text-[17px] font-semibold">{f.name}</div>
                 <div className="text-[14px] text-muted">{[f.location, f.role === 'owner' ? 'Owner' : 'Staff'].filter(Boolean).join(' · ')}</div>
               </Link>
