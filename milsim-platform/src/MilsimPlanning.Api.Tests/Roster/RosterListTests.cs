@@ -336,4 +336,117 @@ public class RosterListTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
         HttpResponseMessage res = await stranger.Client.GetAsync($"api/plans/{_planId}/roster");
         res.StatusCode.Should().BeOneOf(HttpStatusCode.NotFound, HttpStatusCode.Forbidden);
     }
+
+    // ---- #1082: R01 column sort (Review 2 Minor 24) ----
+
+    private static readonly string[] Sorted = ["Ann Able", "Ben Bell", "Cal Cole", "Dee Dunn", "Zed Owner"];
+
+    /// <summary>
+    /// Five rows with a value missing in each column, two rows that tie on team, and the owner on
+    /// the roster as "Zed Owner" so the role sort has a faction leader to put first.
+    /// </summary>
+    private async Task SortRowsAsync()
+    {
+        Guid plt2 = (await _f.AddUnitsAsync(_planId, "2nd Plt", "2-1")).SquadId;
+        Guid plt10 = await _f.DbAsync(async db =>
+        {
+            /* "10th Plt" sorts before "2nd Plt" as text. The unit sort must follow the order the
+             * leader set, so this platoon is second in order and first in the alphabet. */
+            var p = new Platoon { FactionPlanId = _planId, Name = "10th Plt", Order = 2 };
+            var sq = new Squad { Platoon = p, Name = "10-1", Order = 1 };
+            db.Platoons.Add(p);
+            db.Squads.Add(sq);
+            await db.SaveChangesAsync();
+            return sq.Id;
+        });
+        var rows = new (string Name, string? Callsign, string? Team, Guid? Squad, UnitRole Role, bool Confirmed, Guid? Account)[]
+        {
+            ("Cal Cole", "ALPHA", "Bravo-6", plt10, UnitRole.Player, true, null),
+            ("Ann Able", null, "Hill Country", null, UnitRole.SquadLeader, false, null),
+            ("Dee Dunn", "CHARLIE", null, plt2, UnitRole.PlatoonLeader, true, null),
+            ("Ben Bell", "BRAVO", "Bravo-6", plt2, UnitRole.Player, false, null),
+            ("Zed Owner", "ZULU", "Hill Country", null, UnitRole.Player, true, _owner.Id),
+        };
+        foreach (var r in rows)
+        {
+            Guid id = await _f.AddRosterRowAsync(_planId, $"{r.Name.Replace(' ', '.')}@example.com", r.Name,
+                r.Callsign, r.Role, r.Account);
+            await _f.DbAsync(async db =>
+            {
+                EventPlayer row = await db.EventPlayers.FirstAsync(p => p.Id == id);
+                row.TeamAffiliation = r.Team;
+                row.Status = RosterStatus.OnTheSide;
+                if (r.Squad is Guid sq)
+                {
+                    row.SquadId = sq;
+                    row.PlatoonId = (await db.Squads.FirstAsync(x => x.Id == sq)).PlatoonId;
+                }
+                if (r.Confirmed && row.AccountId == null) row.AccountId = Guid.NewGuid();
+                return await db.SaveChangesAsync();
+            });
+        }
+    }
+
+    /// <summary>The names, in the order the server returned them, of the rows this test made.</summary>
+    private async Task<string[]> NamesAsync(Person who, string query) =>
+        (await ListAsync(who, query)).GetProperty("players").EnumerateArray()
+            .Select(p => p.GetProperty("name").GetString()!)
+            .Where(n => Sorted.Contains(n))
+            .ToArray();
+
+    [Theory]
+    [InlineData("", "Ann Able,Ben Bell,Cal Cole,Dee Dunn,Zed Owner")]
+    [InlineData("?sort=player&dir=desc", "Zed Owner,Dee Dunn,Cal Cole,Ben Bell,Ann Able")]
+    // Empty last in both directions: Ann has no callsign.
+    [InlineData("?sort=callsign", "Cal Cole,Ben Bell,Dee Dunn,Zed Owner,Ann Able")]
+    [InlineData("?sort=callsign&dir=desc", "Zed Owner,Dee Dunn,Ben Bell,Cal Cole,Ann Able")]
+    // Ben and Cal tie on Bravo-6, Ann and Zed on Hill Country: the name breaks the tie.
+    [InlineData("?sort=team", "Ben Bell,Cal Cole,Ann Able,Zed Owner,Dee Dunn")]
+    [InlineData("?sort=team&dir=desc", "Ann Able,Zed Owner,Ben Bell,Cal Cole,Dee Dunn")]
+    // The leader's unit order (2nd Plt before 10th Plt), not the alphabet; "Not assigned" last.
+    [InlineData("?sort=unit", "Ben Bell,Dee Dunn,Cal Cole,Ann Able,Zed Owner")]
+    [InlineData("?sort=unit&dir=desc", "Cal Cole,Ben Bell,Dee Dunn,Ann Able,Zed Owner")]
+    // The role the column prints: faction leader, platoon leader, squad leader, then players.
+    [InlineData("?sort=role", "Zed Owner,Dee Dunn,Ann Able,Ben Bell,Cal Cole")]
+    [InlineData("?sort=role&dir=desc", "Ben Bell,Cal Cole,Ann Able,Dee Dunn,Zed Owner")]
+    // Unconfirmed first: those are the rows a leader has to chase.
+    [InlineData("?sort=email", "Ann Able,Ben Bell,Cal Cole,Dee Dunn,Zed Owner")]
+    [InlineData("?sort=email&dir=desc", "Cal Cole,Dee Dunn,Zed Owner,Ann Able,Ben Bell")]
+    public async Task Every_column_sorts_both_ways_and_ties_keep_the_name_order(string query, string expected)
+    {
+        await SortRowsAsync();
+
+        (await NamesAsync(_owner, query)).Should().Equal(expected.Split(','));
+    }
+
+    [Fact]
+    public async Task The_sort_runs_over_the_whole_roster_and_not_one_page()
+    {
+        /* A side has 300 players and the page holds 50. A sort of one page in the browser shows
+         * "A to Z" of the first 50 only. Here the page holds 2, so a page-local sort would give
+         * Cal (first by name) on page 1. Paging must also never skip or repeat a row. */
+        await SortRowsAsync();
+
+        string[] all = (await NamesAsync(_owner, "?sort=callsign&perPage=2&page=1"))
+            .Concat(await NamesAsync(_owner, "?sort=callsign&perPage=2&page=2"))
+            .Concat(await NamesAsync(_owner, "?sort=callsign&perPage=2&page=3"))
+            .ToArray();
+
+        all.Should().Equal("Cal Cole", "Ben Bell", "Dee Dunn", "Zed Owner", "Ann Able");
+    }
+
+    [Fact]
+    public async Task A_player_cannot_read_who_confirmed_from_the_email_sort()
+    {
+        /* A player's view prints no email state. If the email sort still ordered their rows by it,
+         * the row order would tell them who has not confirmed. Control: the owner's same sort does
+         * put the unconfirmed first. */
+        await SortRowsAsync();
+        (Person player, _) = await _f.NewPlayerAsync(_planId, name: "Player");
+
+        (await NamesAsync(_owner, "?sort=email&dir=desc")).Should().Equal(
+            ["Cal Cole", "Dee Dunn", "Zed Owner", "Ann Able", "Ben Bell"], "the control: staff sort by it");
+        (await NamesAsync(player, "?sort=email&dir=desc")).Should().Equal(
+            ["Zed Owner", "Dee Dunn", "Cal Cole", "Ben Bell", "Ann Able"], "a player gets the plain name order");
+    }
 }
