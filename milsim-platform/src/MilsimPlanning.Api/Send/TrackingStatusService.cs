@@ -44,19 +44,8 @@ public sealed record TrackingStatusView(
 /// with the owner's token; nothing is written. If the token is gone, the page still shows Planning's own numbers.</para>
 /// </summary>
 public sealed class TrackingStatusService(
-    AppDbContext db, IPlanAccess access, SenderTokenService tokens, SenderTokenProtector protector, ITrackingApi tracking, TimeProvider clock, ILogger<TrackingStatusService> log)
+    AppDbContext db, IPlanAccess access, SenderTokenService tokens, SenderTokenProtector protector, ITrackingApi tracking, SendChangesService changes, TimeProvider clock, ILogger<TrackingStatusService> log)
 {
-    /// <summary>Which plan actions mean "this changed after the send and Tracking does not know yet", and the word for each.</summary>
-    private static readonly (string Kind, Func<string, bool> Matches)[] Kinds =
-    [
-        ("schedule", a => a is "plan.datesMoved" or "plan.updated"),
-        ("roster", a => a.StartsWith("roster.", StringComparison.Ordinal) || a.StartsWith("player", StringComparison.Ordinal) || a == "changeRequest.approved"),
-        ("units", a => a.StartsWith("platoon.", StringComparison.Ordinal) || a.StartsWith("squad.", StringComparison.Ordinal) || a == "units.set"),
-        ("map", a => a is "map.boundarySet" or "map.boundaryCleared" or "map.basemapSet" or "map.basemapCleared" or "map.gridSet"
-            || a.StartsWith("map.point", StringComparison.Ordinal) || a.StartsWith("map.zone", StringComparison.Ordinal)),
-        ("briefing", a => a is "briefing.sectionPublished" or "briefing.sectionDeleted"),
-    ];
-
     public async Task<TrackingStatusView> StatusAsync(Guid planId, CancellationToken ct)
     {
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
@@ -131,7 +120,7 @@ public sealed class TrackingStatusService(
         TrackingCoverageView? coverage = everyone ? null : await CoverageAsync(plan, players, liveEmails, ct);
 
         return new TrackingStatusView(true, "done", stateWord, side, job.FinishedAt, gameName, startsAt, plan.TimeZone, gameState, read, problem,
-            inTracking, emailed, notConfirmed, gameDay, walkUp, await PendingAsync(planId, job.FinishedAt ?? job.CreatedAt, ct), rows,
+            inTracking, emailed, notConfirmed, gameDay, walkUp, await changes.PendingAsync(plan, side, ct), rows,
             TrackingRunnersPolicy.Word(plan.TrackingRunners), coverage, plan.Status == PlanStatus.Ended);
     }
 
@@ -144,15 +133,5 @@ public sealed class TrackingStatusService(
         DateOnly today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).DateTime);
         DateOnly? day = plan.StartsOn ?? (startsAt is { } s ? DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(s, zone).DateTime) : null);
         return day is { } d && today >= d;
-    }
-
-    /// <summary>Changes made after the send that Tracking does not have. The words follow G03: "2 roster · 1 map".</summary>
-    private async Task<IReadOnlyList<PendingChangeView>> PendingAsync(Guid planId, DateTimeOffset since, CancellationToken ct)
-    {
-        List<string> actions = await db.PlanActivities.AsNoTracking().Where(a => a.FactionPlanId == planId && a.At > since).Select(a => a.Action).ToListAsync(ct);
-        var result = new List<PendingChangeView>();
-        foreach ((string kind, Func<string, bool> matches) in Kinds)
-            if (actions.Count(matches) is > 0 and int n) result.Add(new PendingChangeView(kind, n));
-        return result;
     }
 }

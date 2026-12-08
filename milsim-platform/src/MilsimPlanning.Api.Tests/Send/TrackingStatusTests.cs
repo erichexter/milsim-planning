@@ -193,6 +193,38 @@ public class TrackingStatusTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
     }
 
     [Fact]
+    public async Task An_update_that_sent_a_change_clears_it_from_the_card_and_an_unsent_change_stays()
+    {
+        await SendAsync();
+        _f.Clock.Advance(TimeSpan.FromMinutes(5));
+        // The roster edit leaves a row in the activity log, as the real edit does; the old card counted those rows.
+        await _f.DbAsync(async db =>
+        {
+            (await db.EventPlayers.SingleAsync(x => x.FactionPlanId == _planId && x.Email == "larry@example.com")).Callsign = "LARRY2";
+            db.PlanActivities.Add(new PlanActivity { FactionPlanId = _planId, AccountId = _owner.Id, Action = "roster.imported", Via = "web", At = _f.Clock.GetUtcNow() });
+            await db.SaveChangesAsync();
+            return 0;
+        });
+        (await _owner.Client.PutAsJsonAsync($"api/plans/{_planId}/map/grid", new { mode = "Military", cellMeters = 200 })).EnsureSuccessStatusCode();
+        (JsonElement before, _) = await ReadAsync();
+        string[] kinds(JsonElement j) => [.. j.GetProperty("pending").EnumerateArray().Select(p => p.GetProperty("kind").GetString()!)];
+        kinds(before).Should().Contain(["roster", "map"], "control: both changes are waiting before the update");
+
+        _f.Clock.Advance(TimeSpan.FromMinutes(1));
+        (await _owner.Client.PostAsJsonAsync($"api/plans/{_planId}/send/update", new { keys = new[] { "callsign:larry@example.com" }, choices = new { } })).StatusCode.Should().Be(HttpStatusCode.Accepted);
+        DateTime until = DateTime.UtcNow.AddSeconds(60);
+        while ((await (await _owner.Client.GetAsync($"api/plans/{_planId}/send")).JsonAsync()).GetProperty("state").GetString() is not ("done" or "stopped"))
+        {
+            DateTime.UtcNow.Should().BeBefore(until, "the update should end");
+            await Task.Delay(100);
+        }
+
+        (JsonElement after, _) = await ReadAsync();
+        kinds(after).Should().NotContain("roster", "the update sent the roster change, so Tracking has it");
+        kinds(after).Should().Contain("map", "the grid change was not sent");
+    }
+
+    [Fact]
     public async Task Only_a_leader_may_read_it_and_a_player_and_a_stranger_get_nothing()
     {
         await SendAsync();

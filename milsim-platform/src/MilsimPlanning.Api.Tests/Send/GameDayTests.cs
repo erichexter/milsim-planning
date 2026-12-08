@@ -139,6 +139,35 @@ public class GameDayTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtur
     }
 
     [Fact]
+    public async Task After_an_update_the_walk_up_count_still_comes_from_the_send_that_made_the_code()
+    {
+        await SendAsync();
+        _game.UseWalkUpCode(GameId, 5);
+        _f.Clock.SetUtcNow(GameDay);
+        (await ReadAsync()).Json.GetProperty("walkUps").GetInt32().Should().Be(5, "control: the count is right before any update");
+
+        await UpdateCallsignAsync();
+        _f.Clock.SetUtcNow(GameDay.AddMinutes(10));
+        (await ReadAsync()).Json.GetProperty("walkUps").GetInt32().Should().Be(5, "an update job has no code, and must not be the job G05 reads");
+    }
+
+    /// <summary>One update of one player's callsign, run to the end. The clock moves first so the update finishes after the send (#1294).</summary>
+    private async Task UpdateCallsignAsync()
+    {
+        await _f.DbAsync(async db => { (await db.EventPlayers.SingleAsync(x => x.FactionPlanId == _planId && x.Email == "larry@example.com")).Callsign = "LARRY2"; await db.SaveChangesAsync(); return 0; });
+        _f.Clock.Advance(TimeSpan.FromMinutes(1));
+        (await _owner.Client.PostAsJsonAsync($"api/plans/{_planId}/send/update", new { keys = new[] { "callsign:larry@example.com" }, choices = new { } })).StatusCode.Should().Be(HttpStatusCode.Accepted);
+        DateTime until = DateTime.UtcNow.AddSeconds(60);
+        while (true)
+        {
+            HttpResponseMessage res = await _owner.Client.GetAsync($"api/plans/{_planId}/send");
+            if (res.StatusCode == HttpStatusCode.OK && (await res.JsonAsync()).GetProperty("state").GetString() is "done" or "stopped") return;
+            DateTime.UtcNow.Should().BeBefore(until, "the update should end");
+            await Task.Delay(100);
+        }
+    }
+
+    [Fact]
     public async Task When_Tracking_cannot_be_read_on_game_day_no_number_is_guessed()
     {
         await SendAsync();
