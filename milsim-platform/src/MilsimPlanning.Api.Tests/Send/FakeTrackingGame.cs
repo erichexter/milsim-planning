@@ -61,6 +61,7 @@ public sealed class FakeTrackingGame
         public string OwnerEmail = ""; public List<Member> Members = []; public List<Unit> Units = []; public List<Poi> Pois = []; public List<JsonElement> Zones = [];
         public Dictionary<string, JsonElement> Orders = []; public List<(Guid Id, string Kind, int MaxUses, DateTimeOffset ExpiresAt)> Codes = []; public Dictionary<Guid, int> CodeUses = []; public JsonElement? Boundary; public JsonElement Grid = Default.Grid; public JsonElement? Basemap;
         public Dictionary<string, string> Planning = [];
+        public DateTimeOffset? EndsAt; public string? TimeZone;
     }
     private static class Default
     {
@@ -360,6 +361,7 @@ public sealed class FakeTrackingGame
         Game g = NewGame(name, r.TryGetProperty("location", out JsonElement l) && l.ValueKind == JsonValueKind.String ? l.GetString() : null,
             r.GetProperty("startsAt").GetDateTimeOffset(), OwnerEmail, callsign ?? "Player-1A2B");
         if (!TakePlanning(g, r, out HttpResponseMessage? refused)) return refused!;
+        TakeEnd(g, r);
         return Json(201, new
         {
             id = g.Id, wireId = g.Wire, name = g.Name, location = g.Location, startsAt = g.StartsAt, state = g.State,
@@ -379,6 +381,11 @@ public sealed class FakeTrackingGame
     {
         id = g.Id, wireId = g.Wire, name = g.Name, location = g.Location, startsAt = g.StartsAt, state = g.State,
         session = new { index = 0, count = 1, clockRunning = false }, members = g.Members.Select(m => MemberJson(g, m)), boundary = g.Boundary, grid = g.Grid, basemap = g.Basemap,
+        // T2 and T3 on the detail, as Tracking returns them (airsoft-app Program.cs:838-839): null when never sent,
+        // so the G09 rows 2 and 18 can read them back through this GET and not through the fake's own state.
+        endsAt = g.EndsAt, timeZone = g.TimeZone,
+        planningEventId = g.Planning.GetValueOrDefault("planningEventId"), planningUrl = g.Planning.GetValueOrDefault("planningUrl"),
+        planningSide = g.Planning.GetValueOrDefault("planningSide"), planningEventName = g.Planning.GetValueOrDefault("planningEventName"),
     };
 
     /// <summary>
@@ -398,6 +405,7 @@ public sealed class FakeTrackingGame
     {
         using JsonDocument d = JsonDocument.Parse(body);
         if (!TakePlanning(g, d.RootElement, out HttpResponseMessage? refused)) return refused!;
+        TakeEnd(g, d.RootElement);
         if (d.RootElement.TryGetProperty("startsAt", out JsonElement s) && s.ValueKind == JsonValueKind.String && s.GetDateTimeOffset() != g.StartsAt)
         {
             DateTimeOffset was = g.StartsAt;
@@ -419,6 +427,13 @@ public sealed class FakeTrackingGame
         if (g.Planning.TryGetValue("planningUrl", out string? u) && !u.StartsWith("https://blufor.hexception.com/plan/", StringComparison.Ordinal))
         { g.Planning.Remove("planningUrl"); refused = Json(400, new { error = "Bad plan link.", reason = "planningUrl" }); return false; }
         return true;
+    }
+
+    /// <summary>T2: the end and zone, absent = unchanged, as in Tracking's POST and PUT.</summary>
+    private static void TakeEnd(Game g, JsonElement r)
+    {
+        if (r.TryGetProperty("endsAt", out JsonElement e) && e.ValueKind == JsonValueKind.String) g.EndsAt = e.GetDateTimeOffset();
+        if (r.TryGetProperty("timeZone", out JsonElement z) && z.ValueKind == JsonValueKind.String) g.TimeZone = z.GetString();
     }
 
     /// <summary>What the game holds of the Planning link (T3); empty when none was sent.</summary>
