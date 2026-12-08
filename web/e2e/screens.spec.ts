@@ -1051,6 +1051,15 @@ for (const { w, h } of WIDTHS) {
       await page.goto(`/plan/plans/${planId}/home`)
       await expect(page.getByTestId('unit-card')).toBeVisible()
       if (wanted('P05')) await shot(page, 'P05', w)
+      /* The narrow phones, 360 and 320 (#1080): the issue asks for P05 at both, next to the board. */
+      if (wanted('P05') && w <= 600) {
+        for (const n of [360, 320]) {
+          await page.setViewportSize({ width: n, height: 844 })
+          await expect(page.getByTestId('unit-card')).toBeVisible()
+          await shot(page, 'P05', n)
+        }
+        await page.setViewportSize({ width: w, height: 844 })
+      }
       if (wanted('P06')) await shot(page, 'P06', w)
     })
 
@@ -1442,6 +1451,9 @@ for (const { w, h } of WIDTHS) {
 
       if (wanted('P01') && w > 600) await shot(page, 'P01', w)
 
+      /* P02a is a phone board, but the issue (#1080) asks to see it at 1440 as well. */
+      if (wanted('P02A') && w > 600) await shot(page, 'P02A', w)
+
       if (wanted('P02A') && w <= 600) {
         await shot(page, 'P02A', w)
 
@@ -1454,6 +1466,10 @@ for (const { w, h } of WIDTHS) {
           document.documentElement.scrollWidth > document.documentElement.clientWidth)
         expect(overflows, 'the join page must not scroll sideways at 320 px').toBe(false)
 
+        await page.setViewportSize({ width: 360, height: 844 })
+        await expect(page.getByTestId('join-form-fields')).toBeVisible()
+        await shot(page, 'P02A', 360)
+        await page.setViewportSize({ width: 320, height: 844 })
         await shot(page, 'P02A', 320)
         await page.setViewportSize({ width: w, height: 844 })
       }

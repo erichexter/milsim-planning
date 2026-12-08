@@ -53,7 +53,7 @@ describe('P05/P06: My assignment (#1037)', () => {
     const squad = screen.getByTestId('squad')
     expect(within(squad).getAllByRole('listitem')).toHaveLength(2)
     expect(within(squad).getByText('asked to move')).toBeInTheDocument()
-    expect(within(screen.getByTestId('nets')).getAllByRole('row')).toHaveLength(2)
+    expect(within(screen.getByTestId('nets')).getAllByRole('listitem')).toHaveLength(2)
     expect(screen.getByText('Gate moves to 06:30 Saturday')).toBeInTheDocument()
     expect(screen.getByText(/When BARON sends Raven to BLUFOR Tracking/)).toBeInTheDocument()
   })

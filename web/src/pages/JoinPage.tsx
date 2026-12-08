@@ -94,7 +94,7 @@ export function JoinPage() {
               {view.invitedBy} invites you to join BLUFOR
             </p>
           )}
-          <h1 className="mt-2 border-l-4 border-ok pl-4 text-3xl font-bold text-fg sm:text-4xl">
+          <h1 className="mt-2 border-l-4 border-ok pl-4 text-3xl font-bold break-words text-fg sm:text-4xl">
             {view.sideName}
           </h1>
           <p className="mt-3 pl-4 text-sm text-muted sm:text-base">
@@ -111,7 +111,7 @@ export function JoinPage() {
         </div>
       </header>
 
-      <div className="mx-auto grid max-w-5xl gap-8 px-4 py-8 sm:px-8 lg:grid-cols-[1fr_380px]">
+      <div className="mx-auto grid max-w-5xl grid-cols-1 gap-8 px-4 py-8 sm:px-8 lg:grid-cols-[1fr_380px]">
         <div className="flex flex-col gap-8">
           {view.about && (
             <section>
