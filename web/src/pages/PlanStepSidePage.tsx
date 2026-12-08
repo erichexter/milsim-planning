@@ -70,6 +70,7 @@ export function PlanStepSidePage() {
         gateOpensAtTime: apiTime(event.gateOpensAtTime),
         timeZone: event.timeZone || null,
         fieldName: event.fieldName || null,
+        fieldId: event.fieldId ?? null,
         eventSiteUrl: normalizeSiteUrl(event.eventSiteUrl),
         sideName: side.sideName.trim(),
         shortName: side.shortName.trim() || null,

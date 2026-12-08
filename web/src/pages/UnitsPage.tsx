@@ -37,6 +37,21 @@ type UnitRoleChoice = 'player' | 'squadLeader' | 'platoonLeader'
 
 const playersOfSquad = (s: UnitSquad) => s.players.length
 
+/*
+ * The platoon picker (#1081, Review 2 Minor 24). The board drew the platoons side by side with
+ * "Scroll right: 3 more platoons". That does not scale: a 300-player side has 10 platoons, and a
+ * sideways scroll hides most of them. From three field platoons the page shows a picker instead, so
+ * the leader works on one platoon at a time (or all of them, stacked). Two platoons fit side by side,
+ * as the board draws them, so they need no picker.
+ */
+const PICKER_FROM = 3
+
+/** Players in the platoon (its HQ and its squads) and the places it has, for "27/30". */
+function platoonFill(platoon: UnitPlatoon): { filled: number; cap: number } {
+  const filled = platoon.squads.reduce((n, s) => n + s.players.length, 0) + platoon.hqPlayers.length
+  return { filled, cap: platoon.squads.length * SQUAD_SIZE || SQUAD_SIZE }
+}
+
 function countAll(tree: UnitsHierarchy): { players: number; platoons: number; squads: number } {
   let players = tree.unassignedPlayers.length
   let squads = 0
@@ -85,6 +100,7 @@ function UnitsBuilder() {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
+  const [shownPlatoon, setShownPlatoon] = useState<string>('all')
 
   const load = useCallback(async () => {
     setTree(await get<UnitsHierarchy>(`/plans/${planId}/units`))
@@ -144,6 +160,10 @@ function UnitsBuilder() {
   const command = tree.platoons.find((p) => p.isCommandElement) ?? null
   const fieldPlatoons = tree.platoons.filter((p) => !p.isCommandElement)
   const side = plan.facts.shortName
+  const pickerOn = fieldPlatoons.length >= PICKER_FROM
+  // A platoon that was deleted, or a picker that went away, falls back to all platoons.
+  const focus = pickerOn && fieldPlatoons.some((p) => p.id === shownPlatoon) ? shownPlatoon : 'all'
+  const visiblePlatoons = focus === 'all' ? fieldPlatoons : fieldPlatoons.filter((p) => p.id === focus)
 
   const dropMove = (dest: Dest) => (e: React.DragEvent) => {
     e.preventDefault()
@@ -213,8 +233,10 @@ function UnitsBuilder() {
             </p>
           )}
 
+          {pickerOn && <PlatoonPicker platoons={fieldPlatoons} value={focus} onChange={setShownPlatoon} />}
+
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-            {fieldPlatoons.map((platoon) => (
+            {visiblePlatoons.map((platoon) => (
               <PlatoonCard
                 key={platoon.id}
                 planId={planId}
@@ -645,6 +667,55 @@ function MenuItem(props: { label: string; onClick: () => void; indent?: boolean;
   )
 }
 
+/**
+ * Which platoons the builder shows (#1081). Buttons on a desktop, wrapped onto more lines when there
+ * are many, so the row never scrolls sideways. A phone gets a select, like the move sheet: ten
+ * buttons would take half of a 390-wide screen. Each platoon shows its count, so the leader sees
+ * where the places are before opening it.
+ */
+function PlatoonPicker(props: { platoons: UnitPlatoon[]; value: string; onChange: (id: string) => void }) {
+  const { platoons, value } = props
+  const chip = (id: string, label: string, detail: string) => (
+    <button
+      key={id}
+      type="button"
+      aria-pressed={value === id}
+      data-testid={`platoon-pick-${id}`}
+      onClick={() => props.onChange(id)}
+      className={cn(
+        'rounded-chip border px-3 py-1.5 text-[13px]',
+        value === id ? 'border-link bg-link/15 font-semibold text-fg' : 'border-line text-muted hover:text-fg',
+      )}
+    >
+      {label} <span className="tabular-nums text-muted">{detail}</span>
+    </button>
+  )
+  return (
+    <div data-testid="platoon-picker">
+      <div className="hidden flex-wrap gap-2 md:flex" role="group" aria-label="Show platoon">
+        {chip('all', 'All platoons', String(platoons.length))}
+        {platoons.map((p) => {
+          const { filled, cap } = platoonFill(p)
+          return chip(p.id, p.name, `${filled}/${cap}`)
+        })}
+      </div>
+      <select
+        aria-label="Show platoon"
+        data-testid="platoon-pick-select"
+        value={value}
+        onChange={(e) => props.onChange(e.target.value)}
+        className="w-full rounded-control border border-line bg-bg px-3 py-3 text-[14px] text-fg md:hidden"
+      >
+        <option value="all">All platoons ({platoons.length})</option>
+        {platoons.map((p) => {
+          const { filled, cap } = platoonFill(p)
+          return <option key={p.id} value={p.id}>{p.name} · {filled}/{cap}</option>
+        })}
+      </select>
+    </div>
+  )
+}
+
 /* ── Platoon and squad cards ─────────────────────────────────────────────────────────────────── */
 
 function CommandCard(props: { platoon: UnitPlatoon; onDrop: (e: React.DragEvent) => void; dragging: boolean }) {
@@ -681,8 +752,7 @@ function PlatoonCard(props: {
   onError: (m: string | null) => void
 }) {
   const { planId, platoon } = props
-  const filled = platoon.squads.reduce((n, s) => n + s.players.length, 0) + platoon.hqPlayers.length
-  const cap = platoon.squads.length * SQUAD_SIZE
+  const { filled, cap } = platoonFill(platoon)
   const leader = [...platoon.hqPlayers, ...platoon.squads.flatMap((s) => s.players)]
     .find((p) => p.unitRole === 'PlatoonLeader')
 
@@ -700,7 +770,7 @@ function PlatoonCard(props: {
             titleClass="text-[15px] font-bold text-fg"
           />
           <div className="text-[12.5px] text-muted">
-            {leader ? `Leader ${leader.callsign ?? leader.name}` : 'Leader no one yet'} · {filled}/{cap || SQUAD_SIZE}
+            {leader ? `Leader ${leader.callsign ?? leader.name}` : 'Leader no one yet'} · {filled}/{cap}
           </div>
         </div>
       </header>
@@ -758,6 +828,10 @@ function SquadCard(props: {
   const { planId, squad } = props
   const count = squad.players.length
   const isFull = count >= SQUAD_SIZE
+  /* A full squad takes no more players, so its rows are noise while the leader fills the others
+   * (#1081, Review 2 Minor 24). It starts collapsed to its header; one button shows the rows again. */
+  const [open, setOpen] = useState(false)
+  const collapsed = isFull && !open
 
   const onDrop = (e: React.DragEvent) => {
     if (isFull) return // a full squad refuses the drop (board H01); onDragOver below never allowed it
@@ -796,7 +870,20 @@ function SquadCard(props: {
         </span>
       </header>
 
-      {count === 0 ? (
+      {isFull && (
+        <button
+          type="button"
+          aria-expanded={open}
+          data-testid={`squad-toggle-${squad.id}`}
+          onClick={() => setOpen((o) => !o)}
+          className="mt-1 flex items-center gap-1 px-1 text-[12px] text-link"
+        >
+          <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', !open && '-rotate-90')} aria-hidden />
+          {open ? 'Hide players' : `Show ${count} players`}
+        </button>
+      )}
+
+      {collapsed ? null : count === 0 ? (
         <p className="px-1 py-2 text-[12px] text-muted" data-testid={`squad-empty-${squad.id}`}>
           Empty. Drag players here or pick a squad leader.
         </p>
