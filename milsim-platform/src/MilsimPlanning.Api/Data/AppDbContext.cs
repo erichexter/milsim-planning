@@ -15,6 +15,8 @@ public class AppDbContext : DbContext
     public DbSet<EmailConfirmationCode> EmailConfirmationCodes => Set<EmailConfirmationCode>();
     public DbSet<FactionPlan> FactionPlans => Set<FactionPlan>();
     public DbSet<FactionStaff> FactionStaff => Set<FactionStaff>();
+    public DbSet<Field> Fields => Set<Field>();
+    public DbSet<FieldStaff> FieldStaff => Set<FieldStaff>();
     public DbSet<StaffInvite> StaffInvites => Set<StaffInvite>();
     public DbSet<TakeoverRequest> TakeoverRequests => Set<TakeoverRequest>();
     public DbSet<PlanActivity> PlanActivities => Set<PlanActivity>();
@@ -112,6 +114,30 @@ public class AppDbContext : DbContext
             e.HasOne(s => s.FactionPlan).WithMany(p => p.Staff).HasForeignKey(s => s.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(s => s.Account).WithMany().HasForeignKey(s => s.AccountId).OnDelete(DeleteBehavior.Restrict);
         });
+
+        // ── The field (path B, #1087) ────────────────────────────────────────
+        builder.Entity<Field>(e =>
+        {
+            e.Property(f => f.Name).HasMaxLength(200);
+            e.Property(f => f.Location).HasMaxLength(200);
+            e.Property(f => f.FpsLimits).HasMaxLength(300);
+            e.Property(f => f.EyeProtection).HasMaxLength(300);
+            e.Property(f => f.WaiverUrl).HasMaxLength(500);
+        });
+
+        builder.Entity<FieldStaff>(e =>
+        {
+            e.HasIndex(s => new { s.FieldId, s.AccountId }).IsUnique();
+            // One owner per field, as IX_FactionStaff_OneOwner does for a plan.
+            e.HasIndex(s => s.FieldId).IsUnique().HasFilter("\"Role\" = 2").HasDatabaseName("IX_FieldStaff_OneOwner");
+            e.HasIndex(s => s.AccountId);
+            e.HasOne(s => s.Field).WithMany(f => f.Staff).HasForeignKey(s => s.FieldId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(s => s.Account).WithMany().HasForeignKey(s => s.AccountId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        /* An event outlives its field: deleting a field leaves last year's plan in place, with no field. */
+        builder.Entity<FactionPlan>()
+            .HasOne<Field>().WithMany().HasForeignKey(p => p.FieldId).OnDelete(DeleteBehavior.SetNull);
 
         builder.Entity<StaffInvite>(e =>
         {

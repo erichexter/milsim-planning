@@ -102,6 +102,31 @@ public sealed class AccountDeletionService(AppDbContext db, ICurrentUser me, Upl
         foreach (FactionStaff coLeader in mine.Where(s => s.Role == StaffRole.CoLeader))
             db.FactionStaff.Remove(coLeader);
 
+        /* Fields (#1087) follow the same rule as sides: the senior staff member takes a field the
+         * account owns, and a field with no other staff goes with the account. Its events stay,
+         * with no field (FieldId is set null). */
+        List<FieldStaff> fieldRows = await db.FieldStaff.Where(s => s.AccountId == accountId).ToListAsync(ct);
+        foreach (FieldStaff row in fieldRows)
+        {
+            if (row.Role == FieldRole.Owner)
+            {
+                FieldStaff? heir = await db.FieldStaff
+                    .Where(s => s.FieldId == row.FieldId && s.Role == FieldRole.Staff)
+                    .OrderBy(s => s.AddedAt)
+                    .FirstOrDefaultAsync(ct);
+                if (heir is null)
+                {
+                    db.Fields.Remove(await db.Fields.FirstAsync(f => f.Id == row.FieldId, ct));
+                    continue;
+                }
+                // Both rows in one save, for IX_FieldStaff_OneOwner, then the old row goes.
+                row.Role = FieldRole.Staff;
+                heir.Role = FieldRole.Owner;
+                await db.SaveChangesAsync(ct);
+            }
+            db.FieldStaff.Remove(row);
+        }
+
         // Their claimed places become places to claim again, so no roster row points at a gone account.
         List<EventPlayer> claimed = await db.EventPlayers.Where(p => p.AccountId == accountId).ToListAsync(ct);
         foreach (EventPlayer p in claimed) p.AccountId = null;

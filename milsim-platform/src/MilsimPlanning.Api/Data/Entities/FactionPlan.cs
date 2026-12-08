@@ -44,6 +44,11 @@ public class FactionPlan
     /// </summary>
     public TimeOnly? GateOpensAtTime { get; set; }
     public string? FieldName { get; set; }
+    /// <summary>
+    /// The field this event is held at (path B, #1087). Null for a path A side, which names its field
+    /// in <see cref="FieldName"/> only. Set only by a field's staff, when they start an event there.
+    /// </summary>
+    public Guid? FieldId { get; set; }
     public string? EventSiteUrl { get; set; }
     public string? Description { get; set; }
 
