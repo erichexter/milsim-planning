@@ -71,7 +71,7 @@ public class HandoffContractTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         _side = await SendFixture.ReadyAsync(_f, _owner, _planId);
     }
 
-    public async Task DisposeAsync() => await _f.DisposeAsync();
+    public async Task DisposeAsync() => await SendFixture.DisposeSettledAsync(_f);
 
     // ── helpers: send, then read ONLY through Tracking's GET routes ─────────────────────────────
 

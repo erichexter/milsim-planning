@@ -38,7 +38,7 @@ public class GameDayTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtur
         (await _owner.Client.PutAsJsonAsync($"api/plans/{_planId}/send/tracking-runners", new { setting = "everyPlayer" })).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
-    public async Task DisposeAsync() => await _f.DisposeAsync();
+    public async Task DisposeAsync() => await SendFixture.DisposeSettledAsync(_f);
 
     private string Route => $"api/plans/{_planId}/send/game-day";
 

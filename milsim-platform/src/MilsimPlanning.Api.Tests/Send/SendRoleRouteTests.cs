@@ -39,7 +39,7 @@ public class SendRoleRouteTests(PostgreSqlFixture pg) : IClassFixture<PostgreSql
         _eventId = _game.GameIds().Single();
     }
 
-    public async Task DisposeAsync() { if (_f is not null) await _f.DisposeAsync(); }
+    public async Task DisposeAsync() { if (_f is not null) await SendFixture.DisposeSettledAsync(_f); }
 
     private string Api(string tail) => $"api/plans/{_planId}/send/{tail}";
 

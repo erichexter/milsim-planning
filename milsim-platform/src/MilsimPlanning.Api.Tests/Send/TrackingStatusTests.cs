@@ -35,7 +35,7 @@ public class TrackingStatusTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
         _side = await SendFixture.ReadyAsync(_f, _owner, _planId);
     }
 
-    public async Task DisposeAsync() => await _f.DisposeAsync();
+    public async Task DisposeAsync() => await SendFixture.DisposeSettledAsync(_f);
 
     private string Route => $"api/plans/{_planId}/send/tracking";
 

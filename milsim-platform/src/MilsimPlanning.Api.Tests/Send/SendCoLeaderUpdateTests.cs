@@ -37,7 +37,7 @@ public class SendCoLeaderUpdateTests(PostgreSqlFixture pg) : IClassFixture<Postg
         _eventId = _game.GameIds().Single();
     }
 
-    public async Task DisposeAsync() => await _f.DisposeAsync();
+    public async Task DisposeAsync() => await SendFixture.DisposeSettledAsync(_f);
 
     private string Api(string tail) => $"api/plans/{_planId}/send/{tail}";
 
