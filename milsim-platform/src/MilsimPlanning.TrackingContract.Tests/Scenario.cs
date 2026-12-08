@@ -38,6 +38,9 @@ public sealed class RecordingHandler(HttpMessageHandler inner) : DelegatingHandl
 /// </summary>
 public static class Scenario
 {
+    /// <summary>The first start is 2027-06-05 14:00Z; the move is exactly one week later.</summary>
+    public static readonly DateTimeOffset MovedStart = new(2027, 6, 12, 14, 0, 0, TimeSpan.Zero);
+
     public static async Task<List<Seen>> RunAsync(HttpMessageHandler transport, string token, string senderEmail, bool real)
     {
         var rec = new RecordingHandler(transport);
@@ -98,6 +101,11 @@ public static class Scenario
             new CreateTrackingOrder("Download the map before you go.", "Faction", null, owner, null, 0, "contract-1"), ct));
         await Call("walk-up join link", () => client.CreateJoinCodeAsync(t, id, new CreateTrackingJoinCode("invite", 5), ct));
 
+        // #1311: the leader moves the game one week. Tracking moves the live walk-up code with it, so the code must not die before the game.
+        await Call("move start", () => client.EditEventAsync(t, id, new EditTrackingEvent(StartsAt: MovedStart), ct));
+        await Call("read game after move", () => client.GetEventAsync(t, id, ct));
+        await Call("read join codes after move", () => client.ListJoinCodesAsync(t, id, ct));
+
         // Reads. G03 = the send check (mine, detail), G05 = game day (roster, codes), G06 = units.
         await Call("read mine (G03)", () => client.GetMineAsync(t, false, ct));
         await Call("read game (G03)", () => client.GetEventAsync(t, id, ct));
@@ -107,6 +115,10 @@ public static class Scenario
         await Call("read map (G03)", () => client.GetAoConfigAsync(t, id, ct));
         await Call("read points (G03)", () => client.ListPoisAsync(t, id, owner, ct));
         await Call("read zones (G03)", () => client.ListZonesAsync(t, id, ct));
+
+        // #1311: the end call. It cannot be undone, so it runs last.
+        await Call0("end game", () => client.EndEventAsync(t, id, ct));
+        await Call("read game after end", () => client.GetEventAsync(t, id, ct));
         return seen;
     }
 
