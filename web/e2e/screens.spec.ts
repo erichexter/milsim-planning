@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
-import { BARON, VIPER } from './fixture'
+import { BARON, SHADE, VIPER } from './fixture'
 
 /* THE SCREENSHOT HARNESS (#985).
  *
@@ -213,6 +213,37 @@ async function signIn(page: Page, email = BARON.email, password = BARON.password
    * POST /auth/enter (ERR_ABORTED in the CI trace for #1197), the page has no session and lands back on
    * the sign-in form, and "My plans" never shows. It is a race in the test, not in the app. */
   await page.waitForFunction(() => !!window.localStorage.getItem('fc_token'))
+}
+
+/**
+ * Signs out whoever is signed in, then signs in as SHADE, a plain player on Raven (#1047, review M1b m2).
+ *
+ * THE PLAYER BOARDS ARE SHOT AS A PLAIN PLAYER. They were shot as BARON, the owner, so a shot could not show
+ * what a player gets, and B1 (no player could open any player page) never showed in a screenshot. The check
+ * that the staff rows are not in the sidebar makes each player shot a test of B1 too.
+ */
+async function signInAsPlayer(page: Page) {
+  await page.evaluate(() => window.localStorage.clear())
+  await signIn(page, SHADE.email, SHADE.password)
+}
+
+/** A plain player's sidebar has no staff rows (#1245): they would open pages the API refuses. */
+async function expectPlayerShell(page: Page) {
+  await expect(page.getByRole('link', { name: 'My place' }).first()).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Recruiting' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Roster' })).toHaveCount(0)
+}
+
+/** Raven's plan id for whoever is signed in: a side they lead, or one they play in. */
+async function ravenPlanId(page: Page): Promise<string | null> {
+  await page.goto('/plan/plans')
+  return page.evaluate(async () => {
+    const token = window.localStorage.getItem('fc_token')
+    const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+    const body = (await res.json()) as { lead?: { id: string; sideName: string }[]; playIn?: { id: string; sideName: string }[] }
+    const all = [...(body.lead ?? []), ...(body.playIn ?? [])]
+    return all.find((x) => x.sideName.includes('Raven'))?.id ?? null
+  })
 }
 
 /**
@@ -1063,29 +1094,28 @@ for (const { w, h } of WIDTHS) {
         await shot(page, 'R05', w)
       }
       if (wanted('P08')) {
+        await signInAsPlayer(page)
+        if ((await ravenPlanId(page)) !== planId) throw new Error('SHADE is not on Raven, so there is no P08 to shoot')
         await page.goto(`/plan/plans/${planId}/request-change`)
         await expect(page.getByTestId('request-change')).toBeVisible()
+        await expectPlayerShell(page)
         const why = page.getByLabel('Why')
         if (await why.isVisible()) await why.fill('Please put me with my team Bravo-6 in 1-2.')
         await shot(page, 'P08', w)
       }
     })
 
-    /* P05 and P06, the player home (#1037). BARON's own row on Raven (Command, from the dev seed)
-     * is the assignment shown. P05 is the phone board and P06 the desktop one; both widths come out. */
+    /* P05 and P06, the player home (#1037). SHADE's own row on Raven (1-1 Viper, from the dev seed) is the
+     * assignment shown, in the shell a plain player gets. P05 is the phone board and P06 the desktop
+     * one; both widths come out. */
     test('P05 P06 player home', async ({ page }) => {
       test.skip(!wanted('P05') && !wanted('P06'), 'not in SHOTS_BOARDS')
-      await signIn(page)
-      await page.goto('/plan/plans')
-      const planId = await page.evaluate(async () => {
-        const token = window.localStorage.getItem('fc_token')
-        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
-        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
-        return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
-      })
-      if (!planId) throw new Error('this account leads no side, so there is no player home to shoot')
+      await signIn(page, SHADE.email, SHADE.password)
+      const planId = await ravenPlanId(page)
+      if (!planId) throw new Error('SHADE is on no side, so there is no player home to shoot')
       await page.goto(`/plan/plans/${planId}/home`)
       await expect(page.getByTestId('unit-card')).toBeVisible()
+      await expectPlayerShell(page)
       if (wanted('P05')) await shot(page, 'P05', w)
       /* The narrow phones, 360 and 320 (#1080): the issue asks for P05 at both, next to the board. */
       if (wanted('P05') && w <= 600) {
@@ -1101,8 +1131,8 @@ for (const { w, h } of WIDTHS) {
 
     /* B02 and B03, the briefing as a player reads it (#1024). The shot needs "changed" markers, which exist only
      * when a section was published AFTER the reader's last visit. So: make sure the briefing exists (B01's
-     * rows, if the side has none), record a visit, then publish Mission and Schedule again. BARON is staff, so he
-     * opens the reader at /briefing/read; the page is the same one a player gets. */
+     * rows, if the side has none), let SHADE record a visit, then publish Mission and Schedule again as BARON.
+     * SHADE, a plain player, reads it, in the shell a player gets (#1047, m2). */
     test('B02 B03 briefing player view', async ({ page }) => {
       test.skip(!wanted('B02') && !wanted('B03'), 'not in SHOTS_BOARDS')
       await signIn(page)
@@ -1123,15 +1153,29 @@ for (const { w, h } of WIDTHS) {
           }
           rows = (await (await fetch(url, { headers: h })).json()) as Row[]
         }
-        await fetch(`${url}/visit`, { method: 'POST', headers: h })
-        for (const r of rows.filter((x) => x.title === 'Mission (OPORD)' || x.title === 'Schedule'))
-          await fetch(`${url}/${r.id}/publish`, { method: 'POST', headers: h })
         return id
       })
       if (!planId) throw new Error('this account leads no side, so there is no briefing to shoot')
+      // The marker is "changed since YOUR last visit", so the visit is SHADE's, before BARON publishes again.
+      await signInAsPlayer(page)
+      await page.evaluate(async (id) => {
+        const h = { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}` }
+        await fetch(`/plan/api/plans/${id}/info-sections/visit`, { method: 'POST', headers: h })
+      }, planId)
+      await page.evaluate(() => window.localStorage.clear())
+      await signIn(page)
+      await page.evaluate(async (id) => {
+        const h = { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}` }
+        const url = `/plan/api/plans/${id}/info-sections`
+        const rows = (await (await fetch(url, { headers: h })).json()) as { id: string; title: string }[]
+        for (const r of rows.filter((x) => x.title === 'Mission (OPORD)' || x.title === 'Schedule'))
+          await fetch(`${url}/${r.id}/publish`, { method: 'POST', headers: h })
+      }, planId)
+      await signInAsPlayer(page)
       await page.goto(`/plan/plans/${planId}/briefing/read`)
       await expect(page.getByTestId('briefing-reader')).toBeVisible()
       await expect(page.getByTestId('briefing-sub')).toContainText('changed since your last visit')
+      await expectPlayerShell(page)
       if (wanted('B02')) await shot(page, 'B02', w)
       if (wanted('B03')) await shot(page, 'B03', w)
     })
@@ -1224,8 +1268,10 @@ for (const { w, h } of WIDTHS) {
       test.skip(!wanted('MP3'), 'not in SHOTS_BOARDS')
       await signIn(page)
       const planId = await resetSampleMap(page)
+      await signInAsPlayer(page)
       await page.goto(`/plan/plans/${planId}/map/player`)
       await expect(page.getByTestId('player-map-canvas').locator('canvas')).toBeVisible({ timeout: 20_000 })
+      await expectPlayerShell(page)
       await expect(page.getByTestId('map-point').filter({ hasText: /^CP[12]$/ })).toHaveCount(2)
       await page.waitForTimeout(1500)
       await shot(page, 'MP3', w)

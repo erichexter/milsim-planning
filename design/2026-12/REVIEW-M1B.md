@@ -378,3 +378,111 @@ Tracking compat rules, for #41, #42, #50, #52:
 3. Deploy T1 and start the two app builds now (M10). App review is the critical path.
 4. Fix M1a B1 and B2 first. M4 and several M1b screens depend on them.
 5. Re-run this review on B1 to B3, M1, M3, M4 and M6 with the same throw-away tests.
+
+---
+
+## 8. Re-check after the fixes (2026-12-08, #1047)
+
+Checked on `master` at `37d0d19`, then merged with `abae843`. A different session from the builders and from the
+first reviewer did this check.
+
+### 8.1 Every Blocker and Major, and its fix
+
+| Finding | Issue | Fix PR | Status |
+|---|---|---|---|
+| B1 player cannot open the shell | #1245 | #1254 | Fixed. A player gets a small shell view and the player sidebar. |
+| B2 nobody can be a leader | #1247 | #1256, and commits `f725158`, `9f04a29` | Fixed. Staff set "Squad leader" or "Platoon leader" on H01. MCP role changes need a confirm. |
+| B3 pages cannot be reached | #1246 | #1255 | Fixed. "Open" works. Radio, Announcements, Change requests and Print are links. |
+| M1 first send skips the briefing | #1249 | #1260 | Fixed. The first send puts the briefing and its files. |
+| M2 print shows the co-leaders annex | #1248 | #1258 | Fixed. The print sheet has only "everyone" sections. |
+| M3 players read people with no place | #1248 | #1258 | Fixed. The units list has only rows that hold a place. |
+| M4 give up, then join past the cap | #1250 | #1265 | Fixed. A lapsed row joins through the cap and the waitlist. |
+| M5 `move_player` emails with no confirm | #1251 | #1261 | Fixed. A move that emails needs a confirm token. |
+| M6 two nets with one name hide a conflict | #1251 | #1261 | Fixed. Conflicts group by net id. |
+| M7 map files have no audience | #1248 | #1258, #1325 | Fixed. A file or link can be leaders only. MP3 no longer promises offline files. |
+| M8 files stay on disk; trace skips the quota | #1252 | #1262 | Fixed. The plan folder goes with the plan. Trace files count in the quota. |
+| M9 Planning cannot use the map-editor package | #1253 | #1263 (part) | **Open.** `DECISION-M9-map-editor-fork.md` proposes to keep the fork. Hex must accept it on #1253. The package fix is in airsoft-app. |
+| M10 Tracking half not delivered | #1041, #1042, #1044, #1045, #1046 | none | **Open.** Tracking work: app builds, submit, and the shared package. Not Planning code. |
+
+### 8.2 The fixes bite (section 7, step 5)
+
+Method: I broke each fix on purpose in one working tree and ran the regression test of each fix. Then I restored the
+code. I did not commit the broken code. The backend tests ran against a real Postgres (Testcontainers, `nice -n 10`).
+
+| Finding | Code broken on purpose | Test that went red |
+|---|---|---|
+| B1 | `OverviewService.GetPlayerShellAsync`: require `SquadLeader`, not `Player` | `OverviewTests.A_plain_player_loads_the_shell_view_without_the_staffs_data` (403) |
+| B2 | `HierarchyService.ApplyUnitRoleAsync`: always write `UnitRole.Player` | `UnitRoleTests.A_squad_leader_made_through_the_API_gets_a_leaders_rights` (403) |
+| B3 | `PlanWorkspace.tsx`: take Radio out of the staff sidebar | `ReachM1bPages.test.tsx` "the sidebar links Radio, Announcements and Change requests" |
+| M1 | `SendJobExecutor.BriefingAsync`: skip the first send (the old bug) | `HandoffContractTests.The_first_send_carries_the_marked_briefing_and_its_files_and_names_the_version` |
+| M2 | `BriefingPrintPage.tsx`: print every published section | `BriefingPrintPage.test.tsx` "leaves leaders-only sections off the sheet" |
+| M3 | `HierarchyService`: no `OnTheSide` filter on the units list | `HierarchyTests.The_units_list_names_only_people_who_hold_a_place` |
+| M4 | `RecruitingService.JoinAsync`: a lapsed row skips the cap | `PlayerHomeTests.A_person_who_gave_up_a_place_cannot_take_it_back_past_the_cap` |
+| M5 | `UnitsMcpTools.MovePlayer`: no confirm for a move that emails | `McpUnitsTests.A_move_that_emails_needs_a_confirm_and_a_move_that_does_not_goes_straight_through` |
+| M6 | `RadioPlanner.Conflicts`: fold nets by name (the old bug) | `RadioPlannerTests.Two_nets_with_one_name_on_one_channel_are_a_conflict_and_both_are_marked` |
+| M7 | `MapResourceService.ListAsync`: show leaders-only files to everyone | `MapResourceTests.A_plain_player_never_sees_a_leaders_only_file_or_link` |
+| M8 | `WithdrawService`: do not delete the plan's files | `PlanDeletionFilesTests.Deleting_a_plan_removes_its_files_and_leaves_other_plans_alone` |
+
+Backend, with the nine breaks: 9 failed and 1 passed. The control that passed is
+`PlayerHomeTests.A_person_who_gave_up_a_place_may_join_again_when_a_place_is_free`. No break touches it. On clean
+`master`: 10 passed. Web, with the two breaks: 2 failed and 13 passed. On clean `master`: 15 passed.
+
+### 8.3 Milestone issues
+
+| Issues | State |
+|---|---|
+| #1020 to #1040, #1043 (Planning work and the T1 server) | Closed. |
+| #1041 iOS 1.0.4, #1042 Android 1.0.4, #1044 submit | Open. Tracking app work (M10). |
+| #1045, #1046 map-editor package | Open. Tracking work, tied to M9. |
+| Fix issues #1245 to #1252 | Closed. |
+| Fix issue #1253 (M9) | Open. Waits for Hex. |
+
+### 8.4 Tracking compat
+
+The Planning fixes change nothing in `airsoft-app`. Rule 7 (server first, then apps behind a flag) is still not met,
+because the apps are not built (M10). Section 5 is still true for #41, #42, #50 and #52.
+
+### 8.5 Minors and nits
+
+The 16 Minors and 7 Nits do not block the release. BUILD-PLAN §6.2 asks only for Blockers and Majors. This re-check
+fixed one Minor, m2 (section 8.6), and found one new Minor (section 8.7).
+
+### 8.6 Screenshots of every M1b board, and the player boards as a player
+
+The shots are in `design/2026-12/m1b-screens/`. I took them with the harness (`pnpm shots`) against a local stack of
+this branch. All 17 boards have a 1440 and a 390 shot. P05 also has 360 and 320. MP2 also has its offline state.
+B04 also has the A4 PDF. This also fixes m1: the M1b shots were only in a CI artifact.
+
+**m2 fixed.** The player boards were shot as BARON, the owner. Now P05, P06, P08, B02, B03 and MP3 are shot as SHADE,
+a plain player:
+
+- `fixtures/raven.json` has a fourth account, SHADE (Ed Cole, 1-1 Viper). The dev seed binds his roster row to it.
+  He has no staff role and no unit role. `DevSeedTests` checks that.
+- Each player shot also checks the sidebar: "My place" is there, and "Recruiting" and "Roster" are not. So each
+  player shot is a Playwright check of B1, as section 7 step 1 asks.
+- Proof that the check bites: I shot P05 as VIPER, a squad leader, who gets the staff sidebar. The test failed.
+
+I held each shot next to its board. The layout and copy match, except for these:
+
+| Board | Difference | Status |
+|---|---|---|
+| P05, P08, B03, MP3 (390) | Top tabs, not the bottom tab bar on the board. | Known: m3. |
+| P05 | No "Before the event" checklist. "Your radio nets" lists every Raven net, not only the squad and platoon nets. | Known: m3. |
+| MP3 | No grid on the map. | Known: m3. |
+| H01 | 10 platoons and a platoon picker, on purpose (#1081). | Known. |
+| H01 (1440) | The new unit-role select (B2 fix) squeezes each row. Names show as "Al D..." or one letter. | **New. Minor.** |
+| B01, CM1, CM2, R05 | As in section 3 (m3, m12, m13, m14). | Known. |
+
+No difference is a Blocker or a Major. No player shot shows leaders-only data.
+
+### 8.7 New Minor
+
+- **m17. H01 rows are too narrow for a name.** The unit-role select (#1256) sits in each row of a squad card. At 1440
+  the card is one third of the page, so the name shows as one letter or three. Fix: put the select in the row menu,
+  or show it only on hover or focus.
+
+### 8.8 Verdict of the re-check
+
+**Not yet PASS.** B1 to B3 and M1 to M8 are fixed, and their tests bite. Two Majors are open: M9 needs Hex to accept
+the fork on #1253, and M10 is Tracking app work. When Hex accepts M9 and M10 in writing on #1047, or the Tracking
+work lands, M1b can pass.
