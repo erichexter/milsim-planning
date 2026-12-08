@@ -368,6 +368,79 @@ public class SenderTokenTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
         Seen("DELETE", "/auth/tokens/").Should().ContainSingle();
     }
 
+    // ── The game ends on its own (#1273) ─────────────────────────────────────────────────────────
+
+    /// <summary>Sets the plan's end facts, makes the sender's token, and returns Tracking's copy of it.</summary>
+    private async Task<FakeMinted> TokenForPlanEndingAsync(DateOnly? endsOn, string? zone = null, PlanStatus? status = null)
+    {
+        await _f.DbAsync(async db =>
+        {
+            FactionPlan plan = await db.FactionPlans.SingleAsync(p => p.Id == _planId);
+            plan.EndsOn = endsOn;
+            plan.TimeZone = zone;
+            if (status is { } st) plan.Status = st;
+            await db.SaveChangesAsync();
+            return 0;
+        });
+        await Json(await _owner.Client.PostAsync(Route, null), HttpStatusCode.Created);
+        return Tracking.All.Single();
+    }
+
+    [Fact]
+    public async Task A_game_whose_end_date_has_passed_loses_the_senders_token_at_their_next_sign_in()
+    {
+        // The fake clock reads 2026-12-05 18:00 UTC. The game ended on the 3rd and nobody withdrew the side.
+        FakeMinted token = await TokenForPlanEndingAsync(new DateOnly(2026, 12, 3));
+        token.RevokedAt.Should().BeNull();
+
+        (await _owner.Client.GetAsync("api/account")).EnsureSuccessStatusCode();
+
+        token.RevokedAt.Should().NotBeNull("an ended game must not keep a write token for the leader's whole Tracking account");
+        SenderToken row = (await RowAsync(_owner.Id, activeOnly: false))!;
+        (row.RevokedAt != null, row.Cipher, row.RevokeReason).Should().Be((true, "", "gameEnded"));
+        Seen("DELETE", "/auth/tokens/").Single().Authorization.Should().Be($"Bearer {Bearer(_owner)}");
+    }
+
+    [Fact]
+    public async Task A_side_marked_Ended_loses_the_senders_token_even_without_an_end_date()
+    {
+        FakeMinted token = await TokenForPlanEndingAsync(null, status: PlanStatus.Ended);
+        (await _owner.Client.GetAsync("api/account")).EnsureSuccessStatusCode();
+        token.RevokedAt.Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData("2026-12-05", null)]                       // the end day itself is still a game day
+    [InlineData("2026-12-20", null)]                       // later
+    [InlineData(null, null)]                               // no end date
+    public async Task A_game_that_has_not_ended_keeps_its_token_when_the_sender_signs_in(string? endsOn, string? zone)
+    {
+        FakeMinted token = await TokenForPlanEndingAsync(endsOn is null ? null : DateOnly.Parse(endsOn), zone);
+        (await _owner.Client.GetAsync("api/account")).EnsureSuccessStatusCode();
+        token.RevokedAt.Should().BeNull();
+        (await RowAsync(_owner.Id))!.RevokeRequestedAt.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("Pacific/Kiritimati", true)]    // UTC+14: 2026-12-05 18:00 UTC is already the 6th there
+    [InlineData("Pacific/Honolulu", false)]     // UTC-10: still the 5th, the end day
+    public async Task The_end_date_is_read_in_the_plans_own_time_zone(string zone, bool revoked)
+    {
+        FakeMinted token = await TokenForPlanEndingAsync(new DateOnly(2026, 12, 5), zone);
+        (await _owner.Client.GetAsync("api/account")).EnsureSuccessStatusCode();
+        (token.RevokedAt != null).Should().Be(revoked);
+    }
+
+    [Fact]
+    public async Task Only_the_senders_own_ended_token_is_revoked_when_somebody_else_signs_in()
+    {
+        FakeMinted token = await TokenForPlanEndingAsync(new DateOnly(2026, 12, 3));
+        Person other = await _f.NewCoLeaderAsync(_planId);
+        (await other.Client.GetAsync("api/account")).EnsureSuccessStatusCode();
+        token.RevokedAt.Should().BeNull("only the sender's own session can revoke their token");
+        (await RowAsync(_owner.Id))!.RevokeRequestedAt.Should().BeNull("another account's sign-in must not queue it either");
+    }
+
     [Fact]
     public async Task A_failed_revoke_stays_queued_and_is_tried_again_and_never_breaks_the_page()
     {
