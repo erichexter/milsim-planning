@@ -24,7 +24,7 @@ namespace MilsimPlanning.Api.Maps;
 /// <para>At start-up it picks up every layer left converting or tiling, so a restart loses nothing.</para>
 /// </summary>
 public sealed class TraceWorker(IServiceProvider services, TraceQueue queue, ITraceRasterizer rasterizer, TraceRenderGate gate, IConfiguration config,
-    TimeProvider clock, ILogger<TraceWorker> log) : BackgroundService
+    TimeProvider clock, ILogger<TraceWorker> log, Microsoft.Extensions.Options.IOptions<UploadQuotaOptions> quota) : BackgroundService
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -67,7 +67,13 @@ public sealed class TraceWorker(IServiceProvider services, TraceQueue queue, ITr
         MapTraceLayer? t = await db.MapTraceLayers.AsNoTracking().FirstOrDefaultAsync(x => x.FactionPlanId == planId, ct);
         if (t is null) return;
         if (t.Status == TraceStatus.Converting) await ConvertAsync(t, files, ct);
-        else if (t.Status == TraceStatus.Tiling) await TileAsync(t, files, ct);
+        else if (t.Status == TraceStatus.Tiling)
+        {
+            // What is left of the plan's space once the other files are counted (#1252). The tiles are the
+            // big part of a layer, and they used to be written with no limit at all.
+            long room = await UploadSlotService.PlanRoomExceptTraceAsync(db, quota.Value, clock, planId, ct);
+            await TileAsync(t, files, room, ct);
+        }
     }
 
     private async Task ConvertAsync(MapTraceLayer t, LocalFileService files, CancellationToken ct)
@@ -110,12 +116,13 @@ public sealed class TraceWorker(IServiceProvider services, TraceQueue queue, ITr
             row.ImageFolder = folder;
             row.ImageWidth = page.Width;
             row.ImageHeight = page.Height;
+            row.StoredBytes = t.SizeBytes + page.Jpeg.Length;
             row.Status = TraceStatus.NeedsPins;
         }, ct);
         if (!saved) files.DeleteFolder(t.FactionPlanId, t.Id, folder);
     }
 
-    private async Task TileAsync(MapTraceLayer t, LocalFileService files, CancellationToken ct)
+    private async Task TileAsync(MapTraceLayer t, LocalFileService files, long planRoom, CancellationToken ct)
     {
         var pins = JsonSerializer.Deserialize<List<TracePin>>(t.PinsJson!, Json)!;
         TraceFit fit = TraceFit.Solve(pins, t.ImageWidth, t.ImageHeight);
@@ -125,19 +132,32 @@ public sealed class TraceWorker(IServiceProvider services, TraceQueue queue, ITr
         Guid folder = Guid.NewGuid();
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(TileLimit);
+        long tileBytes = 0, budget = planRoom - t.SizeBytes - page.Length;
+        bool overQuota = false;
         try
         {
             await Task.Factory.StartNew(async () =>
             {
                 foreach (TraceTile tile in TraceRenderer.Tiles(page, fit, t.ImageWidth, t.ImageHeight, min, max, limit.Token))
+                {
+                    tileBytes += tile.Png.Length;
+                    if (tileBytes > budget) { overQuota = true; return; }
                     await files.SaveAsync(LocalFileService.Key(t.FactionPlanId, t.Id, folder, TraceLayerService.TileName(tile.Z, tile.X, tile.Y)),
                         new MemoryStream(tile.Png), limit.Token);
+                }
             }, limit.Token, TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap();
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             files.DeleteFolder(t.FactionPlanId, t.Id, folder);
             await FailAsync(t.FactionPlanId, t.Version, "Cutting the tiles took too long. Try a smaller map.", ct);
+            return;
+        }
+
+        if (overQuota)
+        {
+            files.DeleteFolder(t.FactionPlanId, t.Id, folder);
+            await FailAsync(t.FactionPlanId, t.Version, "The tiles do not fit in this plan's file space. Remove a file, or use a smaller map.", ct);
             return;
         }
 
@@ -151,6 +171,7 @@ public sealed class TraceWorker(IServiceProvider services, TraceQueue queue, ITr
             row.MinZoom = min;
             row.MaxZoom = max;
             row.CornersJson = JsonSerializer.Serialize(corners, Json);
+            row.StoredBytes = t.SizeBytes + page.Length + tileBytes;
             row.Status = TraceStatus.Ready;
         }, ct);
         if (!saved) files.DeleteFolder(t.FactionPlanId, t.Id, folder);

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using MilsimPlanning.Api.Auth;
 using MilsimPlanning.Api.Data;
 using MilsimPlanning.Api.Data.Entities;
+using MilsimPlanning.Api.Files;
 
 namespace MilsimPlanning.Api.Accounts;
 
@@ -23,7 +24,7 @@ public sealed record OwnedPlanFate(Guid PlanId, string Side, string EventName, b
 /// deletes its own half. This service deletes the Planning side and, because Planning cannot see an
 /// account Tracking removes, revokes every AI-assistant token here (#1015) in the same step.</para>
 /// </summary>
-public sealed class AccountDeletionService(AppDbContext db, ICurrentUser me)
+public sealed class AccountDeletionService(AppDbContext db, ICurrentUser me, UploadSlotService slots)
 {
     /// <summary>The owned-plan rows the delete card lists, newest side first.</summary>
     public async Task<AccountDeletionPreview> PreviewAsync(CancellationToken ct)
@@ -63,6 +64,7 @@ public sealed class AccountDeletionService(AppDbContext db, ICurrentUser me)
         Guid accountId = me.AccountId;
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        List<(Guid PlanId, IReadOnlyList<string> Held)> deletedPlans = [];
 
         Account account = await db.Accounts.FirstAsync(a => a.Id == accountId, ct);
         List<FactionStaff> mine = await db.FactionStaff.Where(s => s.AccountId == accountId).ToListAsync(ct);
@@ -91,6 +93,7 @@ public sealed class AccountDeletionService(AppDbContext db, ICurrentUser me)
                 /* No co-leader: nobody can take the side, so it goes with the account. The cascade
                  * removes the staff, roster, units, briefing, maps, radio and announcements with it. */
                 FactionPlan plan = await db.FactionPlans.FirstAsync(p => p.Id == planId, ct);
+                deletedPlans.Add((planId, await slots.KeysHeldByAsync(planId, ct)));
                 db.FactionPlans.Remove(plan);
             }
         }
@@ -111,6 +114,10 @@ public sealed class AccountDeletionService(AppDbContext db, ICurrentUser me)
         db.Accounts.Remove(account);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+
+        // Files last, after the commit (#1252): a rolled-back delete must not lose its files, and the
+        // disk is not part of the transaction. A leftover file is a leak; a missing one is data loss.
+        foreach ((Guid planId, IReadOnlyList<string> held) in deletedPlans) await slots.DeletePlanFilesAsync(planId, held, ct);
     }
 
     /// <summary>

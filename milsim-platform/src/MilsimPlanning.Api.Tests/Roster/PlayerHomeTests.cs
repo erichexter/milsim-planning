@@ -135,6 +135,63 @@ public class PlayerHomeTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
         (await wren.Client.GetAsync($"api/plans/{_planId}/my-home")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
+    private async Task<string> OpenSlugAsync(int cap)
+    {
+        string slug = "raven-" + Guid.NewGuid().ToString("N")[..8];
+        await _f.DbAsync(async db =>
+        {
+            FactionPlan plan = await db.FactionPlans.SingleAsync(p => p.Id == _planId);
+            plan.Cap = cap;
+            plan.WaitlistWhenFull = true;
+            plan.JoinSlug = slug;
+            return await db.SaveChangesAsync();
+        });
+        return slug;
+    }
+
+    [Fact]
+    public async Task A_person_who_gave_up_a_place_cannot_take_it_back_past_the_cap()
+    {
+        // M4 of the M1b review (#1250): "give up my place" must not be undone by the same person.
+        (Person wren, Guid wrenRow) = await PlayerAsync("Al Diaz", "WREN", _squad11);
+        await PlayerAsync("Ed Cole", "SHADE", _squad11);
+        Guid waiting = await _f.AddRosterRowAsync(_planId, "waiting@example.com", "Wait Er");
+        string slug = await OpenSlugAsync(cap: 2);
+        await _f.DbAsync(async db =>
+        {
+            EventPlayer w = await db.EventPlayers.SingleAsync(p => p.Id == waiting);
+            w.Status = RosterStatus.Waitlisted;
+            w.JoinedByLinkAt = DateTimeOffset.UtcNow;
+            return await db.SaveChangesAsync();
+        });
+        (await wren.Client.PostAsync($"api/plans/{_planId}/give-up-place", null)).EnsureSuccessStatusCode();
+        (await _f.RowAsync(waiting)).Status.Should().Be(RosterStatus.Offered);
+
+        await _f.ConfirmEmailAsync(wren.Client, wren.Email);
+        (await wren.Client.PostAsJsonAsync($"api/join/{slug}", new { name = "Al Diaz" })).EnsureSuccessStatusCode();
+
+        EventPlayer after = await _f.RowAsync(wrenRow);
+        after.Status.Should().Be(RosterStatus.Waitlisted, "the place is held for the person it was offered to");
+        after.HoldsAPlace.Should().BeFalse();
+        (await _f.RowAsync(waiting)).Status.Should().Be(RosterStatus.Offered, "the rejoin does not take the offered place");
+        (await wren.Client.GetAsync($"api/plans/{_planId}/my-home")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task A_person_who_gave_up_a_place_may_join_again_when_a_place_is_free()
+    {
+        // Control for the test above: with room under the cap the same rejoin works, so that test
+        // fails because of the cap and not because rejoining is blocked outright.
+        (Person wren, Guid wrenRow) = await PlayerAsync("Al Diaz", "WREN", _squad11);
+        string slug = await OpenSlugAsync(cap: 2);
+        (await wren.Client.PostAsync($"api/plans/{_planId}/give-up-place", null)).EnsureSuccessStatusCode();
+
+        await _f.ConfirmEmailAsync(wren.Client, wren.Email);
+        (await wren.Client.PostAsJsonAsync($"api/join/{slug}", new { name = "Al Diaz" })).EnsureSuccessStatusCode();
+
+        (await _f.RowAsync(wrenRow)).Status.Should().Be(RosterStatus.OnTheSide);
+    }
+
     [Fact]
     public async Task An_assistant_cannot_give_up_somebodys_place()
     {

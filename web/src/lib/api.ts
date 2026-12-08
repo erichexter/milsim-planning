@@ -357,7 +357,10 @@ export interface UnitPlayer {
   name: string
   callsign: string | null
   teamAffiliation: string | null
+  /** The free-text label ("XO", "Medic"). It gives no rights. */
   role: string | null
+  /** The real unit role (#1247). It is what gives leader rights, so the badges read this and not the label. */
+  unitRole?: 'Player' | 'SquadLeader' | 'PlatoonLeader'
 }
 export interface UnitSquad {
   id: string
@@ -723,12 +726,18 @@ export interface SendJobView {
   /** The caller started it. Only the sender may retry: the send runs as them. */
   mine: boolean
   canRetry: boolean
+  /** 'send' is the first send; 'update' is "Send changes" after it (#1290). The words differ: an update has no invite or first order waiting. */
+  kind: 'send' | 'update'
+  /** A stopped update the caller (its sender or the faction leader) may drop. */
+  canDrop: boolean
   senderName: string
   error: string | null
   steps: SendStepView[]
   log: { at: string; text: string }[]
   createdAt: string
   finishedAt: string | null
+  /** Players who have their email. The last part can stop after some mails went out (#1274). */
+  emailed: number
 }
 
 /** G03 (#1056): the side in Tracking. Only counts Tracking really has; `gameDay` is null before game day. */
@@ -756,6 +765,8 @@ export interface TrackingStatusView {
   runners: TrackingRunnersSetting
   /** Squads with a tracker. Null when every player runs Tracking: those sides keep the per-player counts. */
   coverage: TrackingCoverage | null
+  /** True after a withdraw. The game has ended, so "Review and send" is hidden and the server refuses an update (M1d M1, #1289). */
+  planEnded?: boolean
 }
 
 export type TrackingRunnersSetting = 'everyPlayer' | 'onePerSquad' | 'leadersOnly'
@@ -780,6 +791,8 @@ export interface TrackingCoverage {
 export interface TrackingRunnersView {
   setting: TrackingRunnersSetting
   marked: { playerId: string; name: string; callsign: string | null; squad: string | null }[]
+  /** Squads and the confirmed people a leader can mark in each (G01 "mark a tracker"). Null when every player runs Tracking. */
+  coverage: TrackingCoverage | null
 }
 
 /** G05 (#1069). Before game day `gameDay` is false and there are no rows and no counts (null, not zero). */

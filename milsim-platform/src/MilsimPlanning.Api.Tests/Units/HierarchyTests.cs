@@ -280,6 +280,7 @@ public class HierarchyTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
             [Api.Data.Entities.RosterStatus.Waitlisted] = "Waitlisted Wil",
             [Api.Data.Entities.RosterStatus.Offered] = "Offered Olive",
             [Api.Data.Entities.RosterStatus.Lapsed] = "Declined Dee",
+            [Api.Data.Entities.RosterStatus.Declined] = "Refused Rae",
         };
         // Every status the enum has must be in the table above, or the list below proves less than it says.
         byStatus.Keys.Append(Api.Data.Entities.RosterStatus.OnTheSide).Should()
@@ -292,7 +293,7 @@ public class HierarchyTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
             {
                 var row = await db.EventPlayers.FirstAsync(r => r.Id == id);
                 row.Status = status;
-                if (status == Api.Data.Entities.RosterStatus.Lapsed) row.SquadId = squadId;
+                if (status is Api.Data.Entities.RosterStatus.Lapsed or Api.Data.Entities.RosterStatus.Declined) row.SquadId = squadId;
                 return await db.SaveChangesAsync();
             });
         }
