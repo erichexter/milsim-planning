@@ -98,7 +98,7 @@ export function TrackingPage() {
         </Note>
       )}
 
-      {changes > 0 && (
+      {changes > 0 && !s.planEnded && (
         <Card className="mt-5 flex flex-wrap items-center justify-between gap-3 border-warn bg-warn-bg p-4" data-testid="pending">
           <div>
             <div className="flex items-center gap-2 text-[16px] font-bold">
