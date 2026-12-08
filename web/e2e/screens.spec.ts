@@ -884,12 +884,40 @@ for (const { w, h } of WIDTHS) {
     /* H01, the Units builder (#1020). BARON leads Raven, and the dev seed gives KESTREL RIDGE its
      * command element, a platoon and squads with players, so the shot shows a real structure. The
      * page edits, so it signs in as a leader (RequireStaff would show E03 to a unit leader). */
+    /* #1081: the shot adds platoons up to 10, so it shows the platoon picker that replaced the board's
+     * "Scroll right: 3 more platoons". It picks the first platoon, and deletes what it added. */
     test('H01 units builder', async ({ page }) => {
       test.skip(!wanted('H01'), 'not in SHOTS_BOARDS')
       const planId = await ravenPlan(page)
-      await page.goto(`/plan/plans/${planId}/units`)
-      await expect(page.getByTestId('units-page')).toBeVisible()
-      await shot(page, 'H01', w)
+      const added = await page.evaluate(async (planId) => {
+        const token = window.localStorage.getItem('fc_token')
+        const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+        const tree = (await (await fetch(`/plan/api/plans/${planId}/units`, { headers: h })).json()) as {
+          platoons: { isCommandElement: boolean }[]
+        }
+        const ids: string[] = []
+        for (let i = tree.platoons.filter((p) => !p.isCommandElement).length + 1; i <= 10; i++) {
+          const res = await fetch(`/plan/api/plans/${planId}/platoons`, { method: 'POST', headers: h, body: JSON.stringify({ name: `Platoon ${i}` }) })
+          const { id } = (await res.json()) as { id: string }
+          ids.push(id)
+          await fetch(`/plan/api/plans/${planId}/platoons/${id}/squads`, { method: 'POST', headers: h, body: JSON.stringify({ name: `${i}-1` }) })
+        }
+        return ids
+      }, planId)
+      try {
+        await page.goto(`/plan/plans/${planId}/units`)
+        await expect(page.getByTestId('platoon-picker')).toBeVisible()
+        const first = page.locator('section[data-testid^="platoon-"]').first()
+        const firstId = ((await first.getAttribute('data-testid')) ?? '').replace('platoon-', '')
+        if (w < 768) await page.getByTestId('platoon-pick-select').selectOption(firstId)
+        else await page.getByTestId(`platoon-pick-${firstId}`).click()
+        await shot(page, 'H01', w)
+      } finally {
+        await page.evaluate(async ({ planId, added }) => {
+          const token = window.localStorage.getItem('fc_token')
+          for (const id of added) await fetch(`/plan/api/plans/${planId}/platoons/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } })
+        }, { planId, added })
+      }
     })
 
     /* H02 (#1021). The move control open on a player. At 390 that is the bottom sheet the board draws; at
