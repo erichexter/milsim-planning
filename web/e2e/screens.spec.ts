@@ -213,6 +213,31 @@ async function signIn(page: Page, email = BARON.email, password = BARON.password
   await page.waitForFunction(() => !!window.localStorage.getItem('fc_token'))
 }
 
+/**
+ * Raven's join slug, for P01 to P04 (#1191). The link carries a random tail since M7 (raven-kestrel-ridge-k7m2xq),
+ * so a slug typed into the spec never matches and the page says "That link does not work". This signs in as
+ * BARON, opens Raven's link (POST makes it, or returns the one that exists), and signs out again, so the
+ * caller starts from the same signed-out page it had.
+ */
+async function ravenJoinSlug(page: Page): Promise<string> {
+  await signIn(page)
+  await page.goto('/plan/plans')
+  await expect(page.getByRole('heading', { name: 'My plans' })).toBeVisible()
+  const slug = await page.evaluate(async () => {
+    const h = { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}` }
+    const body = (await (await fetch('/plan/api/plans', { headers: h })).json()) as { lead: { id: string; sideName: string }[] }
+    const id = body.lead.find((x) => x.sideName.includes('Raven'))?.id
+    if (!id) return 'error: this account leads no Raven side'
+    const res = await fetch(`/plan/api/plans/${id}/recruiting/link`, { method: 'POST', headers: h })
+    if (!res.ok) return `error: open link ${res.status}`
+    return ((await res.json()) as { slug: string | null }).slug ?? 'error: the link has no slug'
+  })
+  if (slug.startsWith('error:')) throw new Error(`no join link for Raven (${slug})`)
+  await page.evaluate(() => window.localStorage.clear())
+  await page.context().clearCookies()
+  return slug
+}
+
 /** G01 and G02 (#1050, #1054): gives Raven an AO, a passed tile test and a start time once, so the send check has rows to show. */
 async function giveRavenACheck(page: Page): Promise<string | null> {
   return page.evaluate(async () => {
@@ -308,22 +333,32 @@ for (const { w, h } of WIDTHS) {
        * res.json() threw "Unexpected end of JSON input". It failed at 1440 and passed at 390. */
       await expect(page.getByRole('heading', { name: 'My plans' })).toBeVisible()
 
-      const token = await page.evaluate(async (email) => {
+      const made = await page.evaluate(async (email) => {
         const auth = { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}` }
         const plansRes = await fetch('/plan/api/plans', { headers: auth })
-        if (!plansRes.ok) return null
+        if (!plansRes.ok) return { error: `plans: ${plansRes.status}` }
         const plans = await plansRes.json()
         const planId = plans.lead?.[0]?.id
-        if (!planId) return null
+        if (!planId) return { error: 'this account leads no side' }
         const res = await fetch(`/plan/api/plans/${planId}/staff/invites`, {
           method: 'POST',
           headers: { ...auth, 'Content-Type': 'application/json' },
           body: JSON.stringify({ email }),
         })
-        if (!res.ok) return null
-        return (await res.json()).token as string
+        if (!res.ok) return { error: `invite: ${res.status} ${(await res.text()).slice(0, 160)}` }
+        return { made: true }
       }, invitee)
-      if (!token) throw new Error('the invitation was not made, so there is no A05 to shoot')
+      if ('error' in made) throw new Error(`the invitation was not made, so there is no A05 to shoot (${made.error})`)
+
+      /* THE TOKEN IS ONLY IN THE EMAIL. The invite answer stopped carrying it, so a leader's browser
+       * never holds a link meant for somebody else. The dev outbox has the email, and the email is
+       * sent by a background job, so wait for it. */
+      let token = ''
+      await expect(async () => {
+        const mails = (await (await page.request.get(`/plan/api/dev/outbox?to=${encodeURIComponent(invitee)}`)).json()) as { text: string }[]
+        token = mails.map((m) => /\/plan\/staff-invite\/([A-Za-z0-9_-]+)/.exec(m.text)?.[1]).find(Boolean) ?? ''
+        expect(token, `no staff-invite link in the outbox for ${invitee}`).not.toBe('')
+      }).toPass({ timeout: 15000 })
 
       // Now as the invited person, who has no account until they sign in.
       await page.context().clearCookies()
@@ -370,15 +405,22 @@ for (const { w, h } of WIDTHS) {
       await shot(page, 'S03', w)
     })
 
-    /* S04 (#1068), the Danger zone. The board draws a side that is IN TRACKING, and the dev seed has none (the
-     * dev Tracking is a stand-in for sign-in only, so it cannot take a send). So this asks the server what
-     * state the side is in and fails by name if it is not "inTracking": a shot of "not in Tracking yet" filed
-     * against this board would be a different screen. Put the side there first, in the dev database:
-     *   UPDATE "FactionPlans" SET "Status" = 2 WHERE "SideName" LIKE '%Raven%';
-     * The shot only reads; it never presses Withdraw. */
+    /* S04 (#1068), the Danger zone. The board draws a side that is IN TRACKING, and the dev seed has none. So
+     * this puts Raven there with the dev-only /api/dev/game-day route (state=changes: a finished send, the
+     * plan's date not moved) and takes it out again in `finally` (#1191). It still fails by name if the side
+     * is not "inTracking": a shot of "not in Tracking yet" filed against this board would be a different
+     * screen. The shot only reads; it never presses Withdraw. */
     test('S04 danger zone', async ({ page }) => {
       test.skip(!wanted('S04'), 'not in SHOTS_BOARDS')
       await signIn(page)
+      try {
+        await devState(page, 'changes')
+        await s04(page)
+      } finally {
+        await devState(page, null)
+      }
+    })
+    async function s04(page: Page): Promise<void> {
       await page.goto('/plan/plans')
       const planId = await page.evaluate(async () => {
         const token = window.localStorage.getItem('fc_token')
@@ -396,7 +438,7 @@ for (const { w, h } of WIDTHS) {
       ).toBeVisible()
       await expect(page.getByTestId('delete-card').getByRole('button', { name: /delete plan/i })).toBeDisabled()
       await shot(page, 'S04', w)
-    })
+    }
 
     /* E04 recruiting (#1003). BARON leads Raven, so this signs in as him and walks to the side's
      * Recruiting page the way a leader does. The plan sidebar is #1009's, so this shoots the
@@ -1236,7 +1278,11 @@ for (const { w, h } of WIDTHS) {
         await devState(page, 'ready')
         const planId = await giveRavenACheck(page)
         await page.goto(`/plan/plans/${planId}/send`)
-        await expect(page.getByTestId('continue')).toBeEnabled()
+        await expect(page.getByTestId('check')).toBeVisible()
+        /* NAME THE ROW THAT BLOCKS. "continue is disabled" does not say which check row the seed left red. */
+        const blocking = await page.locator('[data-testid^="row-"]').evaluateAll((rows) =>
+          rows.filter((r) => r.getAttribute('data-state') !== 'ok').map((r) => `${r.getAttribute('data-testid')}=${r.getAttribute('data-state')}: ${(r.textContent ?? '').slice(0, 80)}`))
+        await expect(page.getByTestId('continue'), `rows not ok: ${blocking.join(' | ')}`).toBeEnabled()
         await page.getByTestId('continue').click()
         await expect(page.getByTestId('confirm-dialog')).toBeVisible()
         await shotDialog(page, 'G02', w, 'confirm-dialog')
@@ -1381,11 +1427,11 @@ for (const { w, h } of WIDTHS) {
       /* NOBODY IS SIGNED IN. That is the whole point of this page: it is a link in a Facebook
          group, opened by somebody who has no account yet. Signing in first would shoot a screen
          no new player ever sees. */
+      const slug = await ravenJoinSlug(page)
       await page.context().clearCookies()
       await page.goto('/plan/')
       await page.evaluate(() => { window.localStorage.clear() })
 
-      const slug = 'raven-kestrel-ridge'
       await page.goto(`/plan/join/${slug}`)
       await expect(page.getByTestId('join-page')).toBeVisible()
 
@@ -1419,10 +1465,10 @@ for (const { w, h } of WIDTHS) {
 
       /* A REAL ACCOUNT THAT HAS NOT CONFIRMED. The board's whole subject is the screen between
          a person and a side, so an already-confirmed account would shoot the wrong screen. */
+      const slug = await ravenJoinSlug(page)
       await page.goto('/plan/')
       await page.evaluate(() => { window.localStorage.clear() })
 
-      const slug = 'raven-kestrel-ridge'
       await page.goto(`/plan/join/${slug}`)
       await expect(page.getByTestId('join-form-fields')).toBeVisible()
 
@@ -1463,19 +1509,18 @@ for (const { w, h } of WIDTHS) {
          The default account is used because /me needs a CONFIRMED email, as the join itself
          does. An unconfirmed account gets 403 there, the page falls back to the form, and the
          shot would be of the wrong screen. */
+      const slug = await ravenJoinSlug(page)
       await signIn(page)
-
-      const slug = 'raven-kestrel-ridge'
       await page.goto(`/plan/join/${slug}`)
 
-      const state = await page.evaluate(async () => {
+      const state = await page.evaluate(async (side) => {
         const token = window.localStorage.getItem('fc_token')
-        const res = await fetch('/plan/api/join/raven-kestrel-ridge/me', {
+        const res = await fetch(`/plan/api/join/${side}/me`, {
           headers: { Authorization: `Bearer ${token}` },
         })
         if (!res.ok) return `me failed: ${res.status}`
         return (await res.json()) as { status: string }
-      })
+      }, slug)
       if (typeof state === 'string') throw new Error(state)
 
       /* NAME THE STATE IN THE FAILURE. "No card visible" does not say whether the fixture
