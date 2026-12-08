@@ -73,7 +73,7 @@ public class PlanDeletionFilesTests(PostgreSqlFixture pg) : IClassFixture<Postgr
         (_, string keptKey) = await AttachAsync(other, kept);
         Directory.EnumerateFiles(PlanDir(doomed), "*", SearchOption.AllDirectories).Count().Should().BeGreaterThan(2, "attachment, source and page");
 
-        (await owner.Client.DeleteAsync($"api/plans/{doomed}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await owner.Client.DeleteAsync($"api/plans/{doomed}?confirmName=Task%20Force%20Raven")).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         Directory.Exists(PlanDir(doomed)).Should().BeFalse("the plan's whole folder goes with its rows");
         File.Exists(PathOf(key)).Should().BeFalse();
@@ -94,13 +94,13 @@ public class PlanDeletionFilesTests(PostgreSqlFixture pg) : IClassFixture<Postgr
         Guid copyId = (await copied.JsonAsync()).GetProperty("id").GetGuid();
         (await _f.DbAsync(db => db.InfoSectionAttachments.CountAsync(a => a.R2Key == key))).Should().Be(2, "the copy shares the key");
 
-        (await owner.Client.DeleteAsync($"api/plans/{source}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await owner.Client.DeleteAsync($"api/plans/{source}?confirmName=Task%20Force%20Raven")).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         File.Exists(PathOf(key)).Should().BeTrue("the copy still points at it");
         (await _f.DbAsync(db => db.InfoSections.Where(s => s.FactionPlanId == copyId).SelectMany(s => s.Attachments).CountAsync())).Should().Be(1);
 
         // Once the copy goes too, nothing points at the file, and it goes.
-        (await owner.Client.DeleteAsync($"api/plans/{copyId}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await owner.Client.DeleteAsync($"api/plans/{copyId}?confirmName=Task%20Force%20Raven")).StatusCode.Should().Be(HttpStatusCode.NoContent);
         File.Exists(PathOf(key)).Should().BeFalse();
         Directory.Exists(PlanDir(source)).Should().BeFalse();
     }

@@ -68,7 +68,7 @@ public class WithdrawStoppedSendTests(PostgreSqlFixture pg) : IClassFixture<Post
     [Fact]
     public async Task Delete_says_to_withdraw_when_a_send_made_a_game_and_still_refuses()
     {
-        HttpResponseMessage res = await _owner.Client.DeleteAsync($"api/plans/{_planId}");
+        HttpResponseMessage res = await _owner.Client.DeleteAsync($"api/plans/{_planId}?confirmName=Raven");
         res.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await res.Content.ReadAsStringAsync()).Should().Contain("Withdraw", "the message must name the way out");
         (await _f.DbAsync(db => db.FactionPlans.AnyAsync(p => p.Id == _planId))).Should().BeTrue();
