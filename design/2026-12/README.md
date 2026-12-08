@@ -88,6 +88,7 @@ sentence also names a product, it reads "Raven (BLUFOR)" vs "BLUFOR Tracking". P
 | Q21 | **Co-leaders** can do the first send and scheduled sends with their own account. A co-leader can ask to take over; with no answer from the owner in 72 hours, they become owner and the scheduled send moves to them. |
 | Q22 | **Path B:** Tracking is optional for players; the gate runs in Tracking on the staffer's phone and works offline (T4); the waiver is a link only, with no recorded acceptance and no under-18 handling. |
 | Q23 | **Returning Tracking users** can send into a Tracking game they already own (owner only), with a roster merge preview, instead of getting a second game (G01). |
+| Q24 | **Map files and links have no audience** (#1248, M7). Every player on the side sees every file and link. MP1's per-file "leaders only", "Hide" and "in Tracking" are not built. The player page does not promise offline files in Tracking, because the send never reads them. The leaders' page says so before a leader adds a link. A leaders-only audience needs a new column and its own issue. |
 
 ## 2. Product boundary
 

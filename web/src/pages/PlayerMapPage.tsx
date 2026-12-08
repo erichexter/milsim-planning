@@ -87,8 +87,8 @@ export function PlayerMapPage() {
       <FileList planId={planId} files={files.data} failed={files.isError} />
       {files.data && files.data.length > 0 && (
         <p className="mt-3 text-[13px] text-muted" data-testid="files-note">
-          Files for Tracking also open offline there.
-          {inApp && ' In Facebook’s browser, tap ⋯ › Open in Safari or Chrome to save one.'}
+          {/* No "also open offline in Tracking" line: the send never reads map files (M7, #1248). */}
+          {inApp ? 'In Facebook’s browser, tap ⋯ › Open in Safari or Chrome to save one.' : 'Tap a file to save it to this device.'}
         </p>
       )}
     </main>

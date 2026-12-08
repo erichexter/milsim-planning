@@ -327,6 +327,11 @@ function FilesAndLinks({ planId, short }: { planId: string; short: string }) {
         </Button>
       </div>
 
+      {/* MP1 draws a per-file "leaders only"; the build has no such audience (M7, #1248, Q24). */}
+      <p className="m-0 mt-1 text-[13.5px] text-muted" data-testid="files-audience">
+        Every player on {short} can see and open each file and link here. Do not add a private link.
+      </p>
+
       {adding && (
         <Card className="mt-3 p-4">
           <form onSubmit={addLink} className="grid gap-3 md:grid-cols-[1fr_1.5fr_auto] md:items-end">
