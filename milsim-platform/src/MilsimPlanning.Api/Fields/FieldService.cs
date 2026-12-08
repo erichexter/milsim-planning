@@ -198,7 +198,11 @@ public sealed class FieldService(AppDbContext db, ICurrentUser me, IPlanAccess a
         return role.Value;
     }
 
-    /// <summary>The events at this field, newest first. Counts only: the plans themselves stay with their own leaders.</summary>
+    /// <summary>
+    /// The events at this field, newest first. Counts only: the plans themselves stay with their own
+    /// leaders. The two sides of one field event (#1088) are one line, as K00 lists an event; the line
+    /// opens the first side the caller leads.
+    /// </summary>
     private async Task<IReadOnlyList<FieldEventView>> EventsAsync(Guid fieldId, CancellationToken ct)
     {
         Guid accountId = me.AccountId;
@@ -206,15 +210,23 @@ public sealed class FieldService(AppDbContext db, ICurrentUser me, IPlanAccess a
             .Where(p => p.FieldId == fieldId)
             .Select(p => new
             {
-                p.Id, p.EventName, p.StartsOn, p.Status, p.Cap,
+                p.Id, p.FieldEventId, p.EventName, p.StartsOn, p.Status, p.Cap, p.CreatedAt,
                 Players = p.Players.Count(x => x.Status == RosterStatus.OnTheSide || x.Status == RosterStatus.Offered),
                 Mine = p.Staff.Any(s => s.AccountId == accountId),
             })
             .ToListAsync(ct);
 
         return plans
-            .OrderByDescending(p => p.StartsOn ?? DateOnly.MaxValue)
-            .Select(p => new FieldEventView(p.Id, p.EventName, p.StartsOn, StatusName(p.Status), p.Players, p.Cap, p.Mine))
+            .GroupBy(p => p.FieldEventId ?? p.Id)
+            .Select(g =>
+            {
+                var sides = g.OrderBy(p => p.CreatedAt).ToList();
+                var open = sides.FirstOrDefault(p => p.Mine) ?? sides[0];
+                int? cap = sides.All(p => p.Cap is not null) ? sides.Sum(p => p.Cap) : null;
+                return new FieldEventView(open.Id, open.EventName, open.StartsOn, StatusName(sides.Max(p => p.Status)),
+                    sides.Sum(p => p.Players), cap, open.Mine);
+            })
+            .OrderByDescending(e => e.StartsOn ?? DateOnly.MaxValue)
             .ToList();
     }
 

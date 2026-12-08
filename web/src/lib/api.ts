@@ -951,3 +951,18 @@ export interface FieldView {
   staff: FieldStaffRow[]
   events: FieldEvent[]
 }
+
+/** K01 (#1088): last year's event, as "Copy last year's event" lists it. Times are "HH:mm:ss". */
+export interface FieldEventSource {
+  id: string
+  name: string
+  startsOn: string
+  startsAtTime: string | null
+  endsAtTime: string | null
+  timeZone: string | null
+  players: number
+  sides: { name: string; cap: number | null }[]
+  questions: string[]
+  suggestedName: string
+}
+export interface FieldEventMade { id: string; name: string; planIds: string[]; emailPastPlayersOnPublish: boolean }

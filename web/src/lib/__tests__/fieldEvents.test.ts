@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { eventLine, waiverLabel } from '@/lib/fieldEvents'
-import type { FieldEvent } from '@/lib/api'
+import { eventLine, hoursLine, keptRows, nextName, sameWeekdayNextYear, sourceLabel, waiverLabel } from '@/lib/fieldEvents'
+import type { FieldEvent, FieldEventSource } from '@/lib/api'
 
 const ev = (over: Partial<FieldEvent>): FieldEvent => ({
   planId: 'p', eventName: 'Winter Op', startsOn: '2027-01-16', status: 'signUpOpen', players: 96, cap: 120, canOpen: true, ...over,
@@ -21,5 +21,47 @@ describe('eventLine (K00)', () => {
 describe('waiverLabel', () => {
   it('drops the scheme', () => {
     expect(waiverLabel('https://cedarhill.example/waiver')).toBe('cedarhill.example/waiver')
+  })
+})
+
+const src: FieldEventSource = {
+  id: 's', name: 'Cedar Hill Winter Op', startsOn: '2026-01-17', startsAtTime: '10:00:00', endsAtTime: '15:00:00',
+  timeZone: 'America/Chicago', players: 104, sides: [{ name: 'BLUFOR', cap: 60 }, { name: 'OPFOR', cap: 60 }],
+  questions: ['name', 'callsign', 'playWith', 'emergencyContact'], suggestedName: 'Cedar Hill Winter Op',
+}
+
+describe('K01 copy last year (#1088)', () => {
+  it('labels last year as the board does', () => {
+    expect(sourceLabel(src)).toBe('Cedar Hill Winter Op · Sat Jan 17, 2026 · 104 players')
+  })
+  it('moves the date to the same weekday next year', () => {
+    expect(sameWeekdayNextYear('2026-01-17')).toBe('2027-01-16')
+    expect(sameWeekdayNextYear('2027-12-31')).toBe('2028-12-29')
+  })
+  it('writes the hours without seconds', () => {
+    expect(hoursLine('10:00:00', '15:00:00')).toBe('10:00 – 15:00')
+    expect(hoursLine(null, '15:00:00')).toBeNull()
+  })
+  it('writes the kept rows as the board does', () => {
+    const rows = keptRows(src, { map: { boundary: { coordinates: [] }, points: 6, basemap: 'Satellite' }, fpsLimits: 'AEG 400', eyeProtection: null, waiverUrl: 'https://x' })
+    expect(rows.map((r) => r.detail)).toEqual([
+      'from the field page: AO, FPS limits, waiver link',
+      'BLUFOR and OPFOR, 60 places each, you assign or auto-balance',
+      "last year's text; dates updated for you",
+      'name, callsign, play-with, emergency contact',
+    ])
+  })
+  it('does not claim equal places when the caps differ', () => {
+    const rows = keptRows({ ...src, sides: [{ name: 'BLUFOR', cap: 60 }, { name: 'OPFOR', cap: null }] }, { map: null, fpsLimits: null, eyeProtection: null, waiverUrl: null })
+    expect(rows[1].detail).toBe('BLUFOR and OPFOR, you assign or auto-balance')
+    expect(rows[0].detail).toBe('from the field page')
+  })
+})
+
+describe('nextName (K01)', () => {
+  it('moves the year, or adds one', () => {
+    expect(nextName('Winter Op 2026', '2026', '2027')).toBe('Winter Op 2027')
+    expect(nextName('Cedar Hill Winter Op', '2026', '2027')).toBe('Cedar Hill Winter Op 2027')
+    expect(nextName('Op 12026', '2026', '2027')).toBe('Op 12026 2027')
   })
 })

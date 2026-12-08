@@ -48,6 +48,7 @@ import { BriefingRoute } from '@/pages/BriefingRoute'
 import { BriefingPrintPage } from '@/pages/BriefingPrintPage'
 import { FieldsPage } from '@/pages/FieldsPage'
 import { FieldPage } from '@/pages/FieldPage'
+import { FieldEventNewPage } from '@/pages/FieldEventNewPage'
 
 export const makeQueryClient = () =>
   new QueryClient({
@@ -167,6 +168,8 @@ export const routes: RouteObject[] = [
            * year's plan. The API answers 404 to anybody not on the field's staff. */
           { path: '/fields', element: <FieldsPage /> },
           { path: '/fields/:fieldId', element: <FieldPage /> },
+          /* K01 (#1088): this year's event at the field, copied from last year or from the template. */
+          { path: '/fields/:fieldId/new-event', element: <FieldEventNewPage /> },
           { path: '*', element: <NotFoundPage /> },
         ],
       },

@@ -50,7 +50,7 @@ export function FieldPage() {
             {[f.location, f.role === 'owner' ? 'your field' : 'you are on the staff'].filter(Boolean).join(' · ')}
           </p>
         </div>
-        <Link to={`/plans/new?field=${f.id}`} className={buttonClass('primary')}>
+        <Link to={`/fields/${f.id}/new-event`} className={buttonClass('primary')}>
           <Plus size={18} aria-hidden /> New event at this field
         </Link>
       </div>
