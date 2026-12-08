@@ -84,7 +84,7 @@ export function ShareRow({ url, sideName, eventName, startsOn }: Props) {
           type="button"
           data-testid="share-facebook"
           onClick={() => void copyThis('facebook', post)}
-          className="rounded-full border border-link px-3 py-1.5 text-[13px] text-link hover:bg-raised"
+          className="inline-flex min-h-11 items-center rounded-full border border-link px-3 py-1.5 md:min-h-8 text-[13px] text-link hover:bg-raised"
         >
           {copied === 'facebook' ? 'Copied. Paste it in your group' : 'Facebook group'}
         </button>
@@ -92,7 +92,7 @@ export function ShareRow({ url, sideName, eventName, startsOn }: Props) {
           type="button"
           data-testid="share-text"
           onClick={() => void shareByText()}
-          className="rounded-full border border-link px-3 py-1.5 text-[13px] text-link hover:bg-raised"
+          className="inline-flex min-h-11 items-center rounded-full border border-link px-3 py-1.5 md:min-h-8 text-[13px] text-link hover:bg-raised"
         >
           Group text
         </button>
@@ -100,7 +100,7 @@ export function ShareRow({ url, sideName, eventName, startsOn }: Props) {
           type="button"
           data-testid="share-copy"
           onClick={() => void copyThis('link', url)}
-          className="rounded-full border border-line px-3 py-1.5 text-[13px] text-fg hover:bg-raised"
+          className="inline-flex min-h-11 items-center rounded-full border border-line px-3 py-1.5 md:min-h-8 text-[13px] text-fg hover:bg-raised"
         >
           {copied === 'link' ? 'Copied' : 'Copy link'}
         </button>

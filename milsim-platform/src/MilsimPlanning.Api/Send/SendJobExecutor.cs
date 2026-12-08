@@ -745,9 +745,11 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
     private async Task<Result> FirstOrderAsync(Run r)
     {
         // The client id is Tracking's idempotency key for orders: a repeat answers with the order it has.
+        string text = TrackingSendPlan.FirstOrderText(PublicUrls.HelpDownloadMap(config));
         TrackingOrder order = await tracking.CreateOrderAsync(r.Token, r.EventId,
-            new CreateTrackingOrder(TrackingSendPlan.FirstOrderText, "Faction", null, r.SenderWire, null, 0, $"send-{r.Job.Id:N}-first-order"), r.Ct);
-        if (order.WireId == 0 || order.Text != TrackingSendPlan.FirstOrderText) throw new StepFailure("Tracking did not return the first order.");
+            new CreateTrackingOrder(text, "Faction", null, r.SenderWire, null, 0, $"send-{r.Job.Id:N}-first-order"), r.Ct);
+        // Only the lead line is compared: a retry after the base URL changed answers with the first text, and that is still our order.
+        if (order.WireId == 0 || !order.Text.StartsWith(TrackingSendPlan.FirstOrderLead, StringComparison.Ordinal)) throw new StepFailure("Tracking did not return the first order.");
         return new Result("The first order is in.");
     }
 

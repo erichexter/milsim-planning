@@ -9,7 +9,7 @@ namespace MilsimPlanning.Api.Controllers;
 [ApiController]
 [Route("api/fields")]
 [Authorize]
-public sealed class FieldsController(FieldService fields) : ControllerBase
+public sealed class FieldsController(FieldService fields, FieldEventService events) : ControllerBase
 {
     [HttpGet]
     public Task<IReadOnlyList<MyField>> Mine(CancellationToken ct) => fields.MineAsync(ct);
@@ -34,6 +34,15 @@ public sealed class FieldsController(FieldService fields) : ControllerBase
     [HttpPut("{fieldId:guid}/map")]
     public Task<FieldView> MapFromPlan(Guid fieldId, FieldMapSource body, CancellationToken ct) =>
         fields.MapFromPlanAsync(fieldId, body.PlanId ?? throw new ApiProblemException(400, "noPlan", "Choose the event whose map to keep."), ct);
+
+    /// <summary>K01 (#1088): last year's events the caller can copy. Any staff member.</summary>
+    [HttpGet("{fieldId:guid}/events/sources")]
+    public Task<IReadOnlyList<FieldEventSource>> EventSources(Guid fieldId, CancellationToken ct) => events.SourcesAsync(fieldId, ct);
+
+    /// <summary>K01 (#1088): this year's event, copied or from the template. Sends no email.</summary>
+    [HttpPost("{fieldId:guid}/events")]
+    public async Task<ActionResult<FieldEventMade>> CreateEvent(Guid fieldId, NewFieldEvent body, CancellationToken ct) =>
+        StatusCode(201, await events.CreateAsync(fieldId, body, ct));
 
     [HttpPost("{fieldId:guid}/staff")]
     public Task<FieldView> AddStaff(Guid fieldId, AddFieldStaff body, CancellationToken ct) => fields.AddStaffAsync(fieldId, body, ct);

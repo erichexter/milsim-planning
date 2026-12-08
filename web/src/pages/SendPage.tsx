@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Check, Circle, Clock, Flag, Hourglass, Info, ListOrdered, Map as MapIcon, Minus, QrCode, RotateCw, Shield, Smartphone, Users, X, XCircle, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, BookOpen, Check, Circle, Clock, Flag, Hourglass, Info, ListOrdered, Map as MapIcon, Minus, QrCode, RotateCw, Shield, Smartphone, Users, X, XCircle, type LucideIcon } from 'lucide-react'
 import { Button, Card, Note } from '@/components/ui'
 import { MarkTracker } from '@/components/MarkTracker'
 import { ApiError, del, get, post, put, type MergePreview, type OwnedGame, type SendCheck, type SendCheckRow, type SendJobView, type SendScheduleView, type SendStepView, type TrackingRunnersSetting, type TrackingRunnersView } from '@/lib/api'
@@ -13,10 +13,14 @@ const PREVIEW_ICON: Record<string, LucideIcon> = {
   coLeaders: Shield,
   roster: Users,
   map: MapIcon,
+  briefing: BookOpen,
   runners: Smartphone,
   firstOrder: ListOrdered,
   emails: QrCode,
 }
+
+/** Tracking's help page "Download the map before you go" (T7). Same origin, outside Planning's /plan basename. */
+const HELP_DOWNLOAD_MAP = '/airsoft/help/download-map'
 
 const STATE_ICON = {
   ok: { Icon: Check, className: 'text-ok', label: 'Ready' },
@@ -229,12 +233,17 @@ function ConfirmSend({ planId, check, into, when, onClose }: { planId: string; c
 
         <Note tone="info" className="mt-4">
           <strong>Players must download the map in Tracking.</strong> There is little signal at the field. BLUFOR Planning is online only; the offline map, roster and Event briefing live in BLUFOR Tracking.
+          {/* Tracking's help page (T7, #1060) sits beside Planning at the site root, not under the /plan basename,
+              so a plain <a> to an absolute path, not a router Link. The first order carries the same address. */}
+          <a href={HELP_DOWNLOAD_MAP} target="_blank" rel="noreferrer" className="mt-2 block font-semibold underline" data-testid="help-download-map">
+            Help page: download the map before you go
+          </a>
         </Note>
 
         <h3 className="m-0 mt-5 text-[16px] font-bold">Players get</h3>
         <ul className="m-0 mt-2 list-disc pl-5 text-[14.5px]">
           <li>Our email: App Store and Google Play links, sign in with this email</li>
-          <li>The first order in {side}&rsquo;s game: &ldquo;Download the event map before you drive out&rdquo;</li>
+          <li>The first order in {side}&rsquo;s game: &ldquo;Download the event map before you drive out&rdquo;, with a link to the help page</li>
         </ul>
         {later && (
           <label className="mt-3 flex items-start gap-3 text-[14.5px]">

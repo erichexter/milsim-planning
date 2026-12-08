@@ -330,6 +330,8 @@ describe('G02: confirm the send (#1054)', () => {
     expect(within(dialog).getByRole('heading', { name: 'Send Raven on Fri Dec 11, 18:00?' })).toBeInTheDocument()
     expect(within(dialog).getByText(/the time moves with the date/)).toBeInTheDocument()
     expect(within(dialog).getByText('Players must download the map in Tracking.')).toBeInTheDocument()
+    // #1060: G02 links Tracking's help page at the site root, outside the /plan basename.
+    expect(within(dialog).getByRole('link', { name: 'Help page: download the map before you go' })).toHaveAttribute('href', '/airsoft/help/download-map')
     expect(within(dialog).getByTestId('remind')).not.toBeChecked()
 
     await userEvent.click(within(dialog).getByTestId('remind'))

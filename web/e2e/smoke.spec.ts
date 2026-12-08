@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { ATLAS, BARON, VIPER } from './fixture'
 
@@ -1205,6 +1206,92 @@ test.describe('After the send, on the real stack', () => {
   })
 })
 
+/* #1084, review 2 Minor 25: touch targets and the offline banner over a scrim.
+ *
+ * Two checks per width. The bounding box is the plain one: the C04/E04 copy icon and the G05 and
+ * faction "⋯" menus are at least 24 px (WCAG 2.2 2.5.8) at 1440 and at least 44 px at 390. axe then
+ * runs its own target-size and colour-contrast rules over the same page, so a control the box
+ * check does not name is still caught. */
+for (const vp of [
+  { w: 1440, h: 900, min: 24 },
+  { w: 390, h: 844, min: 44 },
+]) {
+  test.describe(`touch targets at ${vp.w} wide, #1084`, () => {
+    test.use({ viewport: { width: vp.w, height: vp.h } })
+
+    async function planOf(page: Page): Promise<string> {
+      await signIn(page, BARON.email, BARON.password)
+      await expect(page.getByRole('heading', { name: 'My plans' })).toBeVisible()
+      const id = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? null
+      })
+      expect(id, 'the account leads Raven in the fixture').not.toBeNull()
+      return id!
+    }
+
+    async function expectBox(page: Page, label: string | RegExp) {
+      const box = await page.getByRole('button', { name: label }).first().boundingBox()
+      expect(box, `${label} is on the page`).not.toBeNull()
+      expect(box!.width, `${label} width`).toBeGreaterThanOrEqual(vp.min)
+      expect(box!.height, `${label} height`).toBeGreaterThanOrEqual(vp.min)
+    }
+
+    async function axeTargets(page: Page) {
+      const r = await new AxeBuilder({ page }).withRules(['target-size', 'color-contrast']).analyze()
+      expect(
+        r.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`),
+        'axe target-size and color-contrast',
+      ).toEqual([])
+    }
+
+    test('E04: the copy icon is a real target', async ({ page }) => {
+      const planId = await planOf(page)
+      await page.goto(`/plan/plans/${planId}/recruiting`)
+      // The fixture's Raven may have no link yet; the control under test is on the live link card.
+      const make = page.getByRole('button', { name: /make the link/i })
+      const link = page.getByTestId('join-link')
+      await expect(make.or(link)).toBeVisible()
+      if (await make.isVisible()) await make.click()
+      await expect(link).toBeVisible()
+      await expectBox(page, 'Copy the join link')
+      await axeTargets(page)
+    })
+
+    /* The G05 row menu sits in a roster table that only has rows when real Tracking reports players;
+     * the dev seed and the fake Tracking give squads, not rows, so its size is held by the vitest
+     * guard (TouchTargets.test.ts) and GameDayPage.test.tsx. The faction "⋯" menu is the same
+     * control on a page this stack can reach. */
+    test('S03: the co-leader row menu is a real target', async ({ page }) => {
+      const planId = await planOf(page)
+      await page.goto(`/plan/plans/${planId}/settings`)
+      await expect(page.getByRole('button', { name: /^Actions for / }).first()).toBeVisible()
+      await expectBox(page, /^Actions for /)
+      await axeTargets(page)
+    })
+
+    test('X01: the offline banner stays readable over a dialog scrim', async ({ page, context }) => {
+      const planId = await planOf(page)
+      await page.goto(`/plan/plans/${planId}/settings`)
+      await context.setOffline(true)
+      const banner = page.getByRole('status').filter({ hasText: 'You are offline' })
+      await expect(banner).toBeVisible()
+      // The banner is the topmost thing at its own centre: no scrim is painted over it.
+      const onTop = await banner.evaluate((el) => {
+        const r = el.getBoundingClientRect()
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+        return !!hit && el.contains(hit)
+      })
+      expect(onTop, 'nothing is painted over the banner').toBe(true)
+      const r = await new AxeBuilder({ page }).include('[role="status"]').withRules(['color-contrast']).analyze()
+      expect(r.violations.map((v) => v.id), 'banner text is at least 4.5:1').toEqual([])
+      await context.setOffline(false)
+    })
+  })
+}
+
 /* K00, the field page (#1087): a field owner adds the field, its rules and waiver link, adds staff,
  * and hands the field over. A fresh account owns it, so BARON's plans are not touched. */
 test('K00: add a field, set its rules, add staff and hand the field over', async ({ page }) => {
@@ -1253,7 +1340,59 @@ test('K00: add a field, set its rules, add staff and hand the field over', async
   const text = await fieldPage.innerText()
   expect(text).not.toMatch(/\bK0\d\b|#\d{3,}|signUpOpen|inTracking|FieldRole/)
 
-  // "New event at this field" starts C01 at this field.
+  // "New event at this field" opens K01 for this field.
   await page.getByRole('link', { name: 'New event at this field' }).click()
-  await expect(page.locator('#fieldName')).toHaveValue('Cedar Hill Airsoft, Bastrop, TX')
+  await expect(page.getByRole('heading', { name: 'New event at Cedar Hill Airsoft' })).toBeVisible()
+})
+
+/* K01, copy last year's event (#1088). Year one starts from the template; year two is a copy. The
+ * acceptance is "year two takes minutes": this times year two, from the field page to the new plan,
+ * with a ceiling far below a minute so a slow page or an extra step shows up as a failure. */
+test('K01: year two from a copy of last year, timed', async ({ page }) => {
+  const email = `field.k01.${Date.now() % 1000000}@example.com`
+  await signIn(page, email, 'field-owner-password')
+  await expect(page.getByRole('heading', { name: 'Account made' })).toBeVisible()
+  await page.getByLabel('Name').fill('Dee Marsh')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page).not.toHaveURL(/welcome/)
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  await page.getByRole('menuitem', { name: 'Your fields' }).click()
+  await page.getByLabel('Field name').fill('Cedar Hill Airsoft')
+  await page.getByLabel('Where it is').fill('Bastrop, TX')
+  await page.getByRole('button', { name: 'Add the field' }).click()
+  const fieldPage = page.getByTestId('field-page')
+  await expect(fieldPage.getByRole('heading', { name: 'Cedar Hill Airsoft' })).toBeVisible()
+  const fieldUrl = page.url()
+
+  // Year one: there is nothing to copy, so the template is chosen.
+  await page.getByRole('link', { name: 'New event at this field' }).click()
+  await expect(page.getByTestId('start-template').getByRole('radio')).toBeChecked()
+  await expect(page.getByTestId('start-copy')).toContainText('No past event here yet')
+  await page.getByLabel('New date').fill('2026-01-17')
+  await page.getByRole('button', { name: 'Create Cedar Hill Airsoft 2026' }).click()
+  await expect(page).toHaveURL(/\/plans\/[0-9a-f-]{36}/)
+
+  // Year two, timed from the field page to the new plan.
+  await page.goto(fieldUrl)
+  const started = Date.now()
+  await page.getByRole('link', { name: 'New event at this field' }).click()
+  const copy = page.getByTestId('start-copy')
+  await expect(copy.getByRole('radio')).toBeChecked()
+  await expect(page.getByLabel("Last year's event", { exact: true })).toContainText('Cedar Hill Airsoft 2026 · Sat Jan 17, 2026 · 0 players')
+  await expect(page.getByLabel('New date')).toHaveValue('2027-01-16')
+  await expect(page.getByTestId('kept')).toContainText('BLUFOR and OPFOR')
+  await expect(copy).toContainText('Nothing is emailed until you publish.')
+  const text = await page.getByTestId('field-event-new').innerText()
+  expect(text).not.toMatch(/\bK0\d\b|#\d{3,}|playWith|emergencyContact|FieldEvent/)
+  await page.getByRole('button', { name: 'Create Cedar Hill Airsoft 2027' }).click()
+  await expect(page).toHaveURL(/\/plans\/[0-9a-f-]{36}/)
+  const seconds = (Date.now() - started) / 1000
+  console.log(`K01 year two took ${seconds.toFixed(1)} s`)
+  expect(seconds).toBeLessThan(30)
+
+  // The field page lists both years, one line each.
+  await page.goto(fieldUrl)
+  const events = page.getByTestId('field-events')
+  await expect(events).toContainText('Cedar Hill Airsoft 2027')
+  await expect(events).toContainText('Cedar Hill Airsoft 2026')
 })

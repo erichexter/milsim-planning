@@ -61,6 +61,8 @@ public class FieldTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture>
         ("POST", $"api/fields/{fieldId}/staff", new { email = "nobody-new@example.com" }),
         ("DELETE", $"api/fields/{fieldId}/staff/{staffId}", null),
         ("POST", $"api/fields/{fieldId}/staff/{staffId}/ownership", null),
+        ("GET", $"api/fields/{fieldId}/events/sources", null),
+        ("POST", $"api/fields/{fieldId}/events", new { startsOn = "2027-01-16" }),
     ];
 
     private static Task<HttpResponseMessage> SendAsync(HttpClient c, string verb, string path, object? body) =>
@@ -84,7 +86,7 @@ public class FieldTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture>
             .Count(e => e.RoutePattern.RawText?.StartsWith("api/fields/{fieldId", StringComparison.OrdinalIgnoreCase) == true);
         var calls = Calls(fieldId, sam.Id, strangersPlan);
         calls.Length.Should().Be(routes, "every route under api/fields/{fieldId} is walked");
-        routes.Should().BeGreaterThanOrEqualTo(6);
+        routes.Should().BeGreaterThanOrEqualTo(8);
 
         foreach ((string verb, string path, object? body) in calls)
             (await SendAsync(stranger.Client, verb, path, body)).StatusCode

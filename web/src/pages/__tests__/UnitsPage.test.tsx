@@ -114,20 +114,30 @@ describe('Units builder H01 (#1020)', () => {
     expect(put?.body).toEqual({ squadId: 'viper' })
   })
 
-  it('sets the real unit role from the row, and shows SL from it (#1247)', async () => {
+  it('sets the real unit role from the row menu, and shows SL from it (#1247)', async () => {
     const user = userEvent.setup()
     const { calls } = mount()
     await screen.findByTestId('units-page')
 
-    // DUKE is a squad leader by unitRole, so the badge and the select show it. A plain player's select says Player.
+    // DUKE is a squad leader by unitRole, so the badge shows it. The free-text label alone gives no badge.
     expect(within(screen.getByTestId('player-duke')).getByText('SL')).toBeInTheDocument()
-    expect(screen.getByTestId('unit-role-duke')).toHaveValue('squadLeader')
-    // The free-text label alone gives no badge: a player labelled "Squad leader" with unitRole Player shows none.
-    // A player who is not in a unit has no unit-role control, because a leader needs a unit.
-    expect(screen.queryByTestId('unit-role-bishop')).not.toBeInTheDocument()
+    // m17: the row itself holds no select, so the name keeps its width. The select is in the row menu.
+    expect(screen.queryByTestId('unit-role-duke')).not.toBeInTheDocument()
+    await user.click(within(screen.getByTestId('player-duke')).getByTestId('move-duke'))
+    expect(within(screen.getByTestId('move-menu')).getByTestId('unit-role-duke')).toHaveValue('squadLeader')
 
     await user.selectOptions(screen.getByTestId('unit-role-duke'), 'platoonLeader')
     expect(calls.find((c) => c.key === `PATCH ${B}/players/duke/unit-role`)?.body).toEqual({ unitRole: 'platoonLeader' })
+  })
+
+  it('offers no unit role in the menu of a player who is not in a unit (#1247)', async () => {
+    const user = userEvent.setup()
+    mount()
+    await screen.findByTestId('units-page')
+    // A leader needs a unit. Control: the menu opens, and holds the move targets but no role select.
+    await user.click(within(screen.getByTestId('player-bishop')).getByTestId('move-bishop'))
+    expect(await screen.findByRole('menuitem', { name: '1-1 Viper' })).toBeInTheDocument()
+    expect(screen.queryByTestId('unit-role-bishop')).not.toBeInTheDocument()
   })
 
   it('refuses a full squad as a move target (disabled in the menu)', async () => {

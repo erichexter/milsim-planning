@@ -419,27 +419,12 @@ function PlayerRow(props: {
       <PlayerLabel player={player} />
       {isSquadLeader && <span className="ml-auto rounded-tag bg-ok/15 px-1 text-[10px] font-bold uppercase text-ok">SL</span>}
       {isPlatoonLeader && <span className="ml-auto rounded-tag bg-ok/15 px-1 text-[10px] font-bold uppercase text-ok">PL</span>}
-      {/* Desktop only: at 390 this select sat under the centre of the row and swallowed the tap that opens the move sheet (H02). On a phone the role is set in the sheet. */}
-      {props.onUnitRole && (
-        <select
-          data-testid={`unit-role-${player.id}`}
-          aria-label={`Unit role of ${player.callsign ?? player.name}`}
-          value={player.unitRole === 'SquadLeader' ? 'squadLeader' : player.unitRole === 'PlatoonLeader' ? 'platoonLeader' : 'player'}
-          onClick={(e) => { e.stopPropagation() }}
-          onChange={(e) => { void props.onUnitRole?.(player.id, e.target.value as UnitRoleChoice) }}
-          className={cn('hidden rounded-tag border border-line bg-bg px-1 py-0.5 text-[11px] text-link md:block', !isSquadLeader && !isPlatoonLeader && 'ml-auto')}
-        >
-          <option value="player">Player</option>
-          <option value="squadLeader">Squad leader</option>
-          <option value="platoonLeader">Platoon leader</option>
-        </select>
-      )}
       <button
         type="button"
         data-testid={`move-${player.id}`}
         aria-label={`Move ${player.callsign ?? player.name} to a unit`}
         onClick={(e) => { e.stopPropagation(); props.onMenu(props.menuOpen ? null : player.id) }}
-        className={cn('ml-1 flex items-center gap-0.5 rounded-tag px-1 text-[11px] text-link')}
+        className={cn('flex items-center gap-0.5 rounded-tag px-1 text-[11px] text-link', isSquadLeader || isPlatoonLeader ? 'ml-1' : 'ml-auto')}
       >
         Move to <ChevronDown size={12} aria-hidden />
       </button>
@@ -456,7 +441,9 @@ function PlayerRow(props: {
       {props.menuOpen && (
         <MoveMenu
           tree={props.tree}
+          player={player}
           countHint={props.selectionSize}
+          onUnitRole={props.onUnitRole}
           onPick={(dest) => { void props.onMove(props.idsFor(player.id), dest) }}
           onClose={() => { props.onMenu(null) }}
         />
@@ -468,16 +455,40 @@ function PlayerRow(props: {
 /** The inline "Move to" menu: Not assigned, then each platoon HQ and its squads. */
 function MoveMenu(props: {
   tree: UnitsHierarchy
+  player: UnitPlayer
   countHint: number
+  onUnitRole?: (id: string, unitRole: UnitRoleChoice) => void | Promise<void>
   onPick: (dest: Dest) => void
   onClose: () => void
 }) {
+  const { player } = props
   return (
     <div
       role="menu"
       data-testid="move-menu"
       className="absolute right-0 top-full z-20 mt-1 hidden max-h-72 w-56 overflow-y-auto rounded-control border border-line bg-bg p-1 shadow-lg md:block"
     >
+      {/* m17 (review M1b, section 8.7): the unit-role select used to sit in each row. A squad card is
+       * one third of a 1440 page, so the select left room for one to three letters of the name. Here
+       * it takes no row space, and the role stays one click away, next to the other per-player change.
+       * The phone sets the role in the move sheet, as before. Only for one player: a role is personal. */}
+      {props.onUnitRole && props.countHint <= 1 && (
+        <label className="block border-b border-line px-2 pb-2 pt-1 text-[11px] text-muted">
+          Unit role
+          <select
+            data-testid={`unit-role-${player.id}`}
+            aria-label={`Unit role of ${player.callsign ?? player.name}`}
+            value={player.unitRole === 'SquadLeader' ? 'squadLeader' : player.unitRole === 'PlatoonLeader' ? 'platoonLeader' : 'player'}
+            onClick={(e) => { e.stopPropagation() }}
+            onChange={(e) => { void props.onUnitRole?.(player.id, e.target.value as UnitRoleChoice) }}
+            className="mt-1 block w-full rounded-tag border border-line bg-bg px-1 py-0.5 text-[12px] text-fg"
+          >
+            <option value="player">Player</option>
+            <option value="squadLeader">Squad leader</option>
+            <option value="platoonLeader">Platoon leader</option>
+          </select>
+        </label>
+      )}
       <div className="px-2 py-1 text-[11px] text-muted">
         {props.countHint > 1 ? `Move ${props.countHint} players to…` : 'Move to…'}
       </div>

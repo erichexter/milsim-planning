@@ -167,6 +167,33 @@ export function LandingPage() {
         </div>
       </section>
 
+      {/* ── The real product (#1085, Review 2 Minor 26) ─────────────────────────────────── */}
+      {/* A screenshot of the real overview, taken by the screenshot harness (`pnpm shots E01`) from
+        * the dev seed, not drawn. It is served by Planning itself from /plan/landing/, because the
+        * CSP allows one extra image host (the tile host) and nothing else.
+        *
+        * The Tracking half of the pair (G08, the iPhone screen) is NOT here: that screen lives in
+        * the Tracking app, and a picture of a screen this repo cannot run would be a mock-up.
+        *
+        * width and height are the file's own, so the page does not jump when the image arrives. */}
+      <section data-testid="landing-product" className="flex flex-col gap-4">
+        <h2 className="m-0 text-[26px] font-bold">What it looks like</h2>
+        <figure className="m-0 flex flex-col gap-3">
+          <img
+            src="/plan/landing/overview-1440.png"
+            width={1440}
+            height={901}
+            loading="lazy"
+            alt="BLUFOR Planning overview for Task Force Raven: players signed up, players in a squad, change requests, and what is ready to send."
+            className="h-auto w-full rounded-dialog border border-line"
+          />
+          <figcaption className="text-[14px] text-muted">
+            Your side&rsquo;s overview: who signed up, who is in a squad, and what is left to do
+            before you send.
+          </figcaption>
+        </figure>
+      </section>
+
       {/* ── How it fits together ─────────────────────────────────────────────────────────── */}
       <section className="flex flex-col gap-5">
         <h2 className="m-0 text-[26px] font-bold">How it fits together</h2>
