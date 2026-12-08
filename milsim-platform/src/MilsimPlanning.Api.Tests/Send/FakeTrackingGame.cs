@@ -624,7 +624,8 @@ public sealed class FakeTrackingGame
         if (uses is < 1 or > 300) return Json(400, new { error = "A code takes 1 to 300 uses.", reason = "badMaxUses" });
         var code = (Guid.NewGuid(), kind, uses, g.StartsAt.AddHours(24));
         g.Codes.Add(code);
-        return Json(201, new { id = code.Item1, code = "WALK-" + code.Item1.ToString("N")[..6], joinUrl = "https://example.invalid/join?c=WALK-" + code.Item1.ToString("N")[..6], expiresAt = code.Item4, maxUses = uses, role = "Soldier", unitId = (Guid?)null, kind });
+        // 200, as the real server answers a made code (found by the contract test, #1306: the fake said 201).
+        return Json(200, new { id = code.Item1, code = "WALK-" + code.Item1.ToString("N")[..6], joinUrl = "https://example.invalid/join?c=WALK-" + code.Item1.ToString("N")[..6], expiresAt = code.Item4, maxUses = uses, role = "Soldier", unitId = (Guid?)null, kind });
     }
 
     /// <summary>#1068: Tracking's end. It cannot be undone and the real route has no reopen, so neither has this.</summary>

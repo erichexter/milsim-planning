@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    #1306: Planning's Tracking client, run against the REAL FieldCoord.Api.
+
+    WHY A SEPARATE PROJECT. The real server is built from erichexter/airsoft-app at the commit named in
+    TrackingPin.cs. That source is checked out by tools/fetch-tracking.sh into ../../tracking-src (git-ignored).
+    Keeping it out of MilsimPlanning.Api.Tests means the normal CI job never needs the checkout and never
+    builds Tracking. This project builds only in the tracking-contract workflow, or when you fetch the source.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <TrackingSrc Condition="'$(TrackingSrc)' == ''">$(MSBuildThisFileDirectory)../../tracking-src</TrackingSrc>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="FluentAssertions" Version="7.2.0" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.11" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="Testcontainers.PostgreSql" Version="4.14.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MilsimPlanning.Api\MilsimPlanning.Api.csproj" />
+    <!-- Both servers have a top-level Program, so Tracking's gets an alias. -->
+    <ProjectReference Include="$(TrackingSrc)/services/FieldCoord.Api/FieldCoord.Api.csproj" Aliases="tracking" />
+  </ItemGroup>
+
+  <!-- The fake is the SAME file the Send tests use, not a copy: a copy could drift from it. -->
+  <ItemGroup>
+    <Compile Include="..\MilsimPlanning.Api.Tests\Send\FakeTrackingGame.cs" Link="Shared\FakeTrackingGame.cs" />
+    <Compile Include="..\MilsimPlanning.Api.Tests\Send\FakeTrackingApiServer.cs" Link="Shared\FakeTrackingApiServer.cs" />
+  </ItemGroup>
+
+  <Target Name="TrackingSourceMissing" BeforeTargets="ResolveProjectReferences;_CheckForInvalidConfigurationAndPlatform" Condition="!Exists('$(TrackingSrc)/services/FieldCoord.Api/FieldCoord.Api.csproj')">
+    <Error Text="The Tracking source is not at $(TrackingSrc). Run milsim-platform/tools/fetch-tracking.sh first." />
+  </Target>
+
+</Project>

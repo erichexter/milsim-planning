@@ -43,3 +43,6 @@ nul
 # Playwright
 web/test-results/
 web/playwright-report/
+
+# Tracking source for the contract test (#1306); fetched by milsim-platform/tools/fetch-tracking.sh
+milsim-platform/tracking-src/
