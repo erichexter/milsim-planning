@@ -105,6 +105,7 @@ const BOARDS: Record<string, string> = {
   B03: 'b03-briefing-player-view-mobile-390',
   B04: 'b04-briefing-print-light-a4-794x1123',
   K00: 'k00-path-b-small-field-annual-event-the-field-page-desktop-1440',
+  K01: 'k01-path-b-small-field-annual-event-copy-last-year-s-event-desktop-1440',
 }
 
 for (const id of ONLY) {
@@ -1831,6 +1832,55 @@ for (const { w, h } of WIDTHS) {
       await expect(page.getByTestId('field-staff')).toContainText('Staff · can run events')
       await page.waitForTimeout(1500)
       await shot(page, 'K00', w)
+    })
+
+    /* K01, copy last year's event (#1088). A fresh account, as for K00. Last year's Winter Op is made
+     * the way a field's first year is (the template), then given its caps and its players. */
+    test('K01 copy last year', async ({ page }) => {
+      test.skip(!wanted('K01'), 'not in SHOTS_BOARDS')
+      const email = `dee.k01.${w}.${Date.now() % 100000}@example.com`
+      await signIn(page, email, 'field-owner-password')
+      await expect(page.getByRole('heading', { name: 'Account made' })).toBeVisible()
+      await page.getByLabel('Name').fill('Dee Marsh')
+      await page.getByRole('button', { name: 'Continue' }).click()
+      await expect(page).not.toHaveURL(/welcome/)
+      const fieldId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+        const ok = async (r: Promise<Response>, what: string) => {
+          const x = await r
+          if (!x.ok) throw new Error(`${what}: ${x.status} ${await x.text()}`)
+          return x
+        }
+        const field = (await (await ok(fetch('/plan/api/fields', { method: 'POST', headers: h, body: JSON.stringify({ name: 'Cedar Hill Airsoft', location: 'Bastrop, TX' }) }), 'field')).json()) as { id: string }
+        await ok(fetch(`/plan/api/fields/${field.id}`, {
+          method: 'PUT', headers: h,
+          body: JSON.stringify({ name: 'Cedar Hill Airsoft', location: 'Bastrop, TX', fpsLimits: 'AEG 400 · DMR 450, 30 m', eyeProtection: 'Full seal, ANSI Z87.1+', waiverUrl: 'cedarhill.example/waiver' }),
+        }), 'rules')
+        const made = (await (await ok(fetch(`/plan/api/fields/${field.id}/events`, {
+          method: 'POST', headers: h,
+          body: JSON.stringify({ name: 'Cedar Hill Winter Op', startsOn: '2026-01-17', startsAtTime: '10:00', endsAtTime: '15:00', timeZone: 'America/Chicago' }),
+        }), 'last year')).json()) as { planIds: string[] }
+        const ring = [[-97.8, 30.25], [-97.79, 30.249], [-97.782, 30.253], [-97.783, 30.262], [-97.792, 30.265], [-97.801, 30.259], [-97.8, 30.25]]
+        await ok(fetch(`/plan/api/plans/${made.planIds[0]}/map/boundary`, { method: 'PUT', headers: h, body: JSON.stringify({ type: 'Polygon', coordinates: [ring] }) }), 'boundary')
+        await ok(fetch(`/plan/api/fields/${field.id}/map`, { method: 'PUT', headers: h, body: JSON.stringify({ planId: made.planIds[0] }) }), 'map')
+        // 60 places a side, and last year's 104 players: 52 a side, from a ticket export pasted in.
+        for (const [i, id] of made.planIds.entries()) {
+          const plan = await (await ok(fetch(`/plan/api/plans/${id}`, { headers: h }), 'plan')).json()
+          await ok(fetch(`/plan/api/plans/${id}`, { method: 'PUT', headers: h, body: JSON.stringify({ ...plan, cap: 60 }) }), 'cap')
+          const text = ['Name,Email', ...Array.from({ length: 52 }, (_, n) => `Player ${i}-${n},p${i}x${n}.${Date.now() % 100000}@example.com`)].join('\n')
+          const pre = await ok(fetch(`/plan/api/plans/${id}/import/preview-text`, { method: 'POST', headers: h, body: JSON.stringify({ text }) }), 'preview')
+          await ok(fetch(`/plan/api/plans/${id}/import/commit`, { method: 'POST', headers: h, body: JSON.stringify(await pre.json()) }), 'commit')
+        }
+        return field.id
+      })
+      await page.goto(`/plan/fields/${fieldId}/new-event`)
+      await expect(page.getByRole('heading', { name: 'New event at Cedar Hill Airsoft' })).toBeVisible()
+      await expect(page.getByTestId('kept')).toContainText('BLUFOR and OPFOR, 60 places each')
+      await expect(page.getByText("Email last year's 104 players when you publish sign-up")).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Create Cedar Hill Winter Op 2027' })).toBeVisible()
+      await page.waitForTimeout(800)
+      await shot(page, 'K01', w)
     })
   })
 }

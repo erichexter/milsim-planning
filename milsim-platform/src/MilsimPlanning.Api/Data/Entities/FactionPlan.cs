@@ -49,6 +49,11 @@ public class FactionPlan
     /// in <see cref="FieldName"/> only. Set only by a field's staff, when they start an event there.
     /// </summary>
     public Guid? FieldId { get; set; }
+    /// <summary>
+    /// The field's event this side belongs to (path B, #1088): two plans, one sign-up. Null for a
+    /// path A side and for a plan started at a field before #1088.
+    /// </summary>
+    public Guid? FieldEventId { get; set; }
     public string? EventSiteUrl { get; set; }
     public string? Description { get; set; }
 

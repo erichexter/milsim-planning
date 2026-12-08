@@ -17,6 +17,7 @@ public class AppDbContext : DbContext
     public DbSet<FactionStaff> FactionStaff => Set<FactionStaff>();
     public DbSet<Field> Fields => Set<Field>();
     public DbSet<FieldStaff> FieldStaff => Set<FieldStaff>();
+    public DbSet<FieldEvent> FieldEvents => Set<FieldEvent>();
     public DbSet<StaffInvite> StaffInvites => Set<StaffInvite>();
     public DbSet<TakeoverRequest> TakeoverRequests => Set<TakeoverRequest>();
     public DbSet<PlanActivity> PlanActivities => Set<PlanActivity>();
@@ -138,6 +139,19 @@ public class AppDbContext : DbContext
         /* An event outlives its field: deleting a field leaves last year's plan in place, with no field. */
         builder.Entity<FactionPlan>()
             .HasOne<Field>().WithMany().HasForeignKey(p => p.FieldId).OnDelete(DeleteBehavior.SetNull);
+
+        /* One year's event at the field (#1088). Both links SET NULL for the same reason as the line
+         * above: deleting a field or an event row must never delete a side's plan. */
+        builder.Entity<FieldEvent>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(200);
+            e.Property(x => x.TimeZone).HasMaxLength(64);
+            e.HasIndex(x => x.FieldId);
+            e.HasOne<Field>().WithMany().HasForeignKey(x => x.FieldId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<FieldEvent>().WithMany().HasForeignKey(x => x.CopiedFromId).OnDelete(DeleteBehavior.SetNull);
+        });
+        builder.Entity<FactionPlan>()
+            .HasOne<FieldEvent>().WithMany().HasForeignKey(p => p.FieldEventId).OnDelete(DeleteBehavior.SetNull);
 
         builder.Entity<StaffInvite>(e =>
         {
