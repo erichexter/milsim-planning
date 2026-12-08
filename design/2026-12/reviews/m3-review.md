@@ -11,7 +11,7 @@ PRs #60 and #61).
 | K03 sign-up page (#1090) | milsim-planning #1355 | yes |
 | T4 gate record, server (#1091) | airsoft-app #60 | yes |
 | T6 Games list grouped by event (#1092) | airsoft-app #61 | yes |
-| Path A check (#1093) | milsim-planning #1356 | **no**, in the merge queue; I read it at `247e41a` |
+| Path A check (#1093) | milsim-planning #1356 | yes, after I started (merge `69b30c5`); I read it at `247e41a` |
 | K04 gate on the phone, offline (#1094) | mobile app work | **not reviewed** (out of scope for this review) |
 
 I read BUILD-PLAN 6.7 and section 4 (T4, T6), README Q3, Q18, Q22 and M15/M16, API-COMPAT-PLAN, the issues #1087 to #1095,
@@ -106,7 +106,7 @@ None.
   way to start a first field on the path B start page, not in the menu of every account. Add a case to the #1356
   tool or to `shots.mjs` that opens the account menu on one path A board. Hex decides where the first entry to a
   field lives.
-- **Depends on:** the bug is on master. #1356 must not close #1093 with its current wording.
+- **Depends on:** the bug is on master. #1356 is merged. Keep #1093 open: its sentence "Path B changes no path A screen" is not shown.
 
 ### M4. The Planning half of T4 and the phone half of T6 are not built (#1091, #1092, #1094)
 
