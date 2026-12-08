@@ -44,6 +44,7 @@ export function OverviewPage() {
           bar={view.counts.signedUp > 0 ? view.counts.inASquad / view.counts.signedUp : null} />
         <Stat label="Change requests" value={view.counts.changeRequestsWaiting}
           foot={view.counts.changeRequestsWaiting > 0 ? 'waiting for you' : 'none waiting'}
+          to={`/plans/${view.planId}/change-requests`}
           footTone={view.counts.changeRequestsWaiting > 0 ? 'warn' : undefined} />
         <Stat label="Days to the event" value={view.counts.daysToEvent ?? '—'}
           foot={eventFoot(f)} />
@@ -135,6 +136,7 @@ function Stat({
   footTone,
   bar,
   testid,
+  to,
 }: {
   label: string
   value: number | string
@@ -142,10 +144,14 @@ function Stat({
   footTone?: 'warn'
   bar?: number | null
   testid?: string
+  /** R05 (#1246): the count is a link to the list it counts. */
+  to?: string
 }) {
   return (
-    <Card className="flex flex-col gap-1 p-4" data-testid={testid}>
-      <span className="text-[11px] font-bold uppercase tracking-wide text-muted">{label}</span>
+    <Card className={cn('flex flex-col gap-1 p-4', to && 'relative')} data-testid={testid}>
+      <span className="text-[11px] font-bold uppercase tracking-wide text-muted">
+        {to ? <Link to={to} className="text-muted no-underline after:absolute after:inset-0 after:content-[''] hover:text-fg">{label}</Link> : label}
+      </span>
       <span className="font-mono text-[30px] leading-none tracking-tight">{value}</span>
       {bar !== null && bar !== undefined && (
         <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-raised" role="presentation">

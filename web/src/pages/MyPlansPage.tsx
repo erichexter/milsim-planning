@@ -72,12 +72,15 @@ function PlanCard({ plan }: { plan: PlanSummary }) {
   const status = STATUS[plan.status]
   return (
     <li>
-      <Card className="flex flex-wrap items-center gap-x-4 gap-y-3 p-4 md:flex-nowrap md:p-5">
+      <Card className="relative flex flex-wrap items-center gap-x-4 gap-y-3 p-4 md:flex-nowrap md:p-5">
         <DateTile on={plan.startsOn} />
         <span className="h-14 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: plan.sideColor }} aria-hidden />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-3">
-            <span className="truncate text-[17px] font-semibold">{plan.sideName}</span>
+            {/* The whole card is the target (O03): the link's ::after covers the card. The Open button below reaches the same page (O01). */}
+            <Link to={`/plans/${plan.id}`} className="truncate text-[17px] font-semibold text-fg no-underline after:absolute after:inset-0 after:content-['']">
+              {plan.sideName}
+            </Link>
             <Chip tone={status.tone}>{status.label}</Chip>
           </div>
           <div className="truncate text-[14px] text-muted">
@@ -104,9 +107,13 @@ function PlanCard({ plan }: { plan: PlanSummary }) {
         {plan.readiness && <ReadinessBar readiness={plan.readiness} />}
         {/* O01 puts an Open button on each row. O03 does not: there the whole card is the target,
           * so the button is desktop-only rather than shrunk down. */}
-        <Button variant="ghost" className="hidden md:inline-flex" disabled title="Opens in the next release">
+        <Link
+          to={`/plans/${plan.id}`}
+          aria-label={`Open ${plan.sideName}`}
+          className="relative z-10 hidden h-9 items-center rounded-[8px] px-4 text-[14px] font-semibold text-fg no-underline hover:bg-raised md:inline-flex"
+        >
           Open
-        </Button>
+        </Link>
       </Card>
     </li>
   )
