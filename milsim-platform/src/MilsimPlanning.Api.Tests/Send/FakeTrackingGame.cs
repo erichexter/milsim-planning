@@ -52,7 +52,7 @@ public sealed class FakeTrackingGame
     private readonly Dictionary<string, (int AfterCalls, Fault Kind, int Times)> _faults = [];
     private readonly Dictionary<string, int> _calls = [];
 
-    private sealed class Member { public int Wire; public string Email = ""; public string Callsign = ""; public string? Unit; public int? UnitWire; public int Role; public bool Revoked; public bool SignedUp; public bool CheckedIn; }
+    private sealed class Member { public int Wire; public string Email = ""; public string Callsign = ""; public string? Unit; public int? UnitWire; public int Role; public bool Revoked; public bool SignedUp; public bool CheckedIn; public DateTimeOffset? GateScannedAt; }
     private sealed class Unit { public int Wire; public string Name = ""; public string Kind = ""; public int? Parent; }
     private sealed class Poi { public int Wire; public JsonElement Body; public string Scope = ""; public int? UnitWire; }
     private sealed class Game
@@ -122,6 +122,16 @@ public sealed class FakeTrackingGame
         lock (_gate)
             foreach (Member m in Find(eventId).Members.Where(m => emails.Contains(m.Email, StringComparer.OrdinalIgnoreCase))) { m.SignedUp = signedUp; m.CheckedIn = checkedIn; }
     }
+
+    /// <summary>T4 (airsoft-app #60): a marshal marks these players at the gate. The mark is apart from <c>checkedIn</c> (a path B player has no phone).</summary>
+    public void MarkGate(Guid eventId, DateTimeOffset at, params string[] emails)
+    {
+        lock (_gate)
+            foreach (Member m in Find(eventId).Members.Where(m => emails.Contains(m.Email, StringComparer.OrdinalIgnoreCase))) m.GateScannedAt = at;
+    }
+
+    /// <summary>True: the fake answers as a Tracking from before <c>members.gateScan</c>, with no <c>gateScannedAt</c> key on any member.</summary>
+    public bool OldTracking { get; set; }
 
     /// <summary>#1207: a person who is no longer in the game's roster, as when Tracking's owner removed them.</summary>
     public void RemovePlayer(Guid eventId, string email)
@@ -392,11 +402,19 @@ public sealed class FakeTrackingGame
     /// The roster text is built from the unit record, as Tracking does since #1287: a field move or a rename changes the label.
     /// A member with no unit record keeps the stored text. (<see cref="UnitTextOf"/> still reads the stale text, for the #1287 control.)
     /// </summary>
-    private static object MemberJson(Game g, Member m) => new
+    private object MemberJson(Game g, Member m)
     {
-        wireId = m.Wire, email = m.Email, emailHidden = false, callsign = m.Callsign, unit = LabelOfWire(g, m.UnitWire) ?? m.Unit, kind = "Player", unitWireId = m.UnitWire, role = Roles[m.Role],
-        platoonColor = (int?)null, keyed = false, revoked = m.Revoked, canSign = false, signedUp = m.SignedUp, checkedIn = m.CheckedIn, keyIssuedAt = (DateTimeOffset?)null, invitedAt = (DateTimeOffset?)null,
-    };
+        var json = new Dictionary<string, object?>
+        {
+            ["wireId"] = m.Wire, ["email"] = m.Email, ["emailHidden"] = false, ["callsign"] = m.Callsign, ["unit"] = LabelOfWire(g, m.UnitWire) ?? m.Unit, ["kind"] = "Player",
+            ["unitWireId"] = m.UnitWire, ["role"] = Roles[m.Role], ["platoonColor"] = null, ["keyed"] = false, ["revoked"] = m.Revoked, ["canSign"] = false,
+            ["signedUp"] = m.SignedUp, ["checkedIn"] = m.CheckedIn, ["keyIssuedAt"] = null, ["invitedAt"] = null,
+        };
+        // T4 (airsoft-app #60): a Tracking with the feature sends the field on every member, null when not marked.
+        // An older Tracking has no such key at all, so a test can set <see cref="OldTracking"/> to prove Planning copes.
+        if (!OldTracking) json["gateScannedAt"] = m.GateScannedAt;
+        return json;
+    }
 
     private static object UnitJson(Unit u) => new { wireId = u.Wire, name = u.Name, kind = u.Kind, parentUnitWireId = u.Parent };
 

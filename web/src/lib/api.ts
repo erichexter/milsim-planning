@@ -803,6 +803,8 @@ export interface GameDayRow {
   callsign: string
   unit: string | null
   state: 'noAccount' | 'notCheckedIn' | 'checkedIn'
+  /** T4 (path B): when a marshal marked the player at the gate. Null unless Tracking's /meta lists members.gateScan. */
+  gateScannedAt?: string | null
 }
 export interface GameDayView {
   sent: boolean
@@ -823,6 +825,9 @@ export interface GameDayView {
   runners: TrackingRunnersSetting
   /** Squads with a tracker in the game. Null when every player runs Tracking (then `rows` is the list). */
   coverage: TrackingCoverage | null
+  /** True only when Tracking's /meta lists members.gateScan. Then the page shows who passed the gate. */
+  gateScan?: boolean
+  throughGate?: number | null
 }
 
 /** One line of G06's list (#1064). `sendable` is false for a change Tracking cannot take yet: shown greyed, not counted. */

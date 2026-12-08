@@ -120,4 +120,24 @@ describe('G05: game day (#1069)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Mark' }))
     await vi.waitFor(() => expect(calls).toEqual(['resend dana', 'mark kai']))
   })
+
+  it('with the gate feature a scanned player shows as through the gate, with a count', async () => {
+    show({
+      gateScan: true, throughGate: 1,
+      rows: VIEW.rows.map((r) => (r.callsign === 'BISHOP' ? { ...r, gateScannedAt: '2026-12-12T12:42:00Z' } : { ...r, gateScannedAt: null })),
+    })
+    expect(await screen.findByTestId('count-through-gate')).toHaveTextContent('1')
+    const gate = screen.getAllByTestId('row-gate')
+    expect(gate).toHaveLength(2)
+    expect(gate[0]).toHaveTextContent('Through the gate 06:42')
+    expect(gate[1]).toHaveTextContent('—')
+  })
+
+  it('without the gate feature the page has no gate count and no gate column', async () => {
+    show()
+    await screen.findByTestId('game-day-list')
+    expect(screen.queryByTestId('count-through-gate')).toBeNull()
+    expect(screen.queryByTestId('row-gate')).toBeNull()
+    expect(screen.queryByText('Gate', { selector: 'th' })).toBeNull()
+  })
 })

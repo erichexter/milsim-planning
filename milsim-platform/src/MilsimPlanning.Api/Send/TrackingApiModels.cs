@@ -78,7 +78,8 @@ public sealed record TrackingMine(Guid Id, uint WireId, string Name, string? Loc
 
 public sealed record TrackingMember(uint WireId, string? Email, bool EmailHidden, string Callsign, string? Unit, string Kind,
     uint? UnitWireId, string Role, int? PlatoonColor, bool Keyed, bool Revoked, bool CanSign, bool SignedUp, bool CheckedIn,
-    DateTimeOffset? KeyIssuedAt, DateTimeOffset? InvitedAt);
+    DateTimeOffset? KeyIssuedAt, DateTimeOffset? InvitedAt,
+    DateTimeOffset? GateScannedAt = null);
 
 public sealed record TrackingEventDetail(Guid Id, uint WireId, string Name, string? Location, DateTimeOffset StartsAt, string State,
     TrackingSession Session, IReadOnlyList<TrackingMember> Members, JsonElement? Boundary, TrackingGridAnswer Grid, TrackingBasemapAnswer? Basemap);
@@ -159,4 +160,10 @@ public static class TrackingFeatures
     /// Without it a role change goes by roster import with the unit and callsign Tracking has now, so it still works.
     /// </summary>
     public const string MembersRole = "members.role";
+
+    /// <summary>
+    /// T4 (BUILD-PLAN section 4, airsoft-app #60): a marshal marks a player at the gate, and each member carries
+    /// <c>gateScannedAt</c>. A Tracking without it has no such field, so G05 shows no gate data at all.
+    /// </summary>
+    public const string MembersGateScan = "members.gateScan";
 }

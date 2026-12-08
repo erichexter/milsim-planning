@@ -23,6 +23,16 @@ function gateLine(day: string | null, gate: string | null): string {
   return gate ? `Gate opens ${weekday} ${gate.slice(0, 5)}` : `Game day is ${weekday} ${new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}`
 }
 
+/** "06:42" in the plan's own zone, or the zone-free time when the zone is unknown. */
+function gateTime(iso: string, zone: string | null): string {
+  const d = new Date(iso)
+  try {
+    return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: zone ?? 'UTC' })
+  } catch {
+    return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })
+  }
+}
+
 /**
  * G05, game day: who checked in to BLUFOR Tracking (#1069).
  *
@@ -138,10 +148,11 @@ export function GameDayPage() {
         </>
       ) : (
         <>
-          <div className="mt-5 grid grid-cols-1 gap-3 min-[400px]:grid-cols-3" data-testid="counts">
+          <div className={`mt-5 grid grid-cols-1 gap-3 ${v.gateScan ? 'min-[400px]:grid-cols-2 md:grid-cols-4' : 'min-[400px]:grid-cols-3'}`} data-testid="counts">
             <Stat label="Checked in" n={v.checkedIn} cls="text-ok" id="count-checked-in" />
             <Stat label="Not checked in" n={v.notCheckedIn} cls="text-warn" id="count-not-checked-in" />
             <Stat label="Walk-ups by code" n={v.walkUps} cls="text-link" id="count-walk-ups" />
+            {v.gateScan && <Stat label="Through the gate" n={v.throughGate ?? null} cls="text-ok" id="count-through-gate" />}
           </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -180,7 +191,7 @@ export function GameDayPage() {
               <thead>
                 <tr className="text-[11px] font-bold uppercase tracking-wide text-muted">
                   <th className="px-4 py-3">Player</th><th className="px-4 py-3">Callsign</th><th className="px-4 py-3">Unit</th>
-                  <th className="px-4 py-3">Tracking (game day)</th><th className="w-12 px-2 py-3"><span className="sr-only">Actions</span></th>
+                  <th className="px-4 py-3">Tracking (game day)</th>{v.gateScan && <th className="px-4 py-3">Gate</th>}<th className="w-12 px-2 py-3"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -193,6 +204,11 @@ export function GameDayPage() {
                       <td className="px-4 py-3 font-mono font-semibold uppercase">{r.callsign}</td>
                       <td className="px-4 py-3">{r.unit ?? '—'}</td>
                       <td className={`px-4 py-3 ${word.cls}`} data-testid="row-state">{word.text}</td>
+                      {v.gateScan && (
+                        <td className={`px-4 py-3 ${r.gateScannedAt ? 'text-ok' : 'text-muted'}`} data-testid="row-gate">
+                          {r.gateScannedAt ? `Through the gate ${gateTime(r.gateScannedAt, v.timeZone)}` : '—'}
+                        </td>
+                      )}
                       <td className="relative px-2 py-3">
                         {/* 32 px with a mouse (the board asks for at least 24), 44 px on a phone (review 2, Minor 25). */}
                         <button

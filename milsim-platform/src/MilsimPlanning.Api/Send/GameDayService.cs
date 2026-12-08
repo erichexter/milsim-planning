@@ -10,7 +10,7 @@ namespace MilsimPlanning.Api.Send;
 /// Planning player the row matches (by email), or null for a person who only exists in Tracking (a walk-up).
 /// A row with no <c>PlayerId</c> has no "Resend our email".
 /// </summary>
-public sealed record GameDayRow(Guid? PlayerId, string Name, string? Detail, string Callsign, string? Unit, string State);
+public sealed record GameDayRow(Guid? PlayerId, string Name, string? Detail, string Callsign, string? Unit, string State, DateTimeOffset? GateScannedAt = null);
 
 /// <summary>
 /// G05, "Game day" (#1069). <c>GameDay</c> is false before the plan's game day: then there are no rows and no
@@ -20,7 +20,8 @@ public sealed record GameDayView(
     bool Sent, bool GameDay, string SideName, DateOnly? Day, TimeOnly? GateOpensAt, string? TimeZone, string? GameName,
     string? GameState, string Read, string? ReadProblem,
     int? CheckedIn, int? NotCheckedIn, int? WalkUps, int? Total, IReadOnlyList<GameDayRow> Rows,
-    string Runners = TrackingRunnersPolicy.PerSquad, TrackingCoverageView? Coverage = null);
+    string Runners = TrackingRunnersPolicy.PerSquad, TrackingCoverageView? Coverage = null,
+    bool GateScan = false, int? ThroughGate = null);
 
 /// <summary>
 /// What a leader sees on game day: who checked in to BLUFOR Tracking and who did not (#1069, board G05).
@@ -33,6 +34,10 @@ public sealed record GameDayView(
 /// <para><b>COUNTS ARE TRACKING'S.</b> Every number is a count of the members Tracking reports on the live read
 /// (<c>GET events/{id}</c>, as the sender), so the page and Tracking agree. The names come from Planning, matched
 /// by email. Tracking may hide an email; such a row shows only its callsign. Planning adds no number of its own.</para>
+///
+/// <para><b>GATE (T4).</b> When Tracking's <c>/meta</c> lists <c>members.gateScan</c>, each row carries the time a marshal
+/// marked the player at the gate, and the view carries a count. Otherwise both are null or false, as before.
+/// The mark is apart from "checked in": a player with no phone can be through the gate and have no account.</para>
 ///
 /// <para><b>WHO.</b> The faction leader and co-leaders, like G03. The rows hold names and email-matched data,
 /// and a unit leader or player has no use for them.</para>
@@ -86,20 +91,24 @@ public sealed class GameDayService(
                     null, null, walk, null, [], TrackingRunnersPolicy.Word(plan.TrackingRunners), cover);
             }
 
+            // Path B (T4): a marshal marks a player at the gate, with no phone. Only a Tracking that lists the feature has the
+            // field, so an older one gives no gate data and the view stays as it was. A /meta that did not answer reads as "no".
+            bool gateScan = (await tracking.ReadMetaAsync(ct))?.Features.Contains(TrackingFeatures.MembersGateScan, StringComparer.OrdinalIgnoreCase) == true;
             var rows = new List<GameDayRow>();
             foreach (TrackingMember m in live.OrderBy(m => m.Callsign, StringComparer.OrdinalIgnoreCase))
             {
                 EventPlayer? p = m.Email is { Length: > 0 } e && byEmail.TryGetValue(e.ToLowerInvariant(), out EventPlayer? found) ? found : null;
                 // Checked in wins: a person in the gate's list is in, whatever else Tracking says about the account.
                 string state = m.CheckedIn ? "checkedIn" : m.SignedUp ? "notCheckedIn" : "noAccount";
-                rows.Add(new GameDayRow(p?.Id, p?.Name ?? m.Callsign, p?.TeamAffiliation, m.Callsign, m.Unit, state));
+                rows.Add(new GameDayRow(p?.Id, p?.Name ?? m.Callsign, p?.TeamAffiliation, m.Callsign, m.Unit, state, gateScan ? m.GateScannedAt : null));
             }
             int checkedIn = rows.Count(r => r.State == "checkedIn");
             int walkUps = 0;
             if (job.JoinCodeId is { } codeId)
                 walkUps = (await tracking.ListJoinCodesAsync(token, job.TrackingEventId.Value, ct)).FirstOrDefault(c => c.Id == codeId)?.Uses ?? 0;
             return new GameDayView(true, true, side, plan.StartsOn, plan.GateOpensAtTime, plan.TimeZone, game.Name, game.State, "ok", null,
-                checkedIn, rows.Count - checkedIn, walkUps, rows.Count, rows, TrackingRunnersPolicy.Every);
+                checkedIn, rows.Count - checkedIn, walkUps, rows.Count, rows, TrackingRunnersPolicy.Every, null,
+                gateScan, gateScan ? rows.Count(r => r.GateScannedAt is not null) : null);
         }
         catch (Exception ex) when (ex is TrackingApiException or TrackingUnavailableException && !ct.IsCancellationRequested)
         {

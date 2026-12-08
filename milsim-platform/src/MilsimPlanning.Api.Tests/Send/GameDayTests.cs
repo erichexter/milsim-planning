@@ -192,4 +192,92 @@ public class GameDayTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtur
         Person stranger = await _f.PersonAsync();
         (await stranger.Client.GetAsync(Route)).StatusCode.Should().BeOneOf(HttpStatusCode.Forbidden, HttpStatusCode.NotFound);
     }
+
+    // ---- T4, path B: who passed the gate (M3 review M4, #1091) ----
+
+    private static readonly DateTimeOffset ScannedAt = new(2026, 12, 12, 12, 3, 0, TimeSpan.Zero);
+    private const string ScannedText = "2026-12-12T12:03:00";
+
+    /// <summary>Set before the first call that reads /meta: Planning caches the answer for five minutes.</summary>
+    private void TrackingLists(bool gateScan) =>
+        _f.TrackingApi.On("GET meta", 200, JsonSerializer.Serialize(new { apiVersion = "1.0.6", features = new[] { "me", "joinCodes.kind" }.Concat(gateScan ? ["members.gateScan"] : []) }));
+
+    [Fact]
+    public async Task With_the_feature_a_scanned_player_shows_as_through_the_gate_and_the_mark_is_apart_from_check_in()
+    {
+        TrackingLists(gateScan: true);
+        await SendAsync();
+        List<string> emails = PlayerEmails();
+        _game.MarkGate(GameId, ScannedAt, emails[0]);   // No phone, no account: path B.
+        _game.MarkPlayers(GameId, signedUp: true, checkedIn: true, emails[1]);   // Phone only: no gate mark.
+        _f.Clock.SetUtcNow(GameDay);
+
+        (JsonElement j, _) = await ReadAsync();
+        j.GetProperty("gateScan").GetBoolean().Should().BeTrue();
+        j.GetProperty("throughGate").GetInt32().Should().Be(1);
+        JsonElement[] rows = [.. j.GetProperty("rows").EnumerateArray()];
+        JsonElement scanned = rows.Single(r => r.GetProperty("gateScannedAt").ValueKind == JsonValueKind.String);
+        scanned.GetProperty("gateScannedAt").GetDateTimeOffset().Should().Be(ScannedAt);
+        scanned.GetProperty("state").GetString().Should().Be("noAccount", "a gate mark is not a check-in");
+        JsonElement phone = rows.Single(r => r.GetProperty("state").GetString() == "checkedIn");
+        phone.GetProperty("gateScannedAt").ValueKind.Should().Be(JsonValueKind.Null, "a phone check-in is not a gate mark");
+        j.GetProperty("checkedIn").GetInt32().Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Before_game_day_with_the_feature_no_gate_data_leaves_the_server()
+    {
+        TrackingLists(gateScan: true);
+        await SendAsync();
+        _game.MarkGate(GameId, ScannedAt, [.. PlayerEmails()]);
+
+        (JsonElement j, string raw) = await ReadAsync();
+        j.GetProperty("gameDay").GetBoolean().Should().BeFalse();
+        j.GetProperty("throughGate").ValueKind.Should().Be(JsonValueKind.Null);
+        raw.Should().NotContain(ScannedText);
+        // Control: on game day the same marks show.
+        _f.Clock.SetUtcNow(GameDay);
+        (await ReadAsync()).Raw.Should().Contain(ScannedText);
+    }
+
+    [Theory]
+    [InlineData(false)]   // Tracking sends the field, but /meta does not list the feature: Planning shows nothing.
+    [InlineData(true)]    // An old Tracking: the field is not there at all.
+    public async Task Without_the_feature_the_view_is_unchanged_and_shows_no_gate_data(bool oldTracking)
+    {
+        TrackingLists(gateScan: false);
+        _game.OldTracking = oldTracking;
+        await SendAsync();
+        List<string> emails = PlayerEmails();
+        _game.MarkGate(GameId, ScannedAt, emails[0]);
+        _game.MarkPlayers(GameId, signedUp: true, checkedIn: true, emails[1]);
+        _f.Clock.SetUtcNow(GameDay);
+
+        (JsonElement j, string raw) = await ReadAsync();
+        j.GetProperty("gateScan").GetBoolean().Should().BeFalse();
+        j.GetProperty("throughGate").ValueKind.Should().Be(JsonValueKind.Null);
+        j.GetProperty("rows").EnumerateArray().Should().OnlyContain(r => r.GetProperty("gateScannedAt").ValueKind == JsonValueKind.Null);
+        raw.Should().NotContain(ScannedText);
+        // The rest is as before.
+        j.GetProperty("checkedIn").GetInt32().Should().Be(1);
+        j.GetProperty("rows").GetArrayLength().Should().Be(j.GetProperty("total").GetInt32()).And.Be(emails.Count + 1, "the players and the game owner");
+    }
+
+    [Fact]
+    public async Task A_plain_player_never_sees_gate_data_for_others()
+    {
+        TrackingLists(gateScan: true);
+        await SendAsync();
+        _game.MarkGate(GameId, ScannedAt, [.. PlayerEmails()]);
+        _f.Clock.SetUtcNow(GameDay);
+
+        string owner = await (await _owner.Client.GetAsync(Route)).Content.ReadAsStringAsync();
+        owner.Should().Contain(ScannedText, "control: a leader sees the marks, so the silence below is the rule");
+        foreach (Person p in new[] { _side.Dana, await _f.PersonAsync() })
+        {
+            HttpResponseMessage res = await p.Client.GetAsync(Route);
+            res.StatusCode.Should().BeOneOf(HttpStatusCode.Forbidden, HttpStatusCode.NotFound);
+            (await res.Content.ReadAsStringAsync()).Should().NotContain(ScannedText).And.NotContain("gateScannedAt");
+        }
+    }
 }
