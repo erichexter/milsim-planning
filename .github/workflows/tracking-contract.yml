@@ -61,6 +61,9 @@ jobs:
       - name: Fetch the pinned Tracking source
         run: bash milsim-platform/tools/fetch-tracking.sh
 
+      - name: DRIFT DEMO - rename a reply field on the real server
+        run: sed -i 's/joinUrl = JoinCodePolicy/joinUrlRenamed = JoinCodePolicy/' milsim-platform/tracking-src/services/FieldCoord.Api/JoinCodes.cs && git -C milsim-platform/tracking-src diff --stat
+
       - name: Contract test
         working-directory: milsim-platform/src
         run: $DOTNET_ROOT/dotnet test MilsimPlanning.TrackingContract.Tests -c Release --logger "trx;LogFileName=contract.trx" --results-directory ../../test-results
