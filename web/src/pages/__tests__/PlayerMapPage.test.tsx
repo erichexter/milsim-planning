@@ -75,6 +75,14 @@ describe('MP3: the player map view (#1030)', () => {
     expect(await screen.findByTestId('files-note')).toHaveTextContent('In Facebook’s browser, tap ⋯ › Open in Safari or Chrome to save one.')
   })
 
+  it('marks a leaders-only file for the squad leader who can see it (#1248)', async () => {
+    // The API sends these to squad leaders and up only; MapResourceTests proves a plain player never gets one.
+    stub([{ ...FILES[0], leadersOnly: true }, FILES[1]])
+    renderAt('/plans/p1/map/player', { overview: { ...DEFAULT_OVERVIEW, myRole: 'squadLeader' } })
+    expect(await screen.findByText('PDF · Leaders only')).toBeInTheDocument()
+    expect(screen.getByText('KMZ · for Google Earth')).toBeInTheDocument()
+  })
+
   it('says the side is in Tracking once it is sent', async () => {
     stub([])
     renderAt('/plans/p1/map/player', { overview: { ...DEFAULT_OVERVIEW, myRole: 'player', facts: { ...DEFAULT_OVERVIEW.facts, status: 'InTracking' } } })

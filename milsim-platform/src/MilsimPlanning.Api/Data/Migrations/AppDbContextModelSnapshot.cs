@@ -644,6 +644,9 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Property<string>("Instructions")
                         .HasColumnType("text");
 
+                    b.Property<bool>("LeadersOnly")
+                        .HasColumnType("boolean");
+
                     b.Property<int>("Order")
                         .HasColumnType("integer");
 
