@@ -164,7 +164,7 @@ export function FactionSettingsPage() {
                           <MoreHorizontal size={16} aria-hidden />
                         </Button>
                         {menuFor === m.accountId && (
-                          <div role="menu" className="absolute right-4 top-full z-10 flex min-w-[200px] flex-col gap-1 rounded-[10px] border border-line bg-raised p-1 text-left shadow-lg">
+                          <div role="menu" className="absolute right-4 top-full z-10 flex min-w-[200px] flex-col gap-1 rounded-note border border-line bg-raised p-1 text-left shadow-lg">
                             {iAmOwner && (
                               <Button
                                 variant="ghost" role="menuitem"
@@ -244,7 +244,7 @@ export function FactionSettingsPage() {
         {data.invites.length > 0 && (
           <ul data-testid="pending-invites" className="flex flex-col gap-2">
             {data.invites.map((i) => (
-              <li key={i.id} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-raised px-3 py-2">
+              <li key={i.id} className="flex flex-wrap items-center justify-between gap-2 rounded-note bg-raised px-3 py-2">
                 <span className="text-[13.5px]">
                   {i.email} · waiting for an answer
                 </span>

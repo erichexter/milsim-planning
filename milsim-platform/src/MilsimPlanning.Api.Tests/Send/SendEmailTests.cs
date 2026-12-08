@@ -34,7 +34,7 @@ public class SendEmailTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
         (_f, _game, _owner, _planId, _side) = await NewAsync(null);
     }
 
-    public async Task DisposeAsync() => await _f.DisposeAsync();
+    public async Task DisposeAsync() => await SendFixture.DisposeSettledAsync(_f);
 
     private async Task<(PlanningApiFactory F, FakeTrackingGame G, Person Owner, Guid Plan, ReadySide Side)> NewAsync(Dictionary<string, string?>? extra)
     {
@@ -214,7 +214,7 @@ public class SendEmailTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
             g.GameIds().Should().BeEmpty();
             PlayerMails(f).Should().BeEmpty();
         }
-        finally { await f.DisposeAsync(); }
+        finally { await SendFixture.DisposeSettledAsync(f); }
     }
 
     // ── M1c review M7: confirmed players only ───────────────────────────────────────────────────

@@ -4,7 +4,7 @@ using MilsimPlanning.Api.Plans;
 
 namespace MilsimPlanning.Api.Controllers;
 
-/// <summary>The Danger zone (#1068, board S04): withdraw a side from Tracking, or delete an empty plan.</summary>
+/// <summary>The Danger zone (#1068, board S04): withdraw a side from Tracking, or delete a plan.</summary>
 [ApiController]
 [Route("api/plans/{planId:guid}")]
 [Authorize]
@@ -18,11 +18,14 @@ public sealed class WithdrawController(WithdrawService withdraw) : ControllerBas
     [HttpPost("withdraw")]
     public Task<WithdrawResult> Withdraw(Guid planId, WithdrawRequest body, CancellationToken ct) => withdraw.WithdrawAsync(planId, body, ct);
 
-    /// <summary>Deletes a plan that was never sent and has no players. The owner only.</summary>
+    /// <summary>
+    /// Deletes the plan and everything in it (#1126). The owner only. A side in Tracking is withdrawn first.
+    /// Needs the side's name in <c>confirmName</c>.
+    /// </summary>
     [HttpDelete("")]
-    public async Task<IActionResult> Delete(Guid planId, CancellationToken ct)
+    public async Task<IActionResult> Delete(Guid planId, [FromQuery] string? confirmName, CancellationToken ct)
     {
-        await withdraw.DeleteAsync(planId, ct);
+        await withdraw.DeleteAsync(planId, confirmName, ct);
         return NoContent();
     }
 }

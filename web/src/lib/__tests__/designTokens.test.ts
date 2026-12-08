@@ -88,4 +88,33 @@ describe('design tokens', () => {
 
     expect(unknown).toEqual([])
   })
+
+  /* Every radius class must name a DS1 radius token (#1118).
+   *
+   * Components wrote 8px as an arbitrary value or as Tailwind's own lg size. Tailwind then pruned
+   * the tokens nobody referenced, so changing --radius-card moved nothing and the DS1 page showed an
+   * empty Radius group. Only full and none are allowed besides the tokens: they are shapes, not sizes. */
+  it('every radius class names a radius token', () => {
+    const css = readFileSync(CSS, 'utf8')
+    const radii = new Set([...css.matchAll(/--radius-([a-z0-9-]+)\s*:/g)].map((m) => m[1]))
+    expect(radii.has('control')).toBe(true) // the file was read and the tokens are there
+
+    const files = sourceFiles(SRC)
+    const bad: string[] = []
+    /* A side prefix (t, bl, se...) is optional; the size after it is optional too, because a bare
+     * `rounded` is Tailwind's own 4px and bypasses the tokens just as rounded-[4px] does. */
+    const pattern = /(?<![\w-])rounded(?:-(?:[trblxy]|tl|tr|bl|br|s|e|ss|se|es|ee))?(?:-(\[[^\]]*\]|[a-z0-9]+))?(?![\w-])/g
+    for (const file of files) {
+      const text = readFileSync(file, 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, ' ')
+        .replace(/^\s*\/\/.*$/gm, ' ')
+      for (const m of text.matchAll(pattern)) {
+        const size = m[1]
+        if (size === 'full' || size === 'none') continue
+        if (size && radii.has(size)) continue
+        bad.push(`${file.replace(SRC, 'src')}: ${m[0]}`)
+      }
+    }
+    expect(bad).toEqual([])
+  })
 })

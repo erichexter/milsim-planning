@@ -52,7 +52,7 @@ public class SendScheduleTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlF
     public async Task DisposeAsync()
     {
         await _f.DbAsync(async db => await db.SendJobs.Where(j => j.State == SendJobState.Scheduled).ExecuteDeleteAsync());
-        await _f.DisposeAsync();
+        await SendFixture.DisposeSettledAsync(_f);
     }
 
     private string Route(string path = "") => $"api/plans/{_planId}/send{path}";

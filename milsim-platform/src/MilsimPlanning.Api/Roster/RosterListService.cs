@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Linq.Expressions;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using MilsimPlanning.Api.Auth;
@@ -22,7 +23,8 @@ public sealed class RosterListService(AppDbContext db, IPlanAccess access, ICurr
     private static bool MaySeeAnyEmail(PlanRole role) => role >= PlanRole.SquadLeader;
 
     public async Task<RosterPage> ListAsync(
-        Guid planId, string? tab, string? search, int page, int perPage, CancellationToken ct)
+        Guid planId, string? tab, string? search, int page, int perPage, CancellationToken ct,
+        string? sort = null, string? dir = null)
     {
         PlanRole role = await access.RequireAsync(planId, PlanRole.Player, ct);
         bool staffView = PlanAccess.IsStaff(role);
@@ -113,8 +115,7 @@ public sealed class RosterListService(AppDbContext db, IPlanAccess access, ICurr
         perPage = Math.Clamp(perPage, 1, 200);
         page = Math.Max(1, page);
 
-        var items = await rows
-            .OrderBy(p => p.Name)
+        var items = await Sorted(rows, planId, sort, dir == "desc", staffView)
             .Skip((page - 1) * perPage)
             .Take(perPage)
             .Select(p => new RosterRow(
@@ -147,6 +148,73 @@ public sealed class RosterListService(AppDbContext db, IPlanAccess access, ICurr
             .ToList();
 
         return new RosterPage(withRole, counts, matching, page, perPage, emails);
+    }
+
+    /// <summary>
+    /// R01 column sort (#1082, Review 2 Minor 24).
+    ///
+    /// <para>THE SERVER SORTS, NOT THE BROWSER. The roster comes 50 to a page, and a side has 300
+    /// and more. Sorting one page in the browser would show "A to Z" that is only A to Z of the
+    /// first 50 names.</para>
+    ///
+    /// <para>STABLE: every order ends on the name and then the row id. Two players with the same
+    /// team keep the same places on every load and on every page, so paging never skips or
+    /// repeats a row.</para>
+    ///
+    /// <para>EMPTY LAST: "Not assigned" and "—" go to the bottom in both directions. A leader who
+    /// sorts by unit wants the units, not 26 blanks at the top.</para>
+    /// </summary>
+    private IOrderedQueryable<EventPlayer> Sorted(
+        IQueryable<EventPlayer> rows, Guid planId, string? sort, bool desc, bool staffView)
+    {
+        IOrderedQueryable<EventPlayer> ordered;
+        switch (sort)
+        {
+            case "callsign":
+                ordered = rows.OrderBy(p => p.Callsign == null);
+                ordered = desc ? ordered.ThenByDescending(p => p.Callsign) : ordered.ThenBy(p => p.Callsign);
+                break;
+            case "team":
+                ordered = rows.OrderBy(p => p.TeamAffiliation == null);
+                ordered = desc ? ordered.ThenByDescending(p => p.TeamAffiliation) : ordered.ThenBy(p => p.TeamAffiliation);
+                break;
+            case "unit":
+                /* The order the leader gave the units on H01, not the alphabet: "10th Plt" must
+                 * not come before "2nd Plt". The squad comes after its platoon. */
+                ordered = rows.OrderBy(p => p.Platoon == null);
+                ordered = desc
+                    ? ordered.ThenByDescending(p => p.Platoon!.Order).ThenByDescending(p => p.Platoon!.Name)
+                             .ThenBy(p => p.Squad == null)
+                             .ThenByDescending(p => p.Squad!.Order).ThenByDescending(p => p.Squad!.Name)
+                    : ordered.ThenBy(p => p.Platoon!.Order).ThenBy(p => p.Platoon!.Name)
+                             .ThenBy(p => p.Squad == null)
+                             .ThenBy(p => p.Squad!.Order).ThenBy(p => p.Squad!.Name);
+                break;
+            case "role":
+                /* The role the column SHOWS: faction leader, co-leader, platoon leader, squad
+                 * leader, player. A staff row is ranked by its plan role, the same rule as
+                 * StaffOrUnitRole, so the sort agrees with what is printed. Ascending is the
+                 * chain of command from the top. */
+                Expression<Func<EventPlayer, int>> rank = p =>
+                    db.FactionStaff
+                        .Where(f => f.FactionPlanId == planId && f.AccountId == p.AccountId)
+                        .Select(f => (int?)(10 + (int)f.Role))
+                        .FirstOrDefault() ?? (int)p.UnitRole;
+                ordered = desc ? rows.OrderBy(rank) : rows.OrderByDescending(rank);
+                break;
+            /* STAFF ONLY. A player's view prints no email state, so a sort on it would hand them
+             * what the column hides: who has confirmed, read off the row order. A player who asks
+             * for it gets the plain name order. Ascending puts the unconfirmed first, because
+             * those are the rows a leader has to chase. */
+            case "email" when staffView:
+                ordered = desc ? rows.OrderBy(p => p.AccountId == null) : rows.OrderByDescending(p => p.AccountId == null);
+                break;
+            default:
+                return desc
+                    ? rows.OrderByDescending(p => p.Name).ThenByDescending(p => p.Id)
+                    : rows.OrderBy(p => p.Name).ThenBy(p => p.Id);
+        }
+        return ordered.ThenBy(p => p.Name).ThenBy(p => p.Id);
     }
 
     /// <summary>

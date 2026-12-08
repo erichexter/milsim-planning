@@ -94,7 +94,7 @@ export function JoinPage() {
               {view.invitedBy} invites you to join BLUFOR
             </p>
           )}
-          <h1 className="mt-2 border-l-4 border-ok pl-4 text-3xl font-bold text-fg sm:text-4xl">
+          <h1 className="mt-2 border-l-4 border-ok pl-4 text-3xl font-bold break-words text-fg sm:text-4xl">
             {view.sideName}
           </h1>
           <p className="mt-3 pl-4 text-sm text-muted sm:text-base">
@@ -111,7 +111,7 @@ export function JoinPage() {
         </div>
       </header>
 
-      <div className="mx-auto grid max-w-5xl gap-8 px-4 py-8 sm:px-8 lg:grid-cols-[1fr_380px]">
+      <div className="mx-auto grid max-w-5xl grid-cols-1 gap-8 px-4 py-8 sm:px-8 lg:grid-cols-[1fr_380px]">
         <div className="flex flex-col gap-8">
           {view.about && (
             <section>
@@ -123,7 +123,7 @@ export function JoinPage() {
           {view.cap !== null && (
             <section data-testid="places">
               <h2 className="text-lg font-semibold text-fg">{short} places</h2>
-              <div className="mt-2 rounded-lg border border-line bg-raised p-4">
+              <div className="mt-2 rounded-control border border-line bg-raised p-4">
                 <p className="font-medium text-fg">
                   {view.placesLeft} {view.placesLeft === 1 ? 'place' : 'places'} left on {short}
                 </p>
@@ -144,7 +144,7 @@ export function JoinPage() {
           {view.ticketUrl && (
             <section>
               <h2 className="text-lg font-semibold text-fg">Your ticket</h2>
-              <div className="mt-2 rounded-lg border border-line bg-raised p-4">
+              <div className="mt-2 rounded-control border border-line bg-raised p-4">
                 <p className="font-medium text-fg">Tickets: buy them from the event</p>
                 {/* SAYING THIS PLAINLY MATTERS. Somebody who joins a side and assumes they now
                     have a ticket arrives at a gate without one. */}
@@ -167,7 +167,7 @@ export function JoinPage() {
           </section>
         </div>
 
-        <aside className="rounded-lg border border-line bg-panel p-5" data-testid="join-form">
+        <aside className="rounded-control border border-line bg-panel p-5" data-testid="join-form">
           {/* NO "JOIN RAVEN" HEADING OVER "YOU JOINED RAVEN". Somebody already on the side,
               or waiting, is not being asked to sign up, and a sign-up heading above their own
               state reads as though the join did not take. */}

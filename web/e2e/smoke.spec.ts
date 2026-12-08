@@ -672,6 +672,102 @@ test.describe('P05 at 390', () => {
   })
 })
 
+/* The narrow phones (#1080, review 2 minor 23). 360 and 320 are the widths a small Android phone has.
+ * A page that scrolls sideways there hides part of itself, which is what "no clipping" rules out. The
+ * page is measured two ways: the document must not scroll sideways, and no card, stat or row may
+ * reach past the right edge of the window. The second check is the one that can fail on its own:
+ * a child that sticks out of an `overflow-x-hidden` ancestor leaves the document width unchanged. */
+for (const width of [360, 320]) {
+  test.describe(`narrow phone, ${width} wide`, () => {
+    test.use({ viewport: { width, height: 800 } })
+
+    const clipped = (page: Page) =>
+      page.evaluate(() => {
+        const edge = window.innerWidth
+        const out: string[] = []
+        for (const el of Array.from(document.querySelectorAll('main *'))) {
+          const r = (el as HTMLElement).getBoundingClientRect()
+          if (r.width > 0 && r.right > edge + 1) out.push(`${el.tagName.toLowerCase()}.${String((el as HTMLElement).className).slice(0, 40)} right=${Math.round(r.right)}`)
+        }
+        return { sideways: document.documentElement.scrollWidth > edge + 1, out: out.slice(0, 5) }
+      })
+
+    test('P02a: the join page fits', async ({ page, request }) => {
+      await signIn(page, BARON.email, BARON.password)
+      const slug = await page.evaluate(async () => {
+        const h = { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}` }
+        const plans = (await (await fetch('/plan/api/plans', { headers: h })).json()) as { lead: { id: string; sideName: string }[] }
+        const id = plans.lead.find((x) => x.sideName.includes('Raven'))?.id
+        const link = await fetch(`/plan/api/plans/${id}/recruiting/link`, { method: 'POST', headers: h })
+        return link.ok ? ((await link.json()) as { slug: string | null }).slug : null
+      })
+      expect(slug, 'Raven has a join link').toBeTruthy()
+      await page.evaluate(() => window.localStorage.clear())
+      await page.route('**/api/join/*', async (route) => {
+        const res = await route.fetch()
+        const body = await res.json()
+        body.sideName = 'TaskForceRavenNorthernExpeditionaryDetachment'
+        await route.fulfill({ response: res, json: body })
+      })
+      await page.goto(`/plan/join/${slug}`)
+      await expect(page.getByTestId('join-form-fields')).toBeVisible()
+      await expect(page.getByText('TaskForceRavenNorthernExpeditionaryDetachment').first(), 'the stretched name is on the page').toBeVisible()
+      const r = await clipped(page)
+      expect(r.sideways, `the join page scrolls sideways at ${width}`).toBe(false)
+      expect(r.out, `parts of the join page pass the right edge at ${width}`).toEqual([])
+      void request
+    })
+
+    test('P05: the player home fits', async ({ page }) => {
+      await signIn(page, BARON.email, BARON.password)
+      const planId = await page.evaluate(async () => {
+        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}` } })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? null
+      })
+      expect(planId, 'BARON leads Raven in the fixture').not.toBeNull()
+      /* The seed's names are short, so a page that clips long ones would pass on the seed alone. Stretch
+       * the reader's own answer: a long squad name, a long callsign and a long net name. */
+      await page.route('**/api/plans/*/my-home', async (route) => {
+        const res = await route.fetch()
+        const body = await res.json()
+        body.squadName = 'Second Squad of the Third Platoon'
+        body.squad = [{ callsign: 'WOLFHOUNDONESIX', name: 'Alexandria Montgomery-Featherstonehaugh', role: 'Rifleman', isMe: true, askedToMove: false }]
+        body.nets = [{ name: 'Longhaulcommandnetworkname', unitName: 'Third Platoon headquarters', primary: 'FRS 8', alternate: 'FRS 12' }]
+        await route.fulfill({ response: res, json: body })
+      })
+      await page.goto(`/plan/plans/${planId}/home`)
+      await expect(page.getByTestId('unit-card')).toBeVisible()
+      await expect(page.getByTestId('countdown')).toBeVisible()
+      await expect(page.getByTestId('squad').getByText('WOLFHOUNDONESIX').first(), 'the stretched answer is on the page').toBeVisible()
+      const r = await clipped(page)
+      expect(r.sideways, `the player home scrolls sideways at ${width}`).toBe(false)
+      expect(r.out, `parts of the player home pass the right edge at ${width}`).toEqual([])
+    })
+
+    test('the stat rows stack: the overview shows one card in a row', async ({ page }) => {
+      await signIn(page, BARON.email, BARON.password)
+      const planId = await page.evaluate(async () => {
+        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}` } })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? null
+      })
+      expect(planId, 'BARON leads Raven in the fixture').not.toBeNull()
+      await page.goto(`/plan/plans/${planId}`)
+      await expect(page.getByTestId('overview')).toBeVisible()
+      const tops = await page.getByTestId('stat-signed-up').evaluate((el) => {
+        const row = el.parentElement!
+        return Array.from(row.children).map((c) => Math.round(c.getBoundingClientRect().top))
+      })
+      expect(tops.length, 'the overview has its four stat cards').toBe(4)
+      // Stacked means every card starts lower than the one before. A two-up row repeats a top.
+      expect(new Set(tops).size, `the stat cards stack at ${width}`).toBe(4)
+      const r = await clipped(page)
+      expect(r.sideways, `the overview scrolls sideways at ${width}: ${JSON.stringify(r.out)}`).toBe(false)
+    })
+  })
+}
+
 /*
  * H01, the Units builder (#1020): a native drag moves a player between squads. The page uses HTML5
  * drag-and-drop; Playwright's dragTo does not drive HTML5 DnD reliably, so this dispatches the drag

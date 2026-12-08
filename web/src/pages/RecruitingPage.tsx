@@ -133,7 +133,7 @@ function LinkCard({ view, onOpen, busy }: { view: RecruitingView; onOpen: () => 
         )}
       </div>
 
-      <div className="flex items-center gap-2 rounded-[10px] border border-line bg-raised px-3 py-2">
+      <div className="flex items-center gap-2 rounded-note border border-line bg-raised px-3 py-2">
         <code data-testid="join-link" className="min-w-0 flex-1 truncate font-mono text-[13px]">
           {url}
         </code>
@@ -143,7 +143,7 @@ function LinkCard({ view, onOpen, busy }: { view: RecruitingView; onOpen: () => 
           aria-label="Copy the join link"
           /* A TOUCH TARGET, not just an icon (review 2, Minor 25; WCAG 2.2 2.5.8). 16 px of icon plus
              padding was 28 px square. 32 px with a mouse (the rule asks for 24), 44 px on a phone. */
-          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted hover:bg-raised hover:text-fg md:h-8 md:w-8"
+          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-chip text-muted hover:bg-raised hover:text-fg md:h-8 md:w-8"
         >
           {copied ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}
         </button>
@@ -183,7 +183,7 @@ function BringYourOwnRoster() {
       <ul className="flex flex-col gap-3">
         {rows.map(({ icon: Icon, title, hint }) => (
           <li key={title} className="flex items-start gap-3">
-            <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-raised text-muted">
+            <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-note bg-raised text-muted">
               <Icon size={17} aria-hidden />
             </span>
             <span className="min-w-0">

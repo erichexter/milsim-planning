@@ -43,7 +43,7 @@ public class ContractTests(Runs runs) : IClassFixture<Runs>
     [
         "meta", "game create", "unit create platoon", "unit create squad", "roster send", "unit rename",
         "map boundary", "map grid", "map base layer", "roster read", "points send", "zones send", "first order",
-        "walk-up join link", "read mine (G03)", "read game (G03)", "read roster (G05)", "read join codes (G05)",
+        "walk-up join link", "move start", "read game after move", "read join codes after move", "read mine (G03)", "read game (G03)", "read roster (G05)", "read join codes (G05)",
         "read units (G06)", "read map (G03)", "read points (G03)", "read zones (G03)",
         "member revoke", "read roster after revoke", "member unrevoke", "member unrevoke again", "read roster after unrevoke",
         "field move", "read roster after field move", "role re-import", "read roster after role re-import",
@@ -51,6 +51,7 @@ public class ContractTests(Runs runs) : IClassFixture<Runs>
         "update role by import: import", "read roster after update role by import",
         "update removal: revoke", "read roster after update removal",
         "update after removal: import", "read roster after update after removal",
+        "end game", "read game after end",
     ];
 
     public static TheoryData<string> CallNames() { var d = new TheoryData<string>(); foreach (string c in Calls) d.Add(c); return d; }
@@ -99,6 +100,32 @@ public class ContractTests(Runs runs) : IClassFixture<Runs>
             if (kind != "null" && realShape[path] != "null") realShape[path].Should().Be(kind, $"{fake.Route}: '{path}' has another JSON type in the fake");
         }
         // And the reverse for the fields Planning reads: covered by the Missing() check on both sides above.
+    }
+
+    [Fact]
+    public void Moving_the_start_moves_the_game_and_its_walk_up_code_on_both_servers()
+    {
+        foreach ((string who, List<Seen> run) in new[] { ("real", runs.Real), ("fake", runs.Fake) })
+        {
+            JsonElement moved = run.Single(s => s.Name == "move start").Body!.Value;
+            moved.GetProperty("startsAt").GetDateTimeOffset().Should().Be(Scenario.MovedStart, $"{who}: the PUT answer carries the new start");
+            run.Single(s => s.Name == "read game after move").Body!.Value.GetProperty("startsAt").GetDateTimeOffset()
+                .Should().Be(Scenario.MovedStart, $"{who}: a read after the PUT shows the new start");
+            JsonElement codes = run.Single(s => s.Name == "read join codes after move").Body!.Value;
+            codes.GetArrayLength().Should().Be(1);
+            codes[0].GetProperty("expiresAt").GetDateTimeOffset().Should().Be(Scenario.MovedStart.AddHours(24), $"{who}: the invite code runs to a day after the NEW start");
+            codes[0].GetProperty("usable").GetBoolean().Should().BeTrue($"{who}: the moved code still works");
+        }
+    }
+
+    [Fact]
+    public void Ending_the_game_answers_Ended_and_the_read_agrees_on_both_servers()
+    {
+        foreach ((string who, List<Seen> run) in new[] { ("real", runs.Real), ("fake", runs.Fake) })
+        {
+            run.Single(s => s.Name == "end game").Body!.Value.GetProperty("state").GetString().Should().Be("Ended", $"{who}: the end answer");
+            run.Single(s => s.Name == "read game after end").Body!.Value.GetProperty("state").GetString().Should().Be("Ended", $"{who}: a read after the end");
+        }
     }
 
     // ── #1310: what the answers SAY, not only their shape ───────────────────

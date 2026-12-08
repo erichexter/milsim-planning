@@ -49,7 +49,7 @@ export function MapPage() {
       <div className="flex items-start justify-between gap-4">
         <h1 className="m-0 text-[28px] font-bold">Map</h1>
         {/* MP3 (#1030, #1246): staff check what a player sees. */}
-        <Link to={`/plans/${planId}/map/player`} className="inline-flex items-center gap-2 rounded-lg border border-line px-3.5 py-2 text-[14px] font-semibold text-fg no-underline">
+        <Link to={`/plans/${planId}/map/player`} className="inline-flex items-center gap-2 rounded-control border border-line px-3.5 py-2 text-[14px] font-semibold text-fg no-underline">
           <Eye size={16} aria-hidden /> Player view
         </Link>
       </div>
@@ -82,7 +82,7 @@ export function MapPage() {
 function NoAo({ planId }: { planId: string }) {
   return (
     <Card className="mt-6 max-w-[432px] p-6" data-testid="no-ao">
-      <div className="flex h-[52px] w-[52px] items-center justify-center rounded-[12px] bg-raised text-muted">
+      <div className="flex h-[52px] w-[52px] items-center justify-center rounded-card bg-raised text-muted">
         <MapIcon size={26} aria-hidden />
       </div>
       <h2 className="mb-0 mt-5 text-[18px] font-bold">No AO yet</h2>
@@ -233,7 +233,7 @@ function AoPreview({ ring }: { ring: [number, number][] | null }) {
   const W = 560, H = 342
   const p = ring ? preview(ring, W, H) : null
   return (
-    <div className="self-start overflow-hidden rounded-[10px] border border-line bg-raised" data-testid="ao-preview">
+    <div className="self-start overflow-hidden rounded-note border border-line bg-raised" data-testid="ao-preview">
       <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full" role="img" aria-label="The AO over satellite imagery">
         {p?.tiles.map((t) => <image key={t.key} href={t.href} x={t.x} y={t.y} width={256} height={256} />)}
         {p && <polygon points={p.ring} fill="rgba(250, 204, 21, 0.08)" stroke="#FACC15" strokeWidth={3} strokeLinejoin="round" />}
@@ -249,6 +249,7 @@ function FilesAndLinks({ planId, short }: { planId: string; short: string }) {
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
   const [url, setUrl] = useState('')
+  const [leadersOnly, setLeadersOnly] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [uploading, setUploading] = useState<string | null>(null)
   const [over, setOver] = useState(false)
@@ -259,10 +260,11 @@ function FilesAndLinks({ planId, short }: { planId: string; short: string }) {
     e.preventDefault()
     setError(null)
     try {
-      await post(`/plans/${planId}/map-resources/external`, { externalUrl: url.trim(), friendlyName: name.trim() || null })
+      await post(`/plans/${planId}/map-resources/external`, { externalUrl: url.trim(), friendlyName: name.trim() || null, leadersOnly })
       setAdding(false)
       setName('')
       setUrl('')
+      setLeadersOnly(false)
       await refresh()
     } catch (err) {
       setError(errorText(err, 'The link did not save. Try again.'))
@@ -311,6 +313,18 @@ function FilesAndLinks({ planId, short }: { planId: string; short: string }) {
     }
   }
 
+  /* A new upload goes to the whole side, and the leader marks it here. The server never widens a
+   * replaced file on its own (MapResourceService), so this button is the only way back to everyone. */
+  async function setAudience(r: MapResource, leaders: boolean) {
+    setError(null)
+    try {
+      await put(`/plans/${planId}/map-resources/${r.id}/audience`, { leadersOnly: leaders })
+      await refresh()
+    } catch (err) {
+      setError(errorText(err, 'That did not save. Try again.'))
+    }
+  }
+
   function drop(e: DragEvent) {
     e.preventDefault()
     setOver(false)
@@ -327,9 +341,9 @@ function FilesAndLinks({ planId, short }: { planId: string; short: string }) {
         </Button>
       </div>
 
-      {/* MP1 draws a per-file "leaders only"; the build has no such audience (M7, #1248, Q24). */}
+      {/* MP1's per-file audience (M7, #1248, Q24). "Leaders only" is the player map's line: squad leaders and up. */}
       <p className="m-0 mt-1 text-[13.5px] text-muted" data-testid="files-audience">
-        Every player on {short} can see and open each file and link here. Do not add a private link.
+        Every player on {short} can see and open each file and link here, unless you mark it leaders only. Leaders only means squad leaders and up.
       </p>
 
       {adding && (
@@ -344,6 +358,10 @@ function FilesAndLinks({ planId, short }: { planId: string; short: string }) {
             <Button type="submit" disabled={!url.trim()}>
               Save link
             </Button>
+            <label className="flex items-center gap-2 text-[14px] md:col-span-3">
+              <input type="checkbox" checked={leadersOnly} onChange={(e) => setLeadersOnly(e.target.checked)} />
+              Leaders only (squad leaders and up)
+            </label>
           </form>
         </Card>
       )}
@@ -369,6 +387,10 @@ function FilesAndLinks({ planId, short }: { planId: string; short: string }) {
                     </div>
                     <div className="text-[12.5px] text-muted">{resourceLine(r)}</div>
                   </div>
+                  {r.leadersOnly && <Chip tone="amber">Leaders only</Chip>}
+                  <button type="button" className="text-[14px] font-semibold text-link" onClick={() => void setAudience(r, !r.leadersOnly)}>
+                    {r.leadersOnly ? 'Show to everyone' : 'Make leaders only'}
+                  </button>
                   <button type="button" className="text-[14px] font-semibold text-err" onClick={() => remove(r)}>
                     Remove
                   </button>
@@ -390,7 +412,7 @@ function FilesAndLinks({ planId, short }: { planId: string; short: string }) {
           onDragLeave={() => setOver(false)}
           onDrop={drop}
           className={cn(
-            'flex min-h-[180px] cursor-pointer flex-col items-center justify-center gap-2 rounded-[12px] border-2 border-dashed p-6 text-center',
+            'flex min-h-[180px] cursor-pointer flex-col items-center justify-center gap-2 rounded-card border-2 border-dashed p-6 text-center',
             over ? 'border-link bg-info-bg' : 'border-line',
           )}
           data-testid="dropzone"

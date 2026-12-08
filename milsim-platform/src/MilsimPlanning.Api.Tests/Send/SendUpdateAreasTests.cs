@@ -44,7 +44,7 @@ public class SendUpdateAreasTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
     }
 
     public Task InitializeAsync() => Task.CompletedTask;
-    public async Task DisposeAsync() { if (_f is not null) await _f.DisposeAsync(); }
+    public async Task DisposeAsync() { if (_f is not null) await SendFixture.DisposeSettledAsync(_f); }
 
     private string Api(string tail) => $"api/plans/{_planId}/send/{tail}";
 

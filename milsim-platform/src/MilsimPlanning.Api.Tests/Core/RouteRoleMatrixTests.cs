@@ -313,6 +313,8 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         ["POST api/plans/{planId:guid}/map-resources/{id:guid}/confirm"] = s =>
             new { r2Key = $"plans/{s.PlanId}/maps/{s.MapId}/m.pdf", contentType = "application/pdf", fileSizeBytes = 1024 },
         ["DELETE api/plans/{planId:guid}/map-resources/{id:guid}"] = _ => null,
+        // MP1 (#1248): staff only. A player who could flip it would open a leaders-only link to the side.
+        ["PUT api/plans/{planId:guid}/map-resources/{id:guid}/audience"] = _ => new { leadersOnly = true },
         ["POST api/plans/{planId:guid}/platoons"] = _ => new { name = "2nd Platoon", isCommandElement = false },
         ["PUT api/plans/{planId:guid}/platoons/{platoonId:guid}"] = _ => new { name = "Renamed Platoon" },
         ["DELETE api/plans/{planId:guid}/platoons/{platoonId:guid}"] = _ => null,

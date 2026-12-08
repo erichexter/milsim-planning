@@ -38,10 +38,30 @@ public static class Middleware
                 h["Cross-Origin-Opener-Policy"] = "same-origin";
                 if (ctx.Request.Path.StartsWithSegments("/api") || ctx.Request.Path.StartsWithSegments("/mcp"))
                     h.CacheControl = "no-store";
+                /* NO-TRANSFORM ON EVERY PAGE (#1109). Cloudflare puts its Web Analytics script into
+                 * the HTML it passes to a browser. The CSP above blocks that script, so each page
+                 * load logged one violation. Allowing the script would add a third-party origin
+                 * that runs, which this CSP exists to refuse. "no-transform" tells the proxy to
+                 * pass the page unchanged, so nothing is injected and the CSP stays strict.
+                 *
+                 * This runs when the response starts, after the static files, the fallback and
+                 * the join page have each set their own Cache-Control. So one rule covers all
+                 * HTML, and keeps the value each of them chose ("no-cache"). */
+                if (ctx.Response.ContentType?.StartsWith("text/html", StringComparison.OrdinalIgnoreCase) == true)
+                    h.CacheControl = WithNoTransform(h.CacheControl.ToString());
                 return Task.CompletedTask;
             });
             await next();
         });
+
+    /// <summary>Adds "no-transform" to a Cache-Control value, once, and keeps what was there.</summary>
+    public static string WithNoTransform(string cacheControl)
+    {
+        if (string.IsNullOrWhiteSpace(cacheControl)) return "no-transform";
+        bool present = cacheControl.Split(',', StringSplitOptions.TrimEntries)
+            .Any(d => d.Equals("no-transform", StringComparison.OrdinalIgnoreCase));
+        return present ? cacheControl : cacheControl + ", no-transform";
+    }
 
     /// <summary>A refusal the caller can act on, as the REST API and the MCP tools both answer it.</summary>
     public sealed record RefusalAnswer(int Status, string Reason, string Error, TimeSpan? RetryAfter);

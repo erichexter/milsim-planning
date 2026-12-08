@@ -66,7 +66,7 @@ export function PlayerMapPage() {
 
       <Card className="mt-4 border-ok bg-ok-bg p-4" data-testid="tracking-card">
         <div className="flex gap-3">
-          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-[8px] bg-bg text-ok">
+          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-control bg-bg text-ok">
             <MapIcon size={20} aria-hidden />
           </div>
           <div>
@@ -133,7 +133,7 @@ function FileList({ planId, files, failed }: { planId: string; files?: MapFile[]
               <Icon size={20} aria-hidden className="shrink-0 text-muted" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[15px] font-semibold">{f.friendlyName ?? 'Map'}</span>
-                <span className="block text-[13px] text-muted">{kind}</span>
+                <span className="block text-[13px] text-muted">{f.leadersOnly ? `${kind} · Leaders only` : kind}</span>
               </span>
               <ChevronRight size={18} aria-hidden className="text-muted" />
             </>

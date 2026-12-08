@@ -41,7 +41,7 @@ public class WithdrawTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtu
         _gameId = _game.GameIds().Single();
     }
 
-    public async Task DisposeAsync() => await _f.DisposeAsync();
+    public async Task DisposeAsync() => await SendFixture.DisposeSettledAsync(_f);
 
     private async Task WaitDoneAsync()
     {
@@ -75,7 +75,7 @@ public class WithdrawTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtu
         v.GetProperty("state").GetString().Should().Be("inTracking");
         v.GetProperty("canWithdraw").GetBoolean().Should().BeTrue();
         v.GetProperty("canDelete").GetBoolean().Should().BeFalse();
-        v.GetProperty("deleteBlockedReason").GetString().Should().Contain("Withdraw it instead");
+        v.GetProperty("deleteBlockedReason").GetString().Should().Contain("Withdraw it first");
         v.GetProperty("players").GetInt32().Should().BeGreaterThan(0);
         v.GetProperty("message").GetString().Should().Contain("Raven is withdrawn");
     }
@@ -281,7 +281,7 @@ public class WithdrawTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtu
     {
         (Person owner2, Guid empty) = await _f.NewPlanAsync();
         Person coLeader = await _f.NewCoLeaderAsync(empty);
-        HttpResponseMessage refused = await coLeader.Client.DeleteAsync($"api/plans/{empty}");
+        HttpResponseMessage refused = await coLeader.Client.DeleteAsync($"api/plans/{empty}?confirmName=Task%20Force%20Raven");
         refused.StatusCode.Should().BeOneOf(HttpStatusCode.Forbidden, HttpStatusCode.NotFound);
         (await _f.DbAsync(db => db.FactionPlans.AnyAsync(p => p.Id == empty))).Should().BeTrue("the co-leader was refused");
 
@@ -290,25 +290,41 @@ public class WithdrawTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtu
         (await coLeader.Client.GetAsync($"api/plans/{empty}/withdraw")).StatusCode.Should().Be(HttpStatusCode.OK);
         (await (await coLeader.Client.GetAsync($"api/plans/{empty}/withdraw")).JsonAsync()).GetProperty("canDelete").GetBoolean().Should().BeFalse("only the owner may");
 
-        (await owner2.Client.DeleteAsync($"api/plans/{empty}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await owner2.Client.DeleteAsync($"api/plans/{empty}?confirmName=Task%20Force%20Raven")).StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await _f.DbAsync(db => db.FactionPlans.AnyAsync(p => p.Id == empty))).Should().BeFalse();
     }
 
     [Fact]
-    public async Task A_plan_with_a_player_or_a_send_cannot_be_deleted()
+    public async Task A_plan_that_is_in_Tracking_cannot_be_deleted_until_it_is_withdrawn()
     {
-        // With a player (any state), not sent.
-        (Person owner2, Guid withPlayer) = await _f.NewPlanAsync();
-        await _f.AddRosterRowAsync(withPlayer, "alone@example.com");
-        HttpResponseMessage res = await owner2.Client.DeleteAsync($"api/plans/{withPlayer}");
-        res.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        (await res.ReasonAsync()).Should().Be("planNotEmpty");
-        (await _f.DbAsync(db => db.FactionPlans.AnyAsync(p => p.Id == withPlayer))).Should().BeTrue();
-
-        // Sent: the owner of the plan that was sent, even after the players are gone.
-        await _f.DbAsync(async db => { db.EventPlayers.RemoveRange(db.EventPlayers.Where(p => p.FactionPlanId == _planId)); await db.SaveChangesAsync(); return 0; });
-        HttpResponseMessage sent = await _owner.Client.DeleteAsync($"api/plans/{_planId}");
+        // In Tracking: refused, and nothing is lost. The owner is told to withdraw first.
+        HttpResponseMessage sent = await _owner.Client.DeleteAsync($"api/plans/{_planId}?confirmName=Raven");
         sent.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await sent.ReasonAsync()).Should().Be("cannotDelete");
+        (await sent.Content.ReadAsStringAsync()).Should().Contain("Withdraw");
         (await _f.DbAsync(db => db.FactionPlans.AnyAsync(p => p.Id == _planId))).Should().BeTrue();
+        (await _f.DbAsync(db => db.EventPlayers.CountAsync(p => p.FactionPlanId == _planId))).Should().BeGreaterThan(0);
+        _game.StateOf(_gameId).Should().NotBe("Ended", "a refused delete must not end the game");
+
+        // After the withdraw (the control): the same call goes through, roster and all, and the game stays in Tracking.
+        (await Withdraw(_owner)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await _owner.Client.DeleteAsync($"api/plans/{_planId}?confirmName=Raven")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await _f.DbAsync(db => db.FactionPlans.AnyAsync(p => p.Id == _planId))).Should().BeFalse();
+        (await _f.DbAsync(db => db.EventPlayers.CountAsync(p => p.FactionPlanId == _planId))).Should().Be(0);
+        _game.StateOf(_gameId).Should().Be("Ended", "Planning does not delete the game in Tracking");
+    }
+
+
+    [Fact]
+    public async Task Delete_needs_the_side_name_typed()
+    {
+        (Person owner2, Guid draft) = await _f.NewPlanAsync();
+        HttpResponseMessage none = await owner2.Client.DeleteAsync($"api/plans/{draft}");
+        none.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await none.ReasonAsync()).Should().Be("confirmName");
+        (await owner2.Client.DeleteAsync($"api/plans/{draft}?confirmName=Falcon")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await _f.DbAsync(db => db.FactionPlans.AnyAsync(p => p.Id == draft))).Should().BeTrue("a wrong name changes nothing");
+        // Control: the right name, in any case, deletes.
+        (await owner2.Client.DeleteAsync($"api/plans/{draft}?confirmName=task%20force%20RAVEN")).StatusCode.Should().Be(HttpStatusCode.NoContent);
     }
 }

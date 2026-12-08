@@ -35,7 +35,7 @@ public class SendCheckTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
         (_owner, _planId) = await _f.NewPlanAsync();
     }
 
-    public async Task DisposeAsync() => await _f.DisposeAsync();
+    public async Task DisposeAsync() => await SendFixture.DisposeSettledAsync(_f);
 
     private string Route(string path) => $"api/plans/{_planId}/{path}";
 
@@ -396,7 +396,7 @@ public class SendCheckTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
     [InlineData("not a link", "https://play.example.invalid/blufor")]
     public async Task A_missing_or_unsafe_store_link_blocks_the_send_and_nothing_is_built(string apple, string play)
     {
-        await _f.DisposeAsync();
+        await SendFixture.DisposeSettledAsync(_f);
         _f = new PlanningApiFactory(pg.ConnectionString, new Dictionary<string, string?> { ["Send:Enabled"] = "true", ["Send:AppStoreUrl"] = apple, ["Send:PlayStoreUrl"] = play });
         var game = new FakeTrackingGame();
         _f.TrackingApi.Game = game;

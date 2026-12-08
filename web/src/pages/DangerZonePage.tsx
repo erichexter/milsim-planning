@@ -11,7 +11,8 @@ import { del, get, post, type WithdrawResult, type WithdrawView } from '@/lib/ap
  *
  * Two actions, and both are hard to take back, so each one asks for the side's name before it does anything.
  * Withdraw ends the side's game in Tracking, and Tracking has no way to reopen a game: the dialog says so in
- * the same words as the board. Delete is for a plan that was never sent and has nobody on it. The server
+ * the same words as the board. Delete removes the whole plan (#1126), roster included, and only after a side that
+ * is in Tracking has been withdrawn. The server
  * decides what is allowed and says why; this page draws that and never works it out on its own.
  */
 export function DangerZonePage() {
@@ -80,7 +81,7 @@ export function DangerZonePage() {
         )}
         {v.state === 'notSent' && (
           <p className="m-0 text-[14.5px] text-muted">
-            {v.side} is not in BLUFOR Tracking yet, so there is no game to end. You can delete an empty plan below.
+            {v.side} is not in BLUFOR Tracking yet, so there is no game to end. You can delete the plan below.
           </p>
         )}
         {done && (
@@ -100,8 +101,8 @@ export function DangerZonePage() {
         </div>
         <p className="m-0 text-[13.5px] text-muted" data-testid="delete-reason">
           {v.canDelete
-            ? 'This plan was never sent and has no players. Deleting it removes it for good.'
-            : `Only before sending to Tracking and with no players left. ${v.deleteBlockedReason ?? ''}`}
+            ? `Removes the plan for good: ${v.players} ${v.players === 1 ? 'player' : 'players'} and everyone on the roster, units, briefing, maps, radio, announcements, activity and uploaded files. A side in Tracking must be withdrawn first. Its game in Tracking stays there. Backups of Planning age out after 14 days.`
+            : v.deleteBlockedReason ?? ''}
         </p>
       </Card>
 
@@ -149,7 +150,7 @@ function ConfirmDialog({
   const run = useMutation({
     mutationFn: async (): Promise<WithdrawResult | null> => {
       if (kind === 'delete') {
-        await del<void>(`/plans/${planId}`)
+        await del<void>(`/plans/${planId}?confirmName=${encodeURIComponent(typed.trim())}`)
         return null
       }
       return post<WithdrawResult>(`/plans/${planId}/withdraw`, { confirmName: typed.trim(), emailPlayers: email, message })
@@ -167,18 +168,18 @@ function ConfirmDialog({
         aria-modal="true"
         aria-labelledby="danger-title"
         data-testid="danger-dialog"
-        className="fixed left-1/2 top-1/2 z-40 max-h-[90vh] w-[calc(100vw-24px)] max-w-[560px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[14px] border border-err-line bg-raised p-5 md:p-6"
+        className="fixed left-1/2 top-1/2 z-40 max-h-[90vh] w-[calc(100vw-24px)] max-w-[560px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-dialog border border-err-line bg-raised p-5 md:p-6"
       >
         <div className="flex items-start justify-between gap-3">
           <h2 id="danger-title" className="m-0 text-[20px] font-bold">
             {withdraw ? `Withdraw ${view.side}?` : `Delete ${view.side}’s plan?`}
           </h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="rounded-[8px] p-1 text-muted hover:text-fg"><X size={20} aria-hidden /></button>
+          <button type="button" onClick={onClose} aria-label="Close" className="rounded-control p-1 text-muted hover:text-fg"><X size={20} aria-hidden /></button>
         </div>
         <Note tone="error" className="mt-3">
           {withdraw
             ? 'This cannot be undone. The game in BLUFOR Tracking ends, and Tracking cannot reopen it.'
-            : 'This cannot be undone. The plan is removed for good.'}
+            : 'This cannot be undone. The plan and everything in it is removed for good: the roster, the files and the records.'}
         </Note>
 
         {withdraw && (
@@ -195,7 +196,7 @@ function ConfirmDialog({
                   onChange={(e) => setMessage(e.target.value)}
                   rows={4}
                   maxLength={2000}
-                  className="rounded-[10px] border border-line bg-panel p-3 text-[14px] text-fg"
+                  className="rounded-note border border-line bg-panel p-3 text-[14px] text-fg"
                 />
               </label>
             )}
