@@ -126,7 +126,7 @@ export function FieldEventNewPage() {
               <select
                 aria-label="Last year's event" value={source.id}
                 onChange={(e) => { const s = list.find((x) => x.id === e.target.value); if (s) pick(s) }}
-                className="h-11 w-full max-w-[560px] rounded-lg border border-line bg-bg px-3 text-[15px]"
+                className="h-11 w-full max-w-[560px] rounded-control border border-control bg-ink px-3 text-[15px] text-fg"
               >
                 {list.map((s) => <option key={s.id} value={s.id}>{sourceLabel(s)}</option>)}
               </select>
@@ -180,7 +180,7 @@ function Choice({ checked, disabled, onPick, title, sub, children, testId }: {
   checked: boolean; disabled?: boolean; onPick: () => void; title: ReactNode; sub?: string; children?: ReactNode; testId: string
 }) {
   return (
-    <section data-testid={testId} className={cn('rounded-xl border bg-raised p-5', checked ? 'border-button border-2' : 'border-line', disabled && 'opacity-70')}>
+    <section data-testid={testId} className={cn('rounded-card border bg-raised p-5', checked ? 'border-button border-2' : 'border-line', disabled && 'opacity-70')}>
       <label className={cn('flex items-start gap-3', disabled ? 'cursor-default' : 'cursor-pointer')}>
         <input type="radio" name="start" checked={checked} disabled={disabled} onChange={onPick} className="mt-1 h-5 w-5 shrink-0 accent-[var(--color-link)]" />
         <span>
