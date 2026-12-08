@@ -22,6 +22,12 @@ public enum Fault
 
     /// <summary>Tracking knows the token and refuses the person: not in the game, or too low a role (#1292). The 401 of a dead token is <see cref="FakeTrackingGame.RevokedBearers"/>.</summary>
     Error403,
+
+    /// <summary>
+    /// Tracking APPLIES the write, but answers only after the client gave up waiting: a slow, loaded
+    /// Tracking (#1282). Unlike <see cref="DropAfter"/> this goes through the client's real timeout.
+    /// </summary>
+    Late,
 }
 
 /// <summary>
@@ -232,8 +238,33 @@ public sealed class FakeTrackingGame
     /// <summary>The caller is in none of the games (a co-leader added after the send, #1292): "mine" answers an empty list.</summary>
     public bool MineEmpty { get; set; }
 
-    public HttpResponseMessage Handle(string method, string path, string body, string? bearer = null)
+    /// <summary>
+    /// How long every call waits before Tracking reads it, as on a loaded machine (#1282). The flake in #1282
+    /// showed only when the send ran slowly, so a test can make it slow on purpose and on every run.
+    /// </summary>
+    public TimeSpan Latency { get; set; }
+
+    /// <summary>
+    /// The handler's way in: waits <see cref="Latency"/>, answers, and for a <see cref="Fault.Late"/> holds the
+    /// answer until the client's timeout cancels <paramref name="ct"/>. The cap only stops a test that set no timeout from hanging.
+    /// </summary>
+    public async Task<HttpResponseMessage> HandleAsync(string method, string path, string body, string? bearer, CancellationToken ct)
     {
+        if (Latency > TimeSpan.Zero) await Task.Delay(Latency, ct);
+        HttpResponseMessage answer = Handle(method, path, body, bearer, out bool late);
+        if (late)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(60), ct);
+            throw new InvalidOperationException("Fault.Late needs a client timeout under 60 s; the client waited for the answer.");
+        }
+        return answer;
+    }
+
+    public HttpResponseMessage Handle(string method, string path, string body, string? bearer = null) => Handle(method, path, body, bearer, out _);
+
+    private HttpResponseMessage Handle(string method, string path, string body, string? bearer, out bool late)
+    {
+        late = false;
         if (bearer is not null && RevokedBearers.Contains(bearer)) return new HttpResponseMessage(HttpStatusCode.Unauthorized);
         string route = RouteKey(method, path);
         lock (_gate)
@@ -249,6 +280,7 @@ public sealed class FakeTrackingGame
             if (fault == Fault.Error403) return Json(403, new { error = "forbidden" });
             HttpResponseMessage answer = Route(method, path, body);
             if (fault == Fault.DropAfter) throw new HttpRequestException("Connection dropped after Tracking applied it");
+            late = fault == Fault.Late;
             return answer;
         }
     }
