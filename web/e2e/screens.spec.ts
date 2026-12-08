@@ -402,15 +402,22 @@ for (const { w, h } of WIDTHS) {
       await shot(page, 'S03', w)
     })
 
-    /* S04 (#1068), the Danger zone. The board draws a side that is IN TRACKING, and the dev seed has none (the
-     * dev Tracking is a stand-in for sign-in only, so it cannot take a send). So this asks the server what
-     * state the side is in and fails by name if it is not "inTracking": a shot of "not in Tracking yet" filed
-     * against this board would be a different screen. Put the side there first, in the dev database:
-     *   UPDATE "FactionPlans" SET "Status" = 2 WHERE "SideName" LIKE '%Raven%';
-     * The shot only reads; it never presses Withdraw. */
+    /* S04 (#1068), the Danger zone. The board draws a side that is IN TRACKING, and the dev seed has none. So
+     * this puts Raven there with the dev-only /api/dev/game-day route (state=changes: a finished send, the
+     * plan's date not moved) and takes it out again in `finally` (#1191). It still fails by name if the side
+     * is not "inTracking": a shot of "not in Tracking yet" filed against this board would be a different
+     * screen. The shot only reads; it never presses Withdraw. */
     test('S04 danger zone', async ({ page }) => {
       test.skip(!wanted('S04'), 'not in SHOTS_BOARDS')
       await signIn(page)
+      try {
+        await devState(page, 'changes')
+        await s04(page)
+      } finally {
+        await devState(page, null)
+      }
+    })
+    async function s04(page: Page): Promise<void> {
       await page.goto('/plan/plans')
       const planId = await page.evaluate(async () => {
         const token = window.localStorage.getItem('fc_token')
@@ -428,7 +435,7 @@ for (const { w, h } of WIDTHS) {
       ).toBeVisible()
       await expect(page.getByTestId('delete-card').getByRole('button', { name: /delete plan/i })).toBeDisabled()
       await shot(page, 'S04', w)
-    })
+    }
 
     /* E04 recruiting (#1003). BARON leads Raven, so this signs in as him and walks to the side's
      * Recruiting page the way a leader does. The plan sidebar is #1009's, so this shoots the
@@ -1271,7 +1278,11 @@ for (const { w, h } of WIDTHS) {
         await devState(page, 'ready')
         const planId = await giveRavenACheck(page)
         await page.goto(`/plan/plans/${planId}/send`)
-        await expect(page.getByTestId('continue')).toBeEnabled()
+        await expect(page.getByTestId('check')).toBeVisible()
+        /* NAME THE ROW THAT BLOCKS (#1191). "continue is disabled" did not say that the store-links row was red. */
+        const blocking = await page.locator('[data-testid^="row-"]').evaluateAll((rows) =>
+          rows.filter((r) => r.getAttribute('data-state') !== 'ok').map((r) => `${r.getAttribute('data-testid')}=${r.getAttribute('data-state')}: ${(r.textContent ?? '').slice(0, 80)}`))
+        await expect(page.getByTestId('continue'), `rows not ok: ${blocking.join(' | ')}`).toBeEnabled()
         await page.getByTestId('continue').click()
         await expect(page.getByTestId('confirm-dialog')).toBeVisible()
         await shotDialog(page, 'G02', w, 'confirm-dialog')
