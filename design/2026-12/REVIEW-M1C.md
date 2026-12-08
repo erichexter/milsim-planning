@@ -282,3 +282,101 @@ none of the three is deployed (M11).
 5. M9: revoke at game end.
 6. M11: run the contract suite against a real Tracking build. Deploy T2, T3 and T7 with Hex's OK.
 7. A retest of the changed screens with one real send, not the dev seed.
+
+---
+
+## 8. Re-check after the fixes (2026-12-08, #1063)
+
+Checked on `master` at `fc2d10d`. Build lane T did this check. Lane T did not build M1c and did not write sections 1 to 7.
+
+### 8.1 Every Blocker and Major has a merged fix
+
+| Finding | Issue | Fix PR | Status |
+|---|---|---|---|
+| B1 deploy cannot send | #1267 | #1276 | Fixed on master. Key folder bound, `Send__Enabled` set, health is red with no key folder. Not deployed (see 8.4). |
+| B2 nobody can be a leader | #1247 | #1256 | Fixed. Staff set squad and platoon leaders through the API and MCP. |
+| M1 first send skips the briefing | #1249 | #1260 | Fixed. The first send carries the marked sections and their files. |
+| M2 a second send makes a second game | #1268 | #1277 | Fixed. 409 `alreadySent` after a done send, 409 `planEnded` after a withdraw. |
+| M3 a co-leader is lowered | #1269 | #1278 | Fixed. Co-leader rows go through `MergeRoster` and keep role, callsign and unit. |
+| M4 a stopped send locks the side | #1268 | #1277 | Fixed. The owner can cancel a stopped send whose sender left the staff. |
+| M5 `/plan/plan/` links | #1270 | #1279 | Fixed. One helper, `Infrastructure/PublicUrls.cs`, tested with the deploy value. |
+| M6 walk-up code thrown away | #1271 | #1280 | Fixed. The join link is kept sealed and G03 shows it. |
+| M7 mail to unconfirmed people | #1272 | #1281 | Fixed. Only confirmed players get mail. A resend to an unconfirmed player gets 409. |
+| M8 no app mail by default | #1272 | #1281 | Fixed. G01 lists squads with no tracker before the send. A late mark offers the app mail. |
+| M9 token not revoked at game end | #1273 | #1283 | Fixed. The next sign-in queues a revoke when the plan is Ended or its end date has passed. |
+| M10 check passes with no store links | #1274 | #1284 | Fixed. A required G01 row. G04 says how many players were emailed. |
+| M11 no test against real Tracking | #1306 | #1307 | Partly. The contract suite runs against a real Tracking build. T2, T3 and T7 are not deployed (see 8.3). |
+
+### 8.2 Each fix bites
+
+Method: I broke the fixes for B1 to M10 on purpose in one working tree. Then I ran the regression test of each fix. I did not commit the broken code.
+
+| Finding | Code broken on purpose | Test that went red |
+|---|---|---|
+| B1 | `HealthController`: `keysOk` always true | `SenderTokenTests.Health_is_red_when_production_requires_keys_and_there_is_no_folder`, `…Health_is_green_with_a_writable_key_folder_and_red_when_the_folder_cannot_be_written` |
+| B2 | `HierarchyService`: save `UnitRole.Player`, not the role asked for | `UnitRoleTests.A_squad_leader_made_through_the_API_gets_a_leaders_rights`, `…A_platoon_leader_made_through_the_API_is_sent_as_PlatoonLeader` |
+| M1 | `SendJobExecutor`: skip the briefing on a first send (the old code) | `HandoffContractTests.The_first_send_carries_the_marked_briefing_and_its_files_and_names_the_version` |
+| M2 | `SendJobService.StartAsync`: no `planEnded` or `alreadySent` check | `SendJobTests.A_second_send_is_refused_after_the_side_is_in_Tracking_and_makes_no_second_game`, `…A_withdrawn_side_cannot_be_sent_again_and_no_ended_game_is_adopted` |
+| M3 | `SendJobExecutor`: `keepNameAndUnitOnHigherRole: false` for co-leaders | `SendMergeTests.A_co_leader_who_is_higher_in_the_owned_game_keeps_role_callsign_and_unit` |
+| M4 | `SendJobService.StrandedAsync`: always null | `SendJobTests.A_stopped_send_whose_sender_left_the_staff_is_cancelled_by_the_owner_and_the_side_can_send_again` |
+| M5 | `PublicUrls.PlanPage`: add `/plan` again | `PublicUrlsTests.The_plan_page_and_join_page_have_one_plan_prefix_with_the_deploy_value` |
+| M6 | `SendJobExecutor`: keep no join link | `TrackingStatusTests.The_walk_up_code_shows_its_use_expiry_and_the_join_link_the_send_kept` |
+| M7 | `PlayerEmailService`: no confirmed-only filter | `SendEmailTests.A_person_whose_email_is_not_confirmed_is_in_the_game_but_gets_no_mail_and_a_confirmed_one_does` |
+| M8 | `TrackingRunnersService`: no G01 coverage | `TrackingRunnersTests.G01_can_list_the_squads_with_no_tracker_and_the_confirmed_people_to_mark_before_any_send` |
+| M9 | `SenderTokenService`: do not call `QueueEndedGamesAsync` | `SenderTokenTests.A_game_whose_end_date_has_passed_loses_the_senders_token_at_their_next_sign_in`, `…A_side_marked_Ended_loses_the_senders_token_even_without_an_end_date` |
+| M10 | `SendCheckService.StoreLinksRow`: always ok | `SendEmailTests.Without_the_store_links_the_send_is_refused_before_it_makes_a_game`, `SendCheckTests.A_missing_or_unsafe_store_link_blocks_the_send_and_nothing_is_built` (5 cases) |
+
+With the breaks: 21 of 21 tests failed. On clean `master`: 21 passed. One limit: all breaks were in one tree, so a test could go red from a break that is not its own. Each test is in a different service from the other breaks, so I think this is not the case.
+
+I did not break M11. The suite is in `MilsimPlanning.TrackingContract.Tests`. Its workflow `tracking-contract.yml` is green on master (`5f914ce`, 2026-12-08).
+
+### 8.3 Milestone issues
+
+#1048 to #1058 are closed. #1054 was closed after the audit on `1db5442`. All 11 fix issues (#1247, #1249, #1267 to #1274, #1306) are closed. Four issues stay open, each for a reason a lane cannot remove:
+
+| Issue | What is left | Owner |
+|---|---|---|
+| #1059 G09 contract test | The real-Tracking suite exists (#1307). The manual checks on a 1.0.2 and a 1.0.3 phone app are not recorded. No G09 shot (G09 is an API map, not a screen). | A tester with a phone |
+| #1060 T7 help page | Not deployed in Tracking. The first order is still plain text (`TrackingSendPlan.cs:12`): it does not link the help page. | Hex (deploy OK); a lane for the link |
+| #1061 T3 Planning link | Merged in airsoft-app #44. Not deployed. Planning's link is right since #1279. | Hex (deploy OK) |
+| #1062 T2 end time | Merged in airsoft-app #43. Not deployed. Planning sends the fields only when `/meta` lists them. | Hex (deploy OK) |
+
+### 8.4 Production
+
+Production still runs the go-live release (see `reviews/m0-review.md`, MA1 and MA2). So B1's fix and every other fix above are on master only. Sending stays off in production until the next release with Hex's OK. After that release, check that health reports `keys: ok`.
+
+### 8.5 Tracking compat
+
+The fix PRs in 8.1 change nothing in `airsoft-app`. #1307 reads a pinned Tracking build and does not change it. The seven rules have nothing new to check.
+
+### 8.6 Screenshots of every M1c board
+
+The shots are in `design/2026-12/m1c-screens/`: G01, G01R (the "Who runs Tracking" row), G02, G02B, G03 and G04, each at 1440 and 390. I took them with the harness (`pnpm shots`) against a local stack of `fc2d10d`. All 12 harness tests passed. G04 had no shot before (m6). G09 is an API map and has no screen.
+
+I held each shot next to its board. Differences:
+
+| Board | Difference | Status |
+|---|---|---|
+| G01 | The preview has no "Event briefing" row. Since #1260 the first send carries the briefing, so the preview leaves out a part that is sent. The class comment (`SendCheckService.cs:63-65`) still says the briefing is left out. | New. Minor (m12). Was n3. |
+| G01 | "The end time and the time zone stay in Planning" is static. | Known: m1. |
+| G01 | No "Squads with no tracker yet" block. It shows only when a squad in Planning has no leader or tracker, and this seed did not bring it up. `SendPage.test.tsx` and `TrackingRunnersTests` cover it. | Not seen on screen. |
+| G02 | No help link, no pack size, no player count. | Known: m3. |
+| G02B | The status chip says "SENDING" for a send on hold. | Known: m5. |
+| G03 | "No walk-up code is live". The harness puts Raven in Tracking from the database, not by a real send, so there is no sealed link. `TrackingPage.test.tsx` covers the link (M6). | Not a defect of the build. |
+| G03 | No "Remind players to download the map" card. The chip above "IN TRACKING" says "RECRUITING". | Known: m2, m5. |
+| G04 | "The invites and the first order go out when every part is in". The first order goes before the emails. | Known: n1. |
+
+No difference is a Blocker or a Major. No shot shows leaders-only data. I looked at every 1440 shot, and at G02B, G03 and G04 at 390. In those three, the text fits the width.
+
+### 8.7 Where this file is
+
+The issue names `design/2026-12/reviews/m1c-review.md`. The review was merged as `design/2026-12/REVIEW-M1C.md` in #1266, next to the other milestone reviews. I kept it here, as the M1a re-check did.
+
+### 8.8 Gate criteria (#1063)
+
+- [x] The reviewer is a different session from the builders.
+- [x] This file lists Blockers, Majors, Minors and Nits with issue numbers and file:line evidence.
+- [ ] Every Blocker and Major fixed: B1 to M10 are fixed on master, and each fix bites (8.2). M11 is partly open: T2, T3 and T7 need a deploy with Hex's OK, and #1060 needs the first-order link.
+- [ ] All milestone issues closed or moved: #1059 to #1062 are open, each with its reason (8.3).
+- [x] Screenshots of every M1c board at 1440 and 390, checked against the boards (8.6).
+- [x] Tracking compat: no fix PR changes Tracking (8.5).
