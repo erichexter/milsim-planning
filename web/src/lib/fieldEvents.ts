@@ -60,7 +60,7 @@ export function hoursLine(start: string | null, end: string | null): string | nu
 }
 
 const QUESTION_LABEL: Record<string, string> = {
-  name: 'name', callsign: 'callsign', team: 'team', playWith: 'play-with', emergencyContact: 'emergency contact',
+  name: 'name', callsign: 'callsign', team: 'team', playWith: 'play-with',
 }
 
 /** K01's "Kept" rows, said in the organizer's words. Each row says only what this copy really brings. */

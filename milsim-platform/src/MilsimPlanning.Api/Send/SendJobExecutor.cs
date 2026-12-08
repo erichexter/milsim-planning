@@ -516,7 +516,10 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
         if (!url.StartsWith(TrackingCaps.PlanningUrlPrefix, StringComparison.Ordinal)) return null;
         string side = (r.Plan.ShortName ?? r.Plan.SideName).Trim();
         string eventName = r.Plan.EventName.Trim();
-        return new TrackingPlanningLink(r.Plan.Id, url,
+        /* THE EVENT ID IS SHARED BY BOTH SIDES (M3 review M1). Tracking's Games list groups by it (G10). Two sides of one
+         * field event are two plans with two ids, so the plan id would leave every group with one game. A path A plan
+         * has no field event and keeps its own id. The URL stays the side's own plan page, which that side can open. */
+        return new TrackingPlanningLink(r.Plan.FieldEventId ?? r.Plan.Id, url,
             side[..Math.Min(side.Length, TrackingCaps.PlanningSideMax)], eventName[..Math.Min(eventName.Length, TrackingCaps.PlanningEventNameMax)]);
     }
 

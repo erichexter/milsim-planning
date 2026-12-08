@@ -1395,9 +1395,12 @@ test('K00: add a field, set its rules, add staff and hand the field over', async
   await page.getByRole('button', { name: 'Continue' }).click()
   await expect(page).not.toHaveURL(/welcome/)
 
-  // The way in is the account menu.
+  // A new owner has no field, so the account menu has no "Your fields". The first field starts where plans start.
   await page.getByRole('button', { name: 'Account menu' }).click()
-  await page.getByRole('menuitem', { name: 'Your fields' }).click()
+  await expect(page.getByRole('menuitem', { name: 'Your fields' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await page.goto('/plan/plans/new')
+  await page.getByRole('link', { name: 'Start with your field' }).click()
   await page.getByLabel('Field name').fill('Cedar Hill Airsoft')
   await page.getByLabel('Where it is').fill('Bastrop, TX')
   await page.getByRole('button', { name: 'Add the field' }).click()
@@ -1448,8 +1451,12 @@ test('K01: year two from a copy of last year, timed', async ({ page }) => {
   await page.getByLabel('Name').fill('Dee Marsh')
   await page.getByRole('button', { name: 'Continue' }).click()
   await expect(page).not.toHaveURL(/welcome/)
+  // A new owner has no field, so the account menu has no "Your fields". The first field starts where plans start.
   await page.getByRole('button', { name: 'Account menu' }).click()
-  await page.getByRole('menuitem', { name: 'Your fields' }).click()
+  await expect(page.getByRole('menuitem', { name: 'Your fields' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await page.goto('/plan/plans/new')
+  await page.getByRole('link', { name: 'Start with your field' }).click()
   await page.getByLabel('Field name').fill('Cedar Hill Airsoft')
   await page.getByLabel('Where it is').fill('Bastrop, TX')
   await page.getByRole('button', { name: 'Add the field' }).click()
@@ -1588,7 +1595,6 @@ test('K03: sign-up with no account, the field picks the side, and play with link
     await page.getByLabel(/^Name/).fill(name)
     await page.getByLabel(/^Callsign/).fill(callsign)
     if (playWith) await page.getByLabel('Play with (optional)').fill(playWith)
-    await page.getByLabel(/^Emergency contact/).fill('Pat Ruiz 512-555-0100')
     await page.getByRole('button', { name: 'Continue: confirm my email' }).click()
     await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
     let code = ''

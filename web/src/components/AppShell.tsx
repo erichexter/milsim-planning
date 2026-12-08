@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bell, ChevronDown, ChevronsUpDown, LayoutList, LifeBuoy, LogOut, MapPin, Settings } from 'lucide-react'
 import { BluforMark } from './ui'
 import { OfflineBanner } from './OfflineBanner'
 import { useAccount } from '@/hooks/useAccount'
 import { useSession } from '@/hooks/useSession'
+import { get, type MyField } from '@/lib/api'
 import { clearSession, lastEmail } from '@/lib/session'
 import { cn, initials } from '@/lib/utils'
 
@@ -89,6 +90,11 @@ function UserMenu() {
   }, [open])
 
   const a = account.data
+  /* "Your fields" is for a person on some field's staff (M3 review M3). A path A leader or a plain player never sees
+   * it, so path B changes no path A screen. Same query key as the Fields page, so the list is read once. A failed
+   * read hides the item: the page is still reachable by its address. */
+  const fields = useQuery({ queryKey: ['fields'], queryFn: () => get<MyField[]>('/fields'), staleTime: 60_000, retry: false })
+  const runsAField = (fields.data?.length ?? 0) > 0
   const label = a ? (a.displayName?.trim().split(/\s+/)[0] ?? a.email.split('@')[0]) : '…'
 
   const signOut = () => {
@@ -134,9 +140,11 @@ function UserMenu() {
           <Link role="menuitem" to="/help" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-control px-3 py-2 text-fg no-underline hover:bg-raised md:hidden">
             <LifeBuoy size={16} aria-hidden /> Help
           </Link>
-          <Link role="menuitem" to="/fields" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-control px-3 py-2 text-fg no-underline hover:bg-raised">
-            <MapPin size={16} aria-hidden /> Your fields
-          </Link>
+          {runsAField && (
+            <Link role="menuitem" to="/fields" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-control px-3 py-2 text-fg no-underline hover:bg-raised">
+              <MapPin size={16} aria-hidden /> Your fields
+            </Link>
+          )}
           <Link role="menuitem" to="/settings/account" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-control px-3 py-2 text-fg no-underline hover:bg-raised">
             <Settings size={16} aria-hidden /> Account settings
           </Link>

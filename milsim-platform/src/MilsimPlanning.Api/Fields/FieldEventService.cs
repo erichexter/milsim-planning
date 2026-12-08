@@ -42,7 +42,7 @@ public sealed class FieldEventService(AppDbContext db, ICurrentUser me, IPlanAcc
     TimeProvider clock, FieldService fields)
 {
     /// <summary>The questions a sign-up page can ask, in K03's order. Name is always asked.</summary>
-    public static readonly string[] QuestionKeys = ["name", "callsign", "team", "playWith", "emergencyContact"];
+    public static readonly string[] QuestionKeys = ["name", "callsign", "team", "playWith"];
 
     /// <summary>K01's template: two sides, 5 hours, the K03 questions.</summary>
     private static readonly TimeOnly TemplateStart = new(10, 0), TemplateEnd = new(15, 0);
@@ -157,7 +157,7 @@ public sealed class FieldEventService(AppDbContext db, ICurrentUser me, IPlanAcc
         ev.StartsAtTime = body.StartsAtTime ?? source.StartsAtTime;
         ev.EndsAtTime = body.EndsAtTime ?? source.EndsAtTime;
         ev.TimeZone = zone ?? source.TimeZone;
-        ev.SignUpQuestions = [.. source.SignUpQuestions];
+        ev.SignUpQuestions = [.. source.SignUpQuestions.Where(QuestionKeys.Contains)];
         ev.CopiedFromId = source.Id;
 
         var plans = new List<FactionPlan>();

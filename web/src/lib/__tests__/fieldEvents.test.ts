@@ -27,7 +27,7 @@ describe('waiverLabel', () => {
 const src: FieldEventSource = {
   id: 's', name: 'Cedar Hill Winter Op', startsOn: '2026-01-17', startsAtTime: '10:00:00', endsAtTime: '15:00:00',
   timeZone: 'America/Chicago', players: 104, sides: [{ name: 'BLUFOR', cap: 60 }, { name: 'OPFOR', cap: 60 }],
-  questions: ['name', 'callsign', 'playWith', 'emergencyContact'], suggestedName: 'Cedar Hill Winter Op',
+  questions: ['name', 'callsign', 'playWith'], suggestedName: 'Cedar Hill Winter Op',
 }
 
 describe('K01 copy last year (#1088)', () => {
@@ -48,7 +48,7 @@ describe('K01 copy last year (#1088)', () => {
       'from the field page: AO, FPS limits, waiver link',
       'BLUFOR and OPFOR, 60 places each, you assign or auto-balance',
       "last year's text; dates updated for you",
-      'name, callsign, play-with, emergency contact',
+      'name, callsign, play-with',
     ])
   })
   it('does not claim equal places when the caps differ', () => {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { Button, Field, Input, Note } from '@/components/ui'
 import { useDraft } from '@/hooks/useUnsavedChanges'
 import {
@@ -91,6 +91,12 @@ export function PlanStepEventPage() {
       <h1 className="mt-1 text-[28px] font-bold leading-tight tracking-tight">
         Which event is your side playing?
       </h1>
+
+      {/* The way in to path B for a person with no field yet. The account menu shows "Your fields" only to field
+        * staff (M3 review M3), so this is where a first field starts. */}
+      <p data-testid="run-a-field" className="mb-0 mt-2 text-[14px] text-muted">
+        Run a small field? <Link to="/fields" className="font-semibold text-link">Start with your field</Link>
+      </p>
 
       <Stepper current={0} />
 

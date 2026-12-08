@@ -19,7 +19,7 @@ describe('K03 sign-up helpers (#1090)', () => {
   })
 
   it('sends only the questions the organizer asks, trimmed', () => {
-    const d = { name: ' Dana ', callsign: ' VIPER ', team: 'x', playWith: ' KITE ', emergencyContact: 'Pat' }
+    const d = { name: ' Dana ', callsign: ' VIPER ', team: 'x', playWith: ' KITE ' }
     expect(signUpBody(d, ['name', 'callsign', 'playWith'])).toEqual({ name: 'Dana', callsign: 'VIPER', playWith: 'KITE' })
   })
 

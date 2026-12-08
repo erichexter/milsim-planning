@@ -22,7 +22,7 @@ export interface SignUpPageView {
   questions: string[]
 }
 export interface MySignUp { status: 'none' | 'signedUp'; planId: string | null; callsign: string | null }
-export interface SignUpDetails { name: string; callsign: string; team: string; playWith: string; emergencyContact: string }
+export interface SignUpDetails { name: string; callsign: string; team: string; playWith: string }
 export interface SignUpDone { planId: string; alreadyOnTheList: boolean }
 
 /** The page's own path. The organizer copies it from K02; last year's players get it by email. */
@@ -63,7 +63,6 @@ export function signUpBody(d: SignUpDetails, questions: string[]): Partial<SignU
     ...(asks('callsign') ? { callsign: d.callsign.trim() } : {}),
     ...(asks('team') ? { team: d.team.trim() } : {}),
     ...(asks('playWith') ? { playWith: d.playWith.trim() } : {}),
-    ...(asks('emergencyContact') ? { emergencyContact: d.emergencyContact.trim() } : {}),
   }
 }
 

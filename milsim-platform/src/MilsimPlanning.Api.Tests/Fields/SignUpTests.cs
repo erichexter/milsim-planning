@@ -64,7 +64,7 @@ public class SignUpTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture
     }
 
     private static object Form(string name, string callsign, string? playWith = null) =>
-        new { name, callsign, team = "", playWith, emergencyContact = "Pat Ruiz 512-555-0100" };
+        new { name, callsign, team = "", playWith };
 
     private static string Page(Guid eventId) => $"api/sign-up/{eventId}";
 
@@ -145,7 +145,6 @@ public class SignUpTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture
         EventPlayer benRow = await _f.DbAsync(db => db.EventPlayers.AsNoTracking().SingleAsync(p => p.Email == ben.Email.ToLowerInvariant()));
         benRow.PlayWith.Should().Be("ana");
         benRow.AccountId.Should().Be(ben.Id);
-        benRow.EmergencyContact.Should().Be("Pat Ruiz 512-555-0100");
         benRow.ImportSource.Should().Be("Sign-up page");
 
         // K02's auto-balance keeps the pair together.
@@ -235,7 +234,7 @@ public class SignUpTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture
         Ev ev = await EventAsync();
         Person p = await ConfirmedAsync();
         // A client that sends a waiver answer anyway: it is not read, and nothing about a waiver lands on the row.
-        (await p.Client.PostAsJsonAsync(Page(ev.EventId), new { name = "W", callsign = "W1", emergencyContact = "X 1", waiverAccepted = true }))
+        (await p.Client.PostAsJsonAsync(Page(ev.EventId), new { name = "W", callsign = "W1", waiverAccepted = true }))
             .StatusCode.Should().Be(HttpStatusCode.OK);
         typeof(MilsimPlanning.Api.Fields.SignUpRequest).GetProperties().Select(x => x.Name)
             .Should().NotContain(n => n.Contains("Waiver", StringComparison.OrdinalIgnoreCase));
@@ -243,24 +242,6 @@ public class SignUpTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture
             .Should().NotContain(n => n.Contains("Waiver", StringComparison.OrdinalIgnoreCase));
         // Control: the reflection reads real properties.
         typeof(MilsimPlanning.Api.Fields.SignUpRequest).GetProperties().Select(x => x.Name).Should().Contain("PlayWith");
-    }
-
-    [Fact]
-    public async Task The_emergency_contact_never_reaches_a_player_on_the_side()
-    {
-        Ev ev = await EventAsync();
-        Person ana = await ConfirmedAsync();
-        (await ana.Client.PostAsJsonAsync(Page(ev.EventId), Form("Ana Diaz", "ANA"))).EnsureSuccessStatusCode();
-        Guid side = (await _f.DbAsync(db => db.EventPlayers.SingleAsync(p => p.AccountId == ana.Id))).FactionPlanId;
-        (Person player, _) = await _f.NewPlayerAsync(side, "Plain Player", "PLAIN");
-
-        HttpResponseMessage roster = await player.Client.GetAsync($"api/plans/{side}/roster");
-        roster.StatusCode.Should().Be(HttpStatusCode.OK);
-        string body = await roster.Content.ReadAsStringAsync();
-        body.Should().Contain("ANA", "control: the player reads the roster with Ana on it");
-        body.Should().NotContain("555-0100");
-        (await (await ana.Client.GetAsync($"{Page(ev.EventId)}/me")).Content.ReadAsStringAsync()).Should().NotContain("555-0100");
-        (await (await _f.ClientWith(null).GetAsync(Page(ev.EventId))).Content.ReadAsStringAsync()).Should().NotContain("555-0100");
     }
 
     // ── Publishing ───────────────────────────────────────────────────────────────────────────────

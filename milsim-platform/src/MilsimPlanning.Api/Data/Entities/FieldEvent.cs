@@ -31,7 +31,7 @@ public class FieldEvent
 
     /// <summary>
     /// What the sign-up page asks, as keys from <c>FieldEventService.QuestionKeys</c>, in order. K01:
-    /// "name, callsign, play-with, emergency contact". Copied from last year.
+    /// "name, callsign, play-with". Copied from last year.
     /// </summary>
     public List<string> SignUpQuestions { get; set; } = [];
 

@@ -163,6 +163,7 @@ describe('MP1: the map page (#1027)', () => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url
       const method = (init?.method ?? 'GET').toUpperCase()
       if (method === 'GET') {
+        if (url.endsWith('/fields')) return json([]) // the account menu's own read
         if (url.endsWith('/account')) return json(ACCOUNT)
         if (url.endsWith('/map/summary')) return json(SUMMARY)
         if (url.endsWith('/map/ao-config')) return json({ boundary: BOUNDARY })
