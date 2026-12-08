@@ -94,6 +94,7 @@ public sealed class AccountDeletionService(AppDbContext db, ICurrentUser me, Upl
                  * removes the staff, roster, units, briefing, maps, radio and announcements with it. */
                 FactionPlan plan = await db.FactionPlans.FirstAsync(p => p.Id == planId, ct);
                 deletedPlans.Add((planId, await slots.KeysHeldByAsync(planId, ct)));
+                await Plans.PlanErasure.RemoveLooseRowsAsync(db, planId, ct);
                 db.FactionPlans.Remove(plan);
             }
         }
