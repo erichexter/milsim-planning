@@ -103,6 +103,17 @@ public class FieldEventPageTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
         (await res.ReasonAsync()).Should().Be("alreadySent");
     }
 
+    [Fact]
+    public async Task A_signup_file_with_a_play_with_column_keeps_who_each_player_named()
+    {
+        (Person organizer, _, Guid blufor, _) = await EventAsync();
+        string csv = "Name,Email,Callsign,Play With\nAna,ana@example.com,ANA,BEN\nBen,ben@example.com,BEN,\n";
+        using var form = new MultipartFormDataContent { { new StringContent(csv), "file", "signups.csv" } };
+        (await organizer.Client.PostAsync($"api/plans/{blufor}/roster/commit", form)).StatusCode.Should().Be(HttpStatusCode.OK);
+        List<EventPlayer> rows = await _f.DbAsync(db => db.EventPlayers.AsNoTracking().Where(p => p.FactionPlanId == blufor).OrderBy(p => p.Name).ToListAsync());
+        rows.Select(r => r.PlayWith).Should().Equal("BEN", null);
+    }
+
     // ── Walk-ups ─────────────────────────────────────────────────────────────────────────────────
 
     [Fact]

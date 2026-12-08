@@ -88,7 +88,8 @@ export function FieldEventNewPage() {
         emailPastPlayers: copying && email,
         name,
       })
-      navigate(`/plans/${made.planIds[0]}`)
+      /* Straight to K02, the event page: the two sides are one event (#1089). */
+      navigate(`/fields/${fieldId}/events/${made.id}`)
     } catch (err) {
       setError(err instanceof ApiError || err instanceof NetworkError ? err.message : 'The event was not created. Try again.')
       setBusy(false)

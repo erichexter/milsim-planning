@@ -106,6 +106,7 @@ const BOARDS: Record<string, string> = {
   B04: 'b04-briefing-print-light-a4-794x1123',
   K00: 'k00-path-b-small-field-annual-event-the-field-page-desktop-1440',
   K01: 'k01-path-b-small-field-annual-event-copy-last-year-s-event-desktop-1440',
+  K02: 'k02-path-b-small-field-annual-event-event-page-desktop-1440',
 }
 
 for (const id of ONLY) {
@@ -1916,6 +1917,63 @@ for (const { w, h } of WIDTHS) {
       await expect(page.getByRole('button', { name: 'Create Cedar Hill Winter Op 2027' })).toBeVisible()
       await page.waitForTimeout(800)
       await shot(page, 'K01', w)
+    })
+
+    /* K02, the event page (#1089). Winter Op 2026 had 18 walk-ups; Winter Op 2027 is copied from it and
+     * has 96 sign-ups on BLUFOR, with 4 pairs of friends who named each other. The shot is taken after
+     * "Auto-balance", so the sides are 48 and 48 in squads of eight. */
+    test('K02 event page', async ({ page }) => {
+      test.skip(!wanted('K02'), 'not in SHOTS_BOARDS')
+      const email = `dee.k02.${w}.${Date.now() % 100000}@example.com`
+      await signIn(page, email, 'field-owner-password')
+      await expect(page.getByRole('heading', { name: 'Account made' })).toBeVisible()
+      await page.getByLabel('Name').fill('Dee Marsh')
+      await page.getByRole('button', { name: 'Continue' }).click()
+      await expect(page).not.toHaveURL(/welcome/)
+      const made = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+        const ok = async (r: Promise<Response>, what: string) => {
+          const x = await r
+          if (!x.ok) throw new Error(`${what}: ${x.status} ${await x.text()}`)
+          return x
+        }
+        const field = (await (await ok(fetch('/plan/api/fields', { method: 'POST', headers: h, body: JSON.stringify({ name: 'Cedar Hill Airsoft', location: 'Bastrop, TX' }) }), 'field')).json()) as { id: string }
+        const last = (await (await ok(fetch(`/plan/api/fields/${field.id}/events`, {
+          method: 'POST', headers: h,
+          body: JSON.stringify({ name: 'Winter Op 2026', startsOn: '2026-01-17', startsAtTime: '10:00', endsAtTime: '15:00', timeZone: 'America/Chicago' }),
+        }), 'last year')).json()) as { id: string; planIds: string[] }
+        const ring = [[-97.8, 30.25], [-97.79, 30.249], [-97.782, 30.253], [-97.783, 30.262], [-97.792, 30.265], [-97.801, 30.259], [-97.8, 30.25]]
+        await ok(fetch(`/plan/api/plans/${last.planIds[0]}/map/boundary`, { method: 'PUT', headers: h, body: JSON.stringify({ type: 'Polygon', coordinates: [ring] }) }), 'boundary')
+        await ok(fetch(`/plan/api/fields/${field.id}/map`, { method: 'PUT', headers: h, body: JSON.stringify({ planId: last.planIds[0] }) }), 'map')
+        for (const id of last.planIds) {
+          const plan = await (await ok(fetch(`/plan/api/plans/${id}`, { headers: h }), 'plan')).json()
+          await ok(fetch(`/plan/api/plans/${id}`, { method: 'PUT', headers: h, body: JSON.stringify({ ...plan, cap: 60 }) }), 'cap')
+        }
+        for (let n = 0; n < 18; n++)
+          await ok(fetch(`/plan/api/field-events/${last.id}/walk-ups`, { method: 'POST', headers: h, body: JSON.stringify({ name: `Walk-up ${n}`, callsign: `WU${n}` }) }), 'walk-up')
+        const now = (await (await ok(fetch(`/plan/api/fields/${field.id}/events`, {
+          method: 'POST', headers: h, body: JSON.stringify({ copyFrom: last.id, startsOn: '2027-01-16', emailPastPlayers: true }),
+        }), 'copy')).json()) as { id: string; planIds: string[] }
+        const stamp = Date.now() % 100000
+        const callsigns = ['VIPER', 'KITE', 'MAKO', 'RAZOR', 'ONYX', 'SABLE', 'TALON', 'EMBER', 'HAWK', 'BISON', 'COBRA', 'DUSK']
+        const rows = ['name,email,callsign,play with', ...Array.from({ length: 96 }, (_, n) => {
+          const cs = `${callsigns[n % 12]}${Math.floor(n / 12) + 1}`
+          const friend = n < 8 && n % 2 === 0 ? `${callsigns[(n + 1) % 12]}1` : ''
+          return `Player ${n + 1},k02.${n}.${stamp}@example.com,${cs},${friend}`
+        })]
+        const form = new FormData()
+        form.append('file', new Blob([rows.join('\n')], { type: 'text/csv' }), 'signups.csv')
+        await ok(fetch(`/plan/api/plans/${now.planIds[0]}/roster/commit`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form }), 'sign-ups')
+        return { fieldId: field.id, eventId: now.id }
+      })
+      await page.goto(`/plan/fields/${made.fieldId}/events/${made.eventId}`)
+      await expect(page.getByRole('heading', { name: 'Winter Op 2027' })).toBeVisible()
+      await page.getByRole('button', { name: 'Auto-balance' }).click()
+      await expect(page.getByTestId('friends-line')).toContainText('4 pairs moved to keep them together.')
+      await expect(page.getByTestId('event-sides')).toContainText('OPFOR · 48 players')
+      await page.waitForTimeout(800)
+      await shot(page, 'K02', w)
     })
   })
 }

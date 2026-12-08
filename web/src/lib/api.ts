@@ -938,6 +938,8 @@ export interface FieldEvent {
   players: number
   cap: number | null
   canOpen: boolean
+  /** The field event of two sides (#1088). The line opens its event page, K02 (#1089). */
+  eventId?: string | null
 }
 export interface FieldView {
   id: string
@@ -966,3 +968,35 @@ export interface FieldEventSource {
   suggestedName: string
 }
 export interface FieldEventMade { id: string; name: string; planIds: string[]; emailPastPlayersOnPublish: boolean }
+
+/** K02, the event page (#1089). Counts only: each side's own pages hold the text. */
+export type SideSendState = 'notSent' | 'scheduled' | 'sending' | 'stopped' | 'inTracking'
+export interface EventSide {
+  planId: string
+  name: string
+  color: string | null
+  cap: number | null
+  players: number
+  notInSquad: number
+  send: SideSendState
+  squads: { id: string; name: string; players: number }[]
+}
+export interface FieldEventPage {
+  id: string
+  fieldId: string | null
+  fieldName: string | null
+  name: string
+  startsOn: string
+  startsAtTime: string | null
+  endsAtTime: string | null
+  timeZone: string | null
+  copiedFrom: string | null
+  imported: number
+  walkUpsLastYear: number | null
+  friendGroups: number
+  sides: EventSide[]
+  briefing: { sections: number; published: number; copied: boolean }
+  map: { hasAo: boolean; points: number }
+  radioNets: number
+}
+export interface BalanceDone { event: FieldEventPage; groups: number; moved: number; pairs: boolean }
