@@ -90,11 +90,11 @@ export function SendChangesDialog({ planId, onClose }: { planId: string; onClose
         aria-modal="true"
         aria-labelledby="send-changes-title"
         data-testid="send-changes"
-        className="fixed left-1/2 top-1/2 z-40 max-h-[90vh] w-[calc(100vw-24px)] max-w-[760px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[14px] border border-line bg-raised p-5 md:p-6"
+        className="fixed left-1/2 top-1/2 z-40 max-h-[90vh] w-[calc(100vw-24px)] max-w-[760px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-dialog border border-line bg-raised p-5 md:p-6"
       >
         <div className="flex items-start justify-between gap-3">
           <h2 id="send-changes-title" className="m-0 text-[20px] font-bold">Send changes to {v?.side ?? 'the'}&rsquo;s game</h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="rounded-[8px] p-1 text-muted hover:text-fg"><X size={20} aria-hidden /></button>
+          <button type="button" onClick={onClose} aria-label="Close" className="rounded-control p-1 text-muted hover:text-fg"><X size={20} aria-hidden /></button>
         </div>
         <p className="mt-1 text-[14px] text-muted">Apps pick these up the next time they check in. One leader sends at a time.</p>
 
@@ -136,7 +136,7 @@ export function SendChangesDialog({ planId, onClose }: { planId: string; onClose
               if (held) {
                 // Board G06's amber row: no tick, two buttons. "Field moves win until you choose."
                 return (
-                  <li key={c.key} className="rounded-[10px] border border-warn-line bg-warn-bg p-3" data-testid="conflict">
+                  <li key={c.key} className="rounded-note border border-warn-line bg-warn-bg p-3" data-testid="conflict">
                     <div className="flex items-start gap-2 text-[15px] font-semibold">
                       <AlertTriangle size={18} aria-hidden className="mt-0.5 shrink-0 text-warn" /> {held.title}
                     </div>
@@ -148,7 +148,7 @@ export function SendChangesDialog({ planId, onClose }: { planId: string; onClose
                           type="button"
                           aria-pressed={choices[c.key] === side}
                           onClick={() => setChoices((x) => ({ ...x, [c.key]: side }))}
-                          className={`rounded-[8px] border px-3 py-1.5 text-[14px] font-semibold ${choices[c.key] === side ? 'border-link bg-link text-white' : 'border-line bg-raised text-fg'}`}
+                          className={`rounded-control border px-3 py-1.5 text-[14px] font-semibold ${choices[c.key] === side ? 'border-link bg-link text-white' : 'border-line bg-raised text-fg'}`}
                         >
                           {side === 'tracking' ? `Keep Tracking (${short(held.trackingUnit)})` : `Use Planning (${short(held.planningUnit)})`}
                         </button>
@@ -178,7 +178,7 @@ export function SendChangesDialog({ planId, onClose }: { planId: string; onClose
                     <div className="text-[13.5px] text-muted">{c.detail}</div>
                     {later && <div className="text-[13px] text-muted" data-testid="later">Sends in a later release.</div>}
                     {c.tag && (
-                      <span className="mt-1 inline-block rounded-[4px] border border-ok px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-ok">{c.tag}</span>
+                      <span className="mt-1 inline-block rounded-tag border border-ok px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-ok">{c.tag}</span>
                     )}
                   </div>
                 </li>

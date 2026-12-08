@@ -120,7 +120,7 @@ export function RadioPage() {
             <div
               key={c.frequencyMHz}
               role="alert"
-              className="mt-4 flex items-start gap-3 rounded-[10px] border border-err-line bg-err-bg px-4 py-3"
+              className="mt-4 flex items-start gap-3 rounded-note border border-err-line bg-err-bg px-4 py-3"
               data-testid="conflict"
             >
               <AlertTriangle size={18} aria-hidden className="mt-0.5 shrink-0 text-err" />
@@ -238,7 +238,7 @@ function ChannelSelect({ id, view, value, onChange, optional }: { id: string; vi
       id={id}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="h-10 w-full rounded-[8px] border border-control bg-ink px-3 text-[15px] text-fg"
+      className="h-10 w-full rounded-control border border-control bg-ink px-3 text-[15px] text-fg"
     >
       {optional ? <option value="">None</option> : <option value="" disabled>Choose a channel</option>}
       {view.channels.map((c) => (
@@ -293,12 +293,12 @@ function NetForm({ planId, view, net, onSaved, onCancel }: { planId: string; vie
   }
 
   return (
-    <form onSubmit={save} className="mt-4 grid gap-4 rounded-[12px] border border-line bg-panel p-5 md:grid-cols-2" data-testid="net-form">
+    <form onSubmit={save} className="mt-4 grid gap-4 rounded-card border border-line bg-panel p-5 md:grid-cols-2" data-testid="net-form">
       <Field label="Net name" htmlFor="net-name" required>
         <Input id="net-name" value={name} maxLength={32} onChange={(e) => setName(e.target.value)} />
       </Field>
       <Field label="Unit" htmlFor="net-unit">
-        <select id="net-unit" value={unit} onChange={(e) => setUnit(e.target.value)} className="h-10 w-full rounded-[8px] border border-control bg-ink px-3 text-[15px] text-fg">
+        <select id="net-unit" value={unit} onChange={(e) => setUnit(e.target.value)} className="h-10 w-full rounded-control border border-control bg-ink px-3 text-[15px] text-fg">
           <option value="">{view.shortName} command (the whole side)</option>
           {view.units.map((u) => (
             <option key={u.id} value={u.id}>
@@ -352,9 +352,9 @@ function RegionForm({ planId, view, onSaved }: { planId: string; view: RadioView
   }
 
   return (
-    <form onSubmit={save} className="mt-3 grid gap-4 rounded-[12px] border border-line bg-panel p-5 md:grid-cols-2" data-testid="region-form">
+    <form onSubmit={save} className="mt-3 grid gap-4 rounded-card border border-line bg-panel p-5 md:grid-cols-2" data-testid="region-form">
       <Field label="Region" htmlFor="radio-region">
-        <select id="radio-region" value={region} onChange={(e) => setRegion(e.target.value)} className="h-10 w-full rounded-[8px] border border-control bg-ink px-3 text-[15px] text-fg">
+        <select id="radio-region" value={region} onChange={(e) => setRegion(e.target.value)} className="h-10 w-full rounded-control border border-control bg-ink px-3 text-[15px] text-fg">
           {view.regions.map((r) => (
             <option key={r.id} value={r.id}>
               {r.name}

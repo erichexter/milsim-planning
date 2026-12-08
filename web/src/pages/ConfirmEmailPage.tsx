@@ -112,7 +112,7 @@ export function ConfirmEmailPage() {
   return (
     <main className="flex justify-center px-4 pb-16 pt-8 md:pt-16">
       <Card className="w-full max-w-[460px] p-6 md:p-8">
-        <span className="flex h-12 w-12 items-center justify-center rounded-[12px] bg-info-bg text-link" aria-hidden>
+        <span className="flex h-12 w-12 items-center justify-center rounded-card bg-info-bg text-link" aria-hidden>
           <Mail size={22} />
         </span>
         <h1 className="mb-2 mt-5 text-[26px] font-bold">Check your email</h1>
@@ -142,14 +142,14 @@ export function ConfirmEmailPage() {
           <section className="mt-6" data-testid="join-outcomes">
             <h2 className="text-[15px] font-semibold text-fg">Then</h2>
             <div className="mt-2 flex flex-col gap-3">
-              <div className="rounded-lg border border-line bg-raised p-4">
+              <div className="rounded-control border border-line bg-raised p-4">
                 <p className="text-sm font-semibold text-ok">On the list: you are in</p>
                 <p className="mt-1 text-[13px] text-muted">
                   Your email was on the side's imported roster. Your page opens with the briefing
                   and the map.
                 </p>
               </div>
-              <div className="rounded-lg border border-line bg-raised p-4">
+              <div className="rounded-control border border-line bg-raised p-4">
                 <p className="text-sm font-semibold text-warn">Not on the list: waiting for approval</p>
                 <p className="mt-1 text-[13px] text-muted">
                   A leader or a co-leader approves link joins. Until then you see only the side's

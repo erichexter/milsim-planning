@@ -719,6 +719,9 @@ for (const { w, h } of WIDTHS) {
       /* The swatches are read from the running stylesheet, so an empty list here means the tokens
        * did not resolve -- and a blank board PNG would otherwise look like a design decision. */
       await expect(page.getByTestId('color-count')).not.toHaveText('(0)')
+      /* #1118: the radius tokens were declared and then bypassed, so Tailwind pruned them and this
+       * group came up empty. Components now use them; an empty group means someone bypassed them again. */
+      await expect(page.getByTestId('radius-count')).not.toHaveText('(0)')
       await shot(page, 'DS1', w)
     })
 

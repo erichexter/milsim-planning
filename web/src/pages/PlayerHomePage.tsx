@@ -93,7 +93,7 @@ export function PlayerHomePage() {
           <button type="button" className="text-[15px] font-semibold text-err hover:underline" onClick={() => setAsking(true)}>
             I can't come: give up my place
           </button>
-          <Link to={`/plans/${planId}/request-change`} className="inline-flex h-10 items-center gap-2 rounded-[8px] border border-line bg-panel px-4 text-[15px] font-semibold text-fg no-underline hover:bg-raised">
+          <Link to={`/plans/${planId}/request-change`} className="inline-flex h-10 items-center gap-2 rounded-control border border-line bg-panel px-4 text-[15px] font-semibold text-fg no-underline hover:bg-raised">
             <ArrowLeftRight size={16} aria-hidden /> Ask to change squad
           </Link>
         </div>
@@ -120,7 +120,7 @@ export function PlayerHomePage() {
       <div className="mt-6 grid gap-4 lg:grid-cols-[1.4fr_1fr]">
         <Card className="border-t-4 border-t-blufor p-5" data-testid="unit-card">
           <div className="flex items-start gap-4">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[10px] bg-teal-chip" aria-hidden>
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-note bg-teal-chip" aria-hidden>
               <Shield size={20} className="text-blufor" />
             </span>
             <div className="min-w-0">

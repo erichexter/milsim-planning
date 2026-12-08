@@ -208,7 +208,7 @@ function UnitsBuilder() {
           )}
 
           {fieldPlatoons.length === 0 && (
-            <p className="rounded-lg border border-dashed border-line p-8 text-center text-sm text-muted" data-testid="no-platoons">
+            <p className="rounded-control border border-dashed border-line p-8 text-center text-sm text-muted" data-testid="no-platoons">
               No platoons yet. Use "Add platoon" to build {side}'s units.
             </p>
           )}
@@ -274,7 +274,7 @@ function NotAssigned(props: {
 
   return (
     <aside
-      className="h-fit rounded-xl border border-line bg-raised/40 p-3"
+      className="h-fit rounded-card border border-line bg-raised/40 p-3"
       data-testid="not-assigned"
       onDragOver={(e) => { e.preventDefault() }}
       onDrop={props.dropHere}
@@ -291,7 +291,7 @@ function NotAssigned(props: {
         placeholder="Filter"
         aria-label="Filter not-assigned players"
         data-testid="not-assigned-filter"
-        className="mt-2 w-full rounded-md border border-line bg-bg px-3 py-1.5 text-sm text-fg"
+        className="mt-2 w-full rounded-chip border border-line bg-bg px-3 py-1.5 text-sm text-fg"
       />
 
       <div className="mt-3 space-y-4">
@@ -340,7 +340,7 @@ function MoveAll(props: { team: string; ids: string[]; tree: UnitsHierarchy; onM
       aria-label={`Move all of ${props.team} to a unit`}
       data-testid={`move-all-${props.team}`}
       value=""
-      className="rounded border border-line bg-bg px-1 py-0.5 text-[11px] text-link"
+      className="rounded-tag border border-line bg-bg px-1 py-0.5 text-[11px] text-link"
       onChange={(e) => {
         const dest = parseDest(e.target.value)
         if (dest) void props.onMove(props.ids, dest)
@@ -388,15 +388,15 @@ function PlayerRow(props: {
         else if (isPhone()) props.onMenu(player.id)
       }}
       className={cn(
-        'group relative flex cursor-grab items-center gap-2 rounded-md px-1.5 py-2 md:py-1',
+        'group relative flex cursor-grab items-center gap-2 rounded-chip px-1.5 py-2 md:py-1',
         selected ? 'bg-link/15 ring-1 ring-link' : 'hover:bg-raised',
       )}
       aria-selected={selected}
     >
       <GripVertical size={13} className="shrink-0 text-muted/50" aria-hidden />
       <PlayerLabel player={player} />
-      {isSquadLeader && <span className="ml-auto rounded bg-ok/15 px-1 text-[10px] font-bold uppercase text-ok">SL</span>}
-      {isPlatoonLeader && <span className="ml-auto rounded bg-ok/15 px-1 text-[10px] font-bold uppercase text-ok">PL</span>}
+      {isSquadLeader && <span className="ml-auto rounded-tag bg-ok/15 px-1 text-[10px] font-bold uppercase text-ok">SL</span>}
+      {isPlatoonLeader && <span className="ml-auto rounded-tag bg-ok/15 px-1 text-[10px] font-bold uppercase text-ok">PL</span>}
       {/* Desktop only: at 390 this select sat under the centre of the row and swallowed the tap that opens the move sheet (H02). On a phone the role is set in the sheet. */}
       {props.onUnitRole && (
         <select
@@ -405,7 +405,7 @@ function PlayerRow(props: {
           value={player.unitRole === 'SquadLeader' ? 'squadLeader' : player.unitRole === 'PlatoonLeader' ? 'platoonLeader' : 'player'}
           onClick={(e) => { e.stopPropagation() }}
           onChange={(e) => { void props.onUnitRole?.(player.id, e.target.value as UnitRoleChoice) }}
-          className={cn('hidden rounded border border-line bg-bg px-1 py-0.5 text-[11px] text-link md:block', !isSquadLeader && !isPlatoonLeader && 'ml-auto')}
+          className={cn('hidden rounded-tag border border-line bg-bg px-1 py-0.5 text-[11px] text-link md:block', !isSquadLeader && !isPlatoonLeader && 'ml-auto')}
         >
           <option value="player">Player</option>
           <option value="squadLeader">Squad leader</option>
@@ -417,7 +417,7 @@ function PlayerRow(props: {
         data-testid={`move-${player.id}`}
         aria-label={`Move ${player.callsign ?? player.name} to a unit`}
         onClick={(e) => { e.stopPropagation(); props.onMenu(props.menuOpen ? null : player.id) }}
-        className={cn('ml-1 flex items-center gap-0.5 rounded px-1 text-[11px] text-link')}
+        className={cn('ml-1 flex items-center gap-0.5 rounded-tag px-1 text-[11px] text-link')}
       >
         Move to <ChevronDown size={12} aria-hidden />
       </button>
@@ -454,7 +454,7 @@ function MoveMenu(props: {
     <div
       role="menu"
       data-testid="move-menu"
-      className="absolute right-0 top-full z-20 mt-1 hidden max-h-72 w-56 overflow-y-auto rounded-lg border border-line bg-bg p-1 shadow-lg md:block"
+      className="absolute right-0 top-full z-20 mt-1 hidden max-h-72 w-56 overflow-y-auto rounded-control border border-line bg-bg p-1 shadow-lg md:block"
     >
       <div className="px-2 py-1 text-[11px] text-muted">
         {props.countHint > 1 ? `Move ${props.countHint} players to…` : 'Move to…'}
@@ -499,7 +499,7 @@ function SheetRow(props: { selected: boolean; onSelect: () => void; title: strin
   return (
     <label
       className={cn(
-        'flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border px-3 py-2',
+        'flex min-h-11 cursor-pointer items-center gap-3 rounded-control border px-3 py-2',
         props.selected ? 'border-link bg-link/10' : 'border-transparent',
         props.disabled && 'cursor-not-allowed opacity-60',
       )}
@@ -552,7 +552,7 @@ function MoveSheet(props: {
         aria-modal="true"
         aria-label={props.count > 1 ? `Move ${props.count} players` : `Move ${player.callsign ?? player.name}`}
         data-testid="move-sheet"
-        className="fixed inset-x-0 bottom-0 z-40 max-h-[85vh] cursor-default overflow-y-auto rounded-t-2xl border-t border-line bg-raised p-5 md:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 max-h-[85vh] cursor-default overflow-y-auto rounded-t-dialog border-t border-line bg-raised p-5 md:hidden"
         onClick={(e) => { e.stopPropagation() }}
         onDragStart={(e) => { e.preventDefault(); e.stopPropagation() }}
       >
@@ -572,7 +572,7 @@ function MoveSheet(props: {
               data-testid="sheet-unit-role"
               value={player.unitRole === 'SquadLeader' ? 'squadLeader' : player.unitRole === 'PlatoonLeader' ? 'platoonLeader' : 'player'}
               onChange={(e) => { void props.onUnitRole?.(player.id, e.target.value as UnitRoleChoice) }}
-              className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-3 text-[14px] text-fg"
+              className="mt-1 w-full rounded-control border border-line bg-bg px-3 py-3 text-[14px] text-fg"
             >
               <option value="player">Player</option>
               <option value="squadLeader">Squad leader</option>
@@ -586,7 +586,7 @@ function MoveSheet(props: {
           data-testid="sheet-platoon"
           value={platoonId}
           onChange={(e) => { setPlatoonId(e.target.value); setChoice(null) }}
-          className="mt-3 w-full rounded-lg border border-line bg-bg px-3 py-3 text-[14px] text-fg"
+          className="mt-3 w-full rounded-control border border-line bg-bg px-3 py-3 text-[14px] text-fg"
         >
           {tree.platoons.map((p) => (
             <option key={p.id} value={p.id}>
@@ -612,14 +612,14 @@ function MoveSheet(props: {
           disabled={choice === null}
           data-testid="sheet-confirm"
           onClick={() => { if (choice) { props.onPick(choice); props.onClose() } }}
-          className="mt-4 w-full rounded-lg bg-button px-4 py-3 text-[15px] font-semibold text-ink disabled:opacity-50"
+          className="mt-4 w-full rounded-control bg-button px-4 py-3 text-[15px] font-semibold text-ink disabled:opacity-50"
         >
           {label ? `Move to ${label}` : 'Choose where to move'}
         </button>
         <button
           type="button"
           onClick={props.onClose}
-          className="mt-2 w-full rounded-lg border border-line px-4 py-3 text-[15px] font-semibold text-fg"
+          className="mt-2 w-full rounded-control border border-line px-4 py-3 text-[15px] font-semibold text-fg"
         >
           Cancel
         </button>
@@ -636,7 +636,7 @@ function MenuItem(props: { label: string; onClick: () => void; indent?: boolean;
       disabled={props.disabled}
       onClick={props.onClick}
       className={cn(
-        'block w-full truncate rounded px-2 py-1 text-left text-[13px] hover:bg-raised disabled:opacity-40 disabled:hover:bg-transparent',
+        'block w-full truncate rounded-tag px-2 py-1 text-left text-[13px] hover:bg-raised disabled:opacity-40 disabled:hover:bg-transparent',
         props.indent ? 'pl-5 text-muted' : 'font-medium text-fg',
       )}
     >
@@ -652,7 +652,7 @@ function CommandCard(props: { platoon: UnitPlatoon; onDrop: (e: React.DragEvent)
   const names = platoon.hqPlayers.map((p) => p.callsign ?? p.name).join(', ')
   return (
     <div
-      className={cn('rounded-xl border border-line p-4', props.dragging && 'border-link/60')}
+      className={cn('rounded-card border border-line p-4', props.dragging && 'border-link/60')}
       data-testid={`platoon-${platoon.id}`}
       onDragOver={(e) => { e.preventDefault() }}
       onDrop={props.onDrop}
@@ -687,7 +687,7 @@ function PlatoonCard(props: {
     .find((p) => p.unitRole === 'PlatoonLeader')
 
   return (
-    <section className="rounded-xl border border-line p-3" data-testid={`platoon-${platoon.id}`}>
+    <section className="rounded-card border border-line p-3" data-testid={`platoon-${platoon.id}`}>
       <header className="flex items-start justify-between gap-2 px-1">
         <div className="min-w-0">
           <UnitName
@@ -770,7 +770,7 @@ function SquadCard(props: {
   return (
     <div
       className={cn(
-        'rounded-lg border bg-raised/40 p-2',
+        'rounded-control border bg-raised/40 p-2',
         isFull ? 'border-line' : 'border-line',
         props.dragging && !isFull && 'border-dashed border-link/70',
       )}
@@ -868,7 +868,7 @@ function UnitName(props: {
           onChange={(e) => { setValue(e.target.value) }}
           aria-label="Unit name"
           data-testid={`${props.testid}-input`}
-          className="w-40 rounded border border-line bg-bg px-2 py-0.5 text-sm text-fg"
+          className="w-40 rounded-tag border border-line bg-bg px-2 py-0.5 text-sm text-fg"
         />
         <button type="submit" disabled={working} data-testid={`${props.testid}-save`} className="text-[12px] text-link disabled:opacity-50">Save</button>
         <button type="button" onClick={() => { setValue(props.name); setMode('view') }} className="text-[12px] text-muted">Cancel</button>
@@ -914,7 +914,7 @@ function AddUnit(props: {
         data-testid={props.testid}
         onClick={() => { setOpen(true) }}
         className={cn(
-          'inline-flex items-center gap-1 rounded-md font-medium',
+          'inline-flex items-center gap-1 rounded-chip font-medium',
           props.small ? 'px-1 py-0.5 text-[12px] text-link' : 'bg-button px-3 py-2 text-sm text-ink',
         )}
       >
@@ -946,9 +946,9 @@ function AddUnit(props: {
         placeholder={props.placeholder}
         aria-label={props.placeholder}
         data-testid={`${props.testid}-input`}
-        className="w-44 rounded border border-line bg-bg px-2 py-1 text-sm text-fg"
+        className="w-44 rounded-tag border border-line bg-bg px-2 py-1 text-sm text-fg"
       />
-      <button type="submit" disabled={working} className="rounded bg-button px-2 py-1 text-[12px] font-medium text-ink disabled:opacity-50">Add</button>
+      <button type="submit" disabled={working} className="rounded-tag bg-button px-2 py-1 text-[12px] font-medium text-ink disabled:opacity-50">Add</button>
       <button type="button" onClick={() => { setValue(''); setOpen(false); props.onError(null) }} className="text-[12px] text-muted">Cancel</button>
     </form>
   )

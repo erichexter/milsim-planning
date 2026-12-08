@@ -56,7 +56,7 @@ function ProductCard({
   return (
     <Card className="flex flex-col gap-4 p-5">
       <div className="flex items-center gap-3">
-        <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-raised" aria-hidden>
+        <span className="flex h-10 w-10 items-center justify-center rounded-note bg-raised" aria-hidden>
           {mark}
         </span>
         <span className="flex flex-col">
@@ -251,7 +251,7 @@ export function LandingPage() {
             { icon: <Send size={18} />, t: 'Send to Tracking', d: "Your side's game, then updates after the send: moves, drops, a new start time." },
           ].map((f) => (
             <div key={f.t} className="flex flex-col gap-2">
-              <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-raised" aria-hidden>
+              <span className="flex h-9 w-9 items-center justify-center rounded-note bg-raised" aria-hidden>
                 {f.icon}
               </span>
               <h3 className="m-0 text-[15px] font-semibold">{f.t}</h3>

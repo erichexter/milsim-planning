@@ -27,8 +27,8 @@ function readTokens(prefix: string): Token[] {
  *
  * Tailwind only emits a theme variable that something references, so a token nobody uses is pruned
  * and never reaches the browser. That is how this page found that the radius and type-scale tokens
- * are declared in index.css and then bypassed: components write `rounded-[8px]` and `text-[26px]`
- * rather than `rounded-card` and `text-page`. Saying so is more useful than hiding the gap. */
+ * were declared in index.css and then bypassed: components wrote `rounded-[8px]` and `text-[26px]`
+ * rather than `rounded-control` and `text-page`. Radius was closed in #1118 and a test now holds it. Saying so is more useful than hiding the gap. */
 function Nothing({ kind, instead }: { kind: string; instead: string }) {
   return (
     <p className="m-0 max-w-[65ch] text-[13px] text-muted">
@@ -44,7 +44,7 @@ function Swatch({ token }: { token: Token }) {
   return (
     <div className="flex w-[150px] flex-col gap-1.5">
       <div
-        className="h-12 w-full rounded-[8px] border border-line"
+        className="h-12 w-full rounded-control border border-line"
         style={{ background: token.value }}
         aria-hidden
       />
@@ -100,8 +100,10 @@ export function TokensPage() {
       </section>
 
       <section className="flex flex-col gap-3">
-        <h2 className="m-0 text-[17px] font-semibold">Radius</h2>
-        {radii.length === 0 && <Nothing kind="radius" instead="rounded-[8px]" />}
+        <h2 className="m-0 text-[17px] font-semibold">
+          Radius <span className="text-[13px] font-normal text-muted" data-testid="radius-count">({radii.length})</span>
+        </h2>
+        {radii.length === 0 && <Nothing kind="radius" instead="rounded-control" />}
         <div className="flex flex-wrap gap-4">
           {radii.map((t) => (
             <div key={t.name} className="flex w-[150px] flex-col gap-1.5">
