@@ -23,9 +23,10 @@ namespace MilsimPlanning.Api.Tests.Send;
 /// says which test checks it, or which open issue builds the part that is not there yet. A guard test
 /// fails when a row is missing, so a new row cannot be added to the board and forgotten.</para>
 ///
-/// <para>ROWS NOT CHECKED HERE are rows whose Planning part does not exist yet (update, withdraw, briefing,
-/// unit rename, the link back). Each names its issue. They are NOT claimed as verified: #1059 stays open
-/// until they are.</para>
+/// <para>EVERY ROW HAS A TEST. Rows 2 and 18 were "NEW WORK" in Tracking (T2, T3). Tracking now returns the end, the
+/// zone and the link back on the game's detail, so they are read back here like the rest. Their controls send with an
+/// older Tracking's /meta and read back nothing. What a machine cannot check (the 1.0.2, 1.0.3 and 1.0.4 apps on real
+/// phones) is listed in the #1059 pull request.</para>
 /// </summary>
 public class HandoffContractTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture>, IAsyncLifetime
 {
@@ -33,7 +34,7 @@ public class HandoffContractTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
     public static readonly (int Row, string Name, string CheckedBy)[] Rows =
     [
         (1, "Faction plan (one side)", nameof(Row01_the_game_exists_and_the_sender_owns_it_as_FactionLeader)),
-        (2, "End time, time zone", "n/a: Tracking has StartsAt only (NEW WORK on the board; the start is row 1)"),
+        (2, "End time, time zone", nameof(Row02_the_end_and_the_zone_read_back_on_the_game_when_Tracking_lists_the_feature) + " and " + nameof(Row02_an_older_Tracking_holds_no_end_and_no_zone)),
         (3, "Co-leaders", nameof(Row03_a_confirmed_co_leader_is_FactionLeader_and_an_unconfirmed_one_stops_the_send)),
         (4, "Platoons, squads", nameof(Row04_units_are_platoons_and_squads_with_squads_under_their_platoon)),
         (5, "Roster: callsign, unit, role", nameof(Row05_every_sent_player_has_callsign_unit_and_role_and_nobody_else_is_there)),
@@ -48,13 +49,14 @@ public class HandoffContractTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         (14, "Remove a player after sending", nameof(Row14_a_removal_reads_back_as_revoked_and_the_row_stays)),
         (15, "Start moved", nameof(Row15_a_moved_start_reads_back_on_the_game_and_on_the_walk_up_code)),
         (16, "Unit rename", nameof(Row16_a_rename_reads_back_as_the_same_unit_with_the_new_name)),
-        (17, "Game-day view (G05)", "#1056 checks the counts; see TrackingStatusTests"),
-        (18, "Link back to the plan", "#1070 (Tracking T3 is not built)"),
+        (17, "Game-day view (G05)", nameof(Row17_game_day_counts_are_the_check_ins_Tracking_holds_and_none_show_before_game_day)),
+        (18, "Link back to the plan", nameof(Row18_the_game_holds_the_link_back_to_the_plan_when_Tracking_lists_the_feature) + " and " + nameof(Row18_an_older_Tracking_holds_no_link_back)),
         (19, "Withdraw", nameof(Row19_withdraw_ends_the_game_and_Tracking_reads_it_back_as_Ended)),
         (20, "Scheduled sends", nameof(Row20_the_send_runs_with_the_senders_own_token_and_never_the_session)),
         (21, "Send into a game you own", nameof(Row21_sending_into_an_owned_game_reads_back_as_the_same_game_and_a_foreign_game_is_refused)),
     ];
 
+    private const string PlanningBase = "https://blufor.hexception.com/plan";
     private PlanningApiFactory _f = null!;
     private FakeTrackingGame _game = null!;
     private Person _owner = null!;
@@ -63,7 +65,8 @@ public class HandoffContractTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
 
     public async Task InitializeAsync()
     {
-        _f = new PlanningApiFactory(pg.ConnectionString, new Dictionary<string, string?> { ["Send:Enabled"] = "true" });
+        // The deployed address (deploy/wolf-prime/compose.yml). Tracking accepts a link back only under it (row 18).
+        _f = new PlanningApiFactory(pg.ConnectionString, new Dictionary<string, string?> { ["Send:Enabled"] = "true", ["Planning:PublicBaseUrl"] = PlanningBase });
         _game = new FakeTrackingGame();
         _f.TrackingApi.Game = _game;
         (_owner, _planId) = await _f.NewPlanAsync();
@@ -150,7 +153,7 @@ public class HandoffContractTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         foreach (var (row, _, by) in Rows.Where(r => r.CheckedBy.StartsWith("Row", StringComparison.Ordinal)))
             foreach (string name in by.Split(" and "))
                 methods.Should().Contain(name, $"row {row}");
-        Rows.Count(r => r.CheckedBy.StartsWith("Row", StringComparison.Ordinal)).Should().BeGreaterThanOrEqualTo(17, "seventeen rows are checked by a test today");
+        Rows.Should().OnlyContain(r => r.CheckedBy.StartsWith("Row", StringComparison.Ordinal), "every row is checked by a test (#1059)");
     }
 
     // ── rows ─────────────────────────────────────────────────────────────────────────────────────
@@ -171,6 +174,35 @@ public class HandoffContractTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         // Saturday 09:00 in Chicago in December is 15:00 UTC: Tracking holds one instant.
         detail.GetProperty("startsAt").GetDateTimeOffset().Should().Be(new DateTimeOffset(2026, 12, 12, 15, 0, 0, TimeSpan.Zero));
         RosterRead(id).Should().Contain(m => m.Email == _owner.Email.ToLowerInvariant() && m.Role == "FactionLeader");
+    }
+
+    /// <summary>Send with this /meta. An older Tracking lists fewer features; Planning then leaves those fields off the wire.</summary>
+    private void TrackingLists(params string[] extra) =>
+        _f.TrackingApi.On("GET meta", 200, JsonSerializer.Serialize(new { apiVersion = "1.0.4", features = new[] { "me", "joinCodes.kind" }.Concat(extra) }));
+
+    [Fact]
+    public async Task Row02_the_end_and_the_zone_read_back_on_the_game_when_Tracking_lists_the_feature()
+    {
+        TrackingLists(TrackingFeatures.EndsAtTimeZone);
+        await SendAndWaitAsync();
+
+        JsonElement g = Get($"/events/{TheGame()}");
+        // The plan ends Sun 13 Dec 13:00 in Chicago (UTC-6 in December): 19:00 UTC.
+        g.GetProperty("endsAt").GetDateTimeOffset().Should().Be(new DateTimeOffset(2026, 12, 13, 19, 0, 0, TimeSpan.Zero));
+        g.GetProperty("timeZone").GetString().Should().Be("America/Chicago");
+    }
+
+    [Fact]
+    public async Task Row02_an_older_Tracking_holds_no_end_and_no_zone()
+    {
+        // The control for the test above: the same plan, sent to a Tracking whose /meta lacks T2.
+        TrackingLists();
+        await SendAndWaitAsync();
+
+        JsonElement g = Get($"/events/{TheGame()}");
+        g.GetProperty("endsAt").ValueKind.Should().Be(JsonValueKind.Null);
+        g.GetProperty("timeZone").ValueKind.Should().Be(JsonValueKind.Null);
+        g.GetProperty("startsAt").GetDateTimeOffset().Should().Be(new DateTimeOffset(2026, 12, 12, 15, 0, 0, TimeSpan.Zero), "the start still goes");
     }
 
     [Fact]
@@ -330,6 +362,57 @@ public class HandoffContractTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         code.GetProperty("maxUses").GetInt32().Should().Be(7, "6 places plus 10 percent, rounded up, never above 300");
         code.GetProperty("expiresAt").GetDateTimeOffset().Should().Be(new DateTimeOffset(2026, 12, 13, 15, 0, 0, TimeSpan.Zero));
         code.GetProperty("unitId").ValueKind.Should().Be(JsonValueKind.Null, "a walk-up has no unit");
+    }
+
+    [Fact]
+    public async Task Row17_game_day_counts_are_the_check_ins_Tracking_holds_and_none_show_before_game_day()
+    {
+        // The per-player page; the default (one per squad) shows squads and no per-player counts (#1207).
+        (await _owner.Client.PutAsJsonAsync($"api/plans/{_planId}/send/tracking-runners", new { setting = "everyPlayer" })).StatusCode.Should().Be(HttpStatusCode.OK);
+        await SendAndWaitAsync();
+        Guid id = TheGame();
+        string[] players = [.. RosterRead(id).Select(m => m.Email).Where(e => e != _owner.Email.ToLowerInvariant())];
+        _game.MarkPlayers(id, signedUp: true, checkedIn: true, players[0], players[1]);
+        _game.MarkPlayers(id, signedUp: true, checkedIn: false, players[2]);
+
+        // Before game day Tracking already reports two check-ins, and Planning shows none (review 2, M6).
+        JsonElement before = await (await _owner.Client.GetAsync($"api/plans/{_planId}/send/game-day")).JsonAsync();
+        before.GetProperty("checkedIn").ValueKind.Should().Be(JsonValueKind.Null);
+
+        _f.Clock.SetUtcNow(new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero));
+        JsonElement day = await (await _owner.Client.GetAsync($"api/plans/{_planId}/send/game-day")).JsonAsync();
+        JsonElement[] live = [.. Get($"/events/{id}/roster").EnumerateArray()
+            .Where(m => m.GetProperty("kind").GetString() == "Player" && !m.GetProperty("revoked").GetBoolean())];
+        int tracked = live.Count(m => m.GetProperty("checkedIn").GetBoolean());
+        tracked.Should().Be(2, "an empty roster read would make the next lines pass on zero");
+        day.GetProperty("checkedIn").GetInt32().Should().Be(tracked);
+        day.GetProperty("total").GetInt32().Should().Be(live.Length);
+        day.GetProperty("notCheckedIn").GetInt32().Should().Be(live.Length - tracked);
+    }
+
+    [Fact]
+    public async Task Row18_the_game_holds_the_link_back_to_the_plan_when_Tracking_lists_the_feature()
+    {
+        TrackingLists("events.planningLink");
+        await SendAndWaitAsync();
+
+        JsonElement g = Get($"/events/{TheGame()}");
+        g.GetProperty("planningUrl").GetString().Should().Be($"{PlanningBase}/plans/{_planId}");
+        g.GetProperty("planningEventId").GetString().Should().Be(_planId.ToString());
+        g.GetProperty("planningSide").GetString().Should().Be("Raven");
+        g.GetProperty("planningEventName").GetString().Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public async Task Row18_an_older_Tracking_holds_no_link_back()
+    {
+        // The control: no T3 in /meta, so no planning field is sent, and the game reads back none.
+        TrackingLists();
+        await SendAndWaitAsync();
+
+        JsonElement g = Get($"/events/{TheGame()}");
+        foreach (string f in new[] { "planningUrl", "planningEventId", "planningSide", "planningEventName" })
+            g.GetProperty(f).ValueKind.Should().Be(JsonValueKind.Null, f);
     }
 
     [Fact]
