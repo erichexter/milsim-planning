@@ -42,6 +42,18 @@ public class SendDiffTests
     }
 
     [Fact]
+    public void No_row_promises_a_message_to_players_or_an_announcement_draft()
+    {
+        // #1293: no code emails a moved player or offers a draft, so the copy must not say it does.
+        // The board's moves and the moved start are the two rows that used to promise it.
+        List<SendChange> changes = SendDiff.Compute(Then(), Now(), "Raven");
+        changes.Should().Contain(c => c.Kind == "move").And.Contain(c => c.Kind == "start", "the control: both rows exist");
+        string all = string.Join(" | ", changes.Select(c => c.Detail));
+        all.Should().NotContainEquivalentOf("get a message");
+        all.Should().NotContainEquivalentOf("announcement draft");
+    }
+
+    [Fact]
     public void The_board_fixture_gives_its_seven_changes_and_one_greyed_row()
     {
         List<SendChange> changes = SendDiff.Compute(Then(), Now(), "Raven");
