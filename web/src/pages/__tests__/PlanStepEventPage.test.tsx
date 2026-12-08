@@ -33,6 +33,12 @@ describe('C01: Plan my side, step 1 (#993)', () => {
     expect(stepper).toHaveTextContent('Your people')
   })
 
+  it('offers a person with no field a way to start their first field', async () => {
+    mount()
+    await screen.findByRole('heading', { name: 'Which event is your side playing?' })
+    expect(screen.getByRole('link', { name: 'Start with your field' })).toHaveAttribute('href', '/fields')
+  })
+
   it('will not go on until the required answers are there', async () => {
     mount()
     await userEvent.click(await screen.findByRole('button', { name: 'Next: your side' }))
