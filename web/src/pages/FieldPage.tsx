@@ -85,7 +85,7 @@ function MapCard({ field, onSaved }: { field: FieldView; onSaved: (v: FieldView)
   async function keepMap(planId: string) {
     setError(null)
     try {
-      onSaved(await post<FieldView>(`/fields/${field.id}/map/copy/${planId}`))
+      onSaved(await put<FieldView>(`/fields/${field.id}/map`, { planId }))
       setEditing(false)
     } catch (err) {
       setError(errorText(err, 'The map did not save. Try again.'))

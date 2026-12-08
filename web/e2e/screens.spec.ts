@@ -1821,7 +1821,7 @@ for (const { w, h } of WIDTHS) {
         // A six-point AO, as K00 draws, kept from the first event as the field map.
         const ring = [[-97.8, 30.25], [-97.79, 30.249], [-97.782, 30.253], [-97.783, 30.262], [-97.792, 30.265], [-97.801, 30.259], [-97.8, 30.25]]
         await ok(fetch(`/plan/api/plans/${first}/map/boundary`, { method: 'PUT', headers: h, body: JSON.stringify({ type: 'Polygon', coordinates: [ring] }) }), 'boundary')
-        await ok(fetch(`/plan/api/fields/${field.id}/map/copy/${first}`, { method: 'POST', headers: h }), 'map')
+        await ok(fetch(`/plan/api/fields/${field.id}/map`, { method: 'PUT', headers: h, body: JSON.stringify({ planId: first }) }), 'map')
         return field.id
       }, BARON.email)
       await page.goto(`/plan/fields/${fieldId}`)

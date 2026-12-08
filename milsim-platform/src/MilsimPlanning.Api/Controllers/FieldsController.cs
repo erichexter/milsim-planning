@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using MilsimPlanning.Api.Auth;
 using MilsimPlanning.Api.Fields;
 
 namespace MilsimPlanning.Api.Controllers;
@@ -28,8 +29,11 @@ public sealed class FieldsController(FieldService fields) : ControllerBase
     public Task<FieldView> Update(Guid fieldId, FieldDetails body, CancellationToken ct) => fields.UpdateAsync(fieldId, body, ct);
 
     /// <summary>Keep the AO of an event the caller leads as the field's map.</summary>
-    [HttpPost("{fieldId:guid}/map/copy/{planId:guid}")]
-    public Task<FieldView> MapFromPlan(Guid fieldId, Guid planId, CancellationToken ct) => fields.MapFromPlanAsync(fieldId, planId, ct);
+    /// <para>The plan id is in the body, not the route: a <c>{planId}</c> route is a plan route, and
+    /// this one belongs to the field. FieldTests walks it with the other field routes.</para>
+    [HttpPut("{fieldId:guid}/map")]
+    public Task<FieldView> MapFromPlan(Guid fieldId, FieldMapSource body, CancellationToken ct) =>
+        fields.MapFromPlanAsync(fieldId, body.PlanId ?? throw new ApiProblemException(400, "noPlan", "Choose the event whose map to keep."), ct);
 
     [HttpPost("{fieldId:guid}/staff")]
     public Task<FieldView> AddStaff(Guid fieldId, AddFieldStaff body, CancellationToken ct) => fields.AddStaffAsync(fieldId, body, ct);

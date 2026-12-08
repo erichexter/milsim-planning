@@ -10,6 +10,7 @@ namespace MilsimPlanning.Api.Fields;
 public sealed record NewField(string? Name, string? Location);
 public sealed record FieldDetails(string? Name, string? Location, string? FpsLimits, string? EyeProtection, string? WaiverUrl);
 public sealed record AddFieldStaff(string? Email);
+public sealed record FieldMapSource(Guid? PlanId);
 
 public sealed record MyField(Guid Id, string Name, string? Location, string Role);
 public sealed record FieldMapView(JsonElement? Boundary, int Points, string Basemap);
