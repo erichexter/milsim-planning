@@ -53,7 +53,26 @@ public sealed class SendChangesService(AppDbContext db, IPlanAccess access, ICur
         return new SendChangesView(true, last.FinishedAt, side, SendDiff.Count(changes), changes, gate);
     }
 
-    /// <summary>Kept when a send finishes: the side as it was sent, so the next read has something to compare with.</summary>
-    public static async Task CaptureAsync(AppDbContext db, SendJob job, FactionPlan plan, string senderEmail, CancellationToken ct) =>
-        job.SentSnapshotJson = (await SentState.BuildAsync(db, plan, senderEmail, ct)).ToJson();
+    /// <summary>
+    /// Kept for the first send, one part at a time (#1295). <paramref name="before"/> is the plan as it stood
+    /// when the part STARTED, so an edit made while the part ran, or after it, is not in the baseline and G06
+    /// lists it. A part writes only its own fields; the fields of the parts that have not run yet stay as
+    /// they were and are replaced when those parts run. The first call has no earlier record and starts from
+    /// <paramref name="before"/>, which is also how a send that began before this code ran gets a baseline.
+    /// A part with no fields here (first order, emails) leaves the record alone.
+    /// </summary>
+    public static SentState Settle(SentState? kept, SentState before, string part)
+    {
+        SentState k = kept ?? before;
+        return part switch
+        {
+            // The co-leaders go with the game: a co-leader added after this part is not in Tracking yet.
+            "game" => k with { StartsOn = before.StartsOn, StartsAt = before.StartsAt, Zone = before.Zone, Leaders = before.Leaders },
+            "units" => k with { Units = before.Units, Players = before.Players },
+            "map" => k with { Ao = before.Ao, Grid = before.Grid, Basemap = before.Basemap },
+            "points" => k with { Points = before.Points, Zones = before.Zones },
+            "briefing" => k with { Sections = before.Sections },
+            _ => k,
+        };
+    }
 }
