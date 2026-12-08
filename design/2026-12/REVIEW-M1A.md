@@ -310,3 +310,69 @@ apply to this gate.
 2. Fix M1 to M11, or have Hex accept each one in writing in #1019 (M3, M8 and M10 could move to a named M1b issue).
 3. Get master CI green (m1).
 4. Re-run this review on B1, B2, M1, M2, M4 and M5 only, with the same throw-away tests.
+
+---
+
+## 8. Re-check after the fixes (2026-12-08, #1019)
+
+Checked on `master` at `3917626`. A different session from the builders and from the first reviewer did this check.
+
+### 8.1 Every Blocker and Major has a merged fix
+
+| Finding | Issue | Fix PR | Status |
+|---|---|---|---|
+| B1 declined person rejoins | #1224 | #1233 | Fixed. New `Declined` state. A join from a declined row gets 409. |
+| B2 no co-leader invite email | #1225 | #1234 | Fixed. The invite is sent by email. A failed send is reported. |
+| M1 no short name, no side filter | #1227 | #1237 | Fixed. The side name is the filter when there is no short name. |
+| M2 any joiner closes every place | #1226 | #1236 | Fixed. A claim by a person on the plan changes nothing. |
+| M3 claim links thrown away | #1228 | #1238 | Fixed. Shown at import, new link per place, `/claim` page. |
+| M4 players see declined people and account ids | #1226 | #1236 | Fixed. A player sees only rows that hold a place, with no status or account id. |
+| M5 unit leaders see every address | #1226 | #1236 | Fixed. A squad or platoon leader sees only their own unit's addresses. |
+| M6 "On the side" differs | #1229 | #1239 | Fixed. One rule in roster, overview and recruiting. |
+| M7 guessable join slug, public names | #1230 | #1240 | Fixed. Random tail, and the places list needs a confirmed account. |
+| M8 no remove, role or transfer UI | #1231 | #1241 | Fixed. Leader menu to remove a co-leader or hand the side over. |
+| M9 "we email you" with no email | #1232 | #1242 | Fixed. The decision emails are sent. |
+| M10 link close ignores event moves | #1232 | #1242 | Fixed. The close date moves with the event. |
+| M11 unconfirmed account mails 500 | #1227 | #1237 | Fixed. A mail-out needs a confirmed email and has a daily cap. |
+
+### 8.2 The fixes for B1, B2, M1, M2, M4 and M5 bite (section 7, step 4)
+
+Method: I broke each fix on purpose in one working tree and ran the regression test of each fix. Then I restored the
+code. I did not commit the broken code. Each test went red with its fix broken and green with the fix in place.
+
+| Finding | Code broken on purpose | Test that went red |
+|---|---|---|
+| B1 | `RecruitingService.JoinAsync`: skip the `Declined` check | `RecruitingTests.A_declined_person_who_taps_the_link_again_stays_declined_and_the_cap_holds` |
+| B2 | `StaffService`: do not send the invite email | `CoLeaderInviteTests.The_invite_email_names_the_side_the_sender_and_the_expiry` |
+| M1 | `ImportService.OptionsAsync`: no filter when there is no short name | `ImportSafetyTests.A_plan_with_no_short_name_filters_the_export_by_its_side_name` |
+| M2 | `ClaimService.ClaimByNameAsync`: revoke the place when the caller is on the plan (the old bug) | `ClaimByNameTests.A_member_of_the_plan_cannot_close_the_open_places` |
+| M4 | `RosterListService.ListAsync`: no `OnTheSide` filter for a player | `RosterListTests.A_player_sees_only_rows_that_hold_a_place_and_no_status_or_account_id` |
+| M5 | `RosterListService.ListAsync`: show every address to a unit leader | `RosterListTests.A_squad_leader_sees_the_addresses_of_their_own_squad_only` |
+
+With the six breaks: 6 failed and 1 passed. The test that passed is `A_declined_person_sees_declined_and_holds_no_place`.
+The filter also matched it, and no break touches it. On clean `master`: 7 passed.
+
+My first M2 break did not bite. It let a person on the plan take the place. The database refuses that (one row per
+address), so the place stayed open and the test stayed green. That break was not the old bug. My second break put back
+the old bug (revoke the place), and the test went red. So the test guards the bug that the review found.
+
+### 8.3 Milestone issues
+
+All 29 milestone issues (#990 to #1018) are closed. All 9 fix issues (#1224 to #1232) are closed.
+
+### 8.4 Master CI
+
+`master` CI is green (runs on `fbab556` and `baec665`, 2026-12-08). The red rows in m1 were fixed in #1223.
+
+### 8.5 Tracking compat
+
+No change. The fix PRs (#1233 to #1242) change nothing in `airsoft-app`. The seven rules do not apply to this gate.
+
+### 8.6 Minors and nits
+
+The 12 Minors and 6 Nits do not block the release. BUILD-PLAN §6.2 asks only for Blockers and Majors to be fixed. This re-check did not track them one by one.
+
+### 8.7 Where this file is
+
+The issue names `design/2026-12/reviews/m1a-review.md`. The review was merged as `design/2026-12/REVIEW-M1A.md` in
+#1221, next to the other milestone reviews. I kept it here and did not copy it.
