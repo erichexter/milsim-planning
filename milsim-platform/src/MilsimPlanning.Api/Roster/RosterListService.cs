@@ -163,6 +163,10 @@ public sealed class RosterListService(AppDbContext db, IPlanAccess access, ICurr
     ///
     /// <para>EMPTY LAST: "Not assigned" and "—" go to the bottom in both directions. A leader who
     /// sorts by unit wants the units, not 26 blanks at the top.</para>
+    ///
+    /// <para>CASE DOES NOT COUNT. Postgres on Alpine (dev, CI and production) compares text byte by
+    /// byte, so "Zulu" came before "alpha" and a pasted "mike smith" went below every capital
+    /// letter. Each text key is compared in lower case (second review of #1082).</para>
     /// </summary>
     private IOrderedQueryable<EventPlayer> Sorted(
         IQueryable<EventPlayer> rows, Guid planId, string? sort, bool desc, bool staffView)
@@ -172,23 +176,23 @@ public sealed class RosterListService(AppDbContext db, IPlanAccess access, ICurr
         {
             case "callsign":
                 ordered = rows.OrderBy(p => p.Callsign == null);
-                ordered = desc ? ordered.ThenByDescending(p => p.Callsign) : ordered.ThenBy(p => p.Callsign);
+                ordered = desc ? ordered.ThenByDescending(p => p.Callsign!.ToLower()) : ordered.ThenBy(p => p.Callsign!.ToLower());
                 break;
             case "team":
                 ordered = rows.OrderBy(p => p.TeamAffiliation == null);
-                ordered = desc ? ordered.ThenByDescending(p => p.TeamAffiliation) : ordered.ThenBy(p => p.TeamAffiliation);
+                ordered = desc ? ordered.ThenByDescending(p => p.TeamAffiliation!.ToLower()) : ordered.ThenBy(p => p.TeamAffiliation!.ToLower());
                 break;
             case "unit":
                 /* The order the leader gave the units on H01, not the alphabet: "10th Plt" must
                  * not come before "2nd Plt". The squad comes after its platoon. */
                 ordered = rows.OrderBy(p => p.Platoon == null);
                 ordered = desc
-                    ? ordered.ThenByDescending(p => p.Platoon!.Order).ThenByDescending(p => p.Platoon!.Name)
+                    ? ordered.ThenByDescending(p => p.Platoon!.Order).ThenByDescending(p => p.Platoon!.Name.ToLower())
                              .ThenBy(p => p.Squad == null)
-                             .ThenByDescending(p => p.Squad!.Order).ThenByDescending(p => p.Squad!.Name)
-                    : ordered.ThenBy(p => p.Platoon!.Order).ThenBy(p => p.Platoon!.Name)
+                             .ThenByDescending(p => p.Squad!.Order).ThenByDescending(p => p.Squad!.Name.ToLower())
+                    : ordered.ThenBy(p => p.Platoon!.Order).ThenBy(p => p.Platoon!.Name.ToLower())
                              .ThenBy(p => p.Squad == null)
-                             .ThenBy(p => p.Squad!.Order).ThenBy(p => p.Squad!.Name);
+                             .ThenBy(p => p.Squad!.Order).ThenBy(p => p.Squad!.Name.ToLower());
                 break;
             case "role":
                 /* The role the column SHOWS: faction leader, co-leader, platoon leader, squad
@@ -211,10 +215,10 @@ public sealed class RosterListService(AppDbContext db, IPlanAccess access, ICurr
                 break;
             default:
                 return desc
-                    ? rows.OrderByDescending(p => p.Name).ThenByDescending(p => p.Id)
-                    : rows.OrderBy(p => p.Name).ThenBy(p => p.Id);
+                    ? rows.OrderByDescending(p => p.Name.ToLower()).ThenByDescending(p => p.Id)
+                    : rows.OrderBy(p => p.Name.ToLower()).ThenBy(p => p.Id);
         }
-        return ordered.ThenBy(p => p.Name).ThenBy(p => p.Id);
+        return ordered.ThenBy(p => p.Name.ToLower()).ThenBy(p => p.Id);
     }
 
     /// <summary>
