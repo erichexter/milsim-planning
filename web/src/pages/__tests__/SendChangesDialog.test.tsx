@@ -124,6 +124,16 @@ describe('G06: send changes to Raven\'s game (#1064, #1066)', () => {
     expect(dlg.textContent).not.toMatch(/#\d{3,}|Sonnet|TODO/)
   })
 
+  /* #1309: the board and the app once promised "get a message" and "an announcement draft", and no code sent either.
+   * The server copy is pinned in SendDiffTests; this pins what the dialog itself prints. */
+  it('promises no message and no announcement draft', async () => {
+    show()
+    const dlg = await open()
+    await within(dlg).findByRole('checkbox', { name: /WREN: 1-1 Viper/ })
+    expect(dlg.textContent).not.toMatch(/get a message/i)
+    expect(dlg.textContent).not.toMatch(/announcement draft/i)
+  })
+
   it('does not read Tracking when nobody moved, and says when it could not', async () => {
     show({ changes: [row('role:lynx', 'role', 'LYNX: Player → Squad leader')], count: 1 })
     const spy = vi.mocked(globalThis.fetch)
