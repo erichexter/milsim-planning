@@ -133,6 +133,55 @@ public static class Scenario
         await Call("role re-import", () => client.ImportRosterAsync(t, id,
             [new TrackingRosterRow("p2@example.com", "WOLF", "1st Platoon (Blue)/Alpha", "SquadLeader")], ct));
         await Call("read roster after role re-import", () => client.GetRosterAsync(t, id, ct));
+
+        /* #1065. THE UPDATE ITSELF, not hand-written calls. Planning's SendUpdatePlan decides what to write from the roster this
+         * server reports, and the steps below write it in the order SendJobExecutor does. WHY: the Send tests prove the plan
+         * on the fake only. Here the real server shows that a role change sent after a field move keeps the move, by both
+         * routes, and that a removal stays a removal when the next update re-imports the side. */
+        Guid platoonId = Guid.NewGuid(), squadId = Guid.NewGuid();
+        const string squadLabel = "1st Platoon (Blue)/Alpha";
+        SentState State(params SentPlayer[] players) => new(senderEmail, null, null, null,
+            [new SentUnit(platoonId, "Platoon", "1st Platoon (Blue)"), new SentUnit(squadId, "Squad", "Alpha")],
+            [.. players], [], null, "", null, [], [], []);
+        // The baseline: p1 and p2 where the last send put them. p2 has the role the re-import above gave.
+        SentPlayer raven = new("p1@example.com", "RAVEN", squadLabel, squadId, "Soldier");
+        SentPlayer wolf = new("p2@example.com", "WOLF", squadLabel, squadId, "SquadLeader");
+        SentState then = State(raven, wolf);
+        bool roleRoute = meta0?.Features.Contains(TrackingFeatures.MembersRole, StringComparer.OrdinalIgnoreCase) == true;
+
+        async Task<UpdateActions> Update(string name, SentState from, SentState to, string[] keys, bool useRoleRoute)
+        {
+            IReadOnlyList<TrackingMember> now = await TrackingUnitLabels.ReadRosterAsync(client, t, id, ct);
+            UpdateActions plan = SendUpdatePlan.Compute(from, to, now, owner, keys, new Dictionary<string, string>(), useRoleRoute);
+            foreach (RoleChange rc in plan.Roles)
+                await Call0($"{name}: role route", () => client.SetMemberRoleAsync(t, id, rc.Wire, rc.Role, ct));
+            if (plan.Rows.Count > 0)
+                await Call($"{name}: import", () => client.ImportRosterAsync(t, id, plan.Rows.ToList(), ct));
+            foreach (uint wire in plan.Revokes.Select(x => x.Wire))
+                await Call($"{name}: revoke", () => client.RevokeMemberAsync(t, id, wire, "Removed by a leader in BLUFOR Planning", ct));
+            await Call($"read roster after {name}", () => client.GetRosterAsync(t, id, ct));
+            return plan;
+        }
+
+        // 1. p1 was moved to the platoon in the field (above). A leader makes p1 a squad leader. This server lists T11.
+        SentState now = State(raven with { Role = "SquadLeader" }, wolf);
+        UpdateActions done = await Update("update role", then, now, ["role:p1@example.com"], roleRoute);
+        then = SendUpdatePlan.Settle(then, now, done.Done);
+
+        // 2. The same, by the re-import an older Tracking without T11 gets. The row carries the unit this server reports.
+        now = State(raven with { Role = "PlatoonLeader" }, wolf);
+        done = await Update("update role by import", then, now, ["role:p1@example.com"], useRoleRoute: false);
+        then = SendUpdatePlan.Settle(then, now, done.Done);
+
+        // 3. A leader takes p2 off the side: a revoke, not a row.
+        now = State(raven with { Role = "PlatoonLeader" });
+        done = await Update("update removal", then, now, ["remove:p2@example.com"], roleRoute);
+        then = SendUpdatePlan.Settle(then, now, done.Done);
+
+        // 4. The next update re-imports the side. p2 is back in the plan with a new callsign and that change is ticked too.
+        // p2 is revoked, so the plan sends no row for them: only p1's callsign travels.
+        now = State(raven with { Role = "PlatoonLeader", Callsign = "RAVEN-1" }, wolf with { Callsign = "WOLF-2" });
+        await Update("update after removal", then, now, ["callsign:p1@example.com", "callsign:p2@example.com"], useRoleRoute: false);
         return seen;
     }
 
