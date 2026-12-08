@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { Bell, ChevronDown, ChevronsUpDown, LayoutList, LifeBuoy, LogOut, Settings } from 'lucide-react'
+import { Bell, ChevronDown, ChevronsUpDown, LayoutList, LifeBuoy, LogOut, MapPin, Settings } from 'lucide-react'
 import { BluforMark } from './ui'
 import { OfflineBanner } from './OfflineBanner'
 import { useAccount } from '@/hooks/useAccount'
@@ -133,6 +133,9 @@ function UserMenu() {
           </Link>
           <Link role="menuitem" to="/help" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-control px-3 py-2 text-fg no-underline hover:bg-raised md:hidden">
             <LifeBuoy size={16} aria-hidden /> Help
+          </Link>
+          <Link role="menuitem" to="/fields" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-control px-3 py-2 text-fg no-underline hover:bg-raised">
+            <MapPin size={16} aria-hidden /> Your fields
           </Link>
           <Link role="menuitem" to="/settings/account" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-control px-3 py-2 text-fg no-underline hover:bg-raised">
             <Settings size={16} aria-hidden /> Account settings

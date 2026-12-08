@@ -285,6 +285,9 @@ namespace MilsimPlanning.Api.Data.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<Guid?>("FieldId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("FieldName")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
@@ -421,6 +424,8 @@ namespace MilsimPlanning.Api.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("FieldId");
+
                     b.HasIndex("JoinSlug")
                         .IsUnique()
                         .HasFilter("\"JoinSlug\" IS NOT NULL");
@@ -462,6 +467,83 @@ namespace MilsimPlanning.Api.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("FactionStaff");
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.Field", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AoBoundaryGeoJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("BasemapJson")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EyeProtection")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("FpsLimits")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("Location")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("WaiverUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Fields");
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.FieldStaff", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("AddedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("FieldId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Role")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccountId");
+
+                    b.HasIndex("FieldId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_FieldStaff_OneOwner")
+                        .HasFilter("\"Role\" = 2");
+
+                    b.HasIndex("FieldId", "AccountId")
+                        .IsUnique();
+
+                    b.ToTable("FieldStaff");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.InfoSection", b =>
@@ -1732,6 +1814,14 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Navigation("Squad");
                 });
 
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.FactionPlan", b =>
+                {
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.Field", null)
+                        .WithMany()
+                        .HasForeignKey("FieldId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.FactionStaff", b =>
                 {
                     b.HasOne("MilsimPlanning.Api.Data.Entities.Account", "Account")
@@ -1749,6 +1839,25 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Navigation("Account");
 
                     b.Navigation("FactionPlan");
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.FieldStaff", b =>
+                {
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.Account", "Account")
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MilsimPlanning.Api.Data.Entities.Field", "Field")
+                        .WithMany("Staff")
+                        .HasForeignKey("FieldId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Account");
+
+                    b.Navigation("Field");
                 });
 
             modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.InfoSection", b =>
@@ -2052,6 +2161,11 @@ namespace MilsimPlanning.Api.Data.Migrations
 
                     b.Navigation("RadioNets");
 
+                    b.Navigation("Staff");
+                });
+
+            modelBuilder.Entity("MilsimPlanning.Api.Data.Entities.Field", b =>
+                {
                     b.Navigation("Staff");
                 });
 

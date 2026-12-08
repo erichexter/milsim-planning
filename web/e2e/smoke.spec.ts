@@ -826,6 +826,86 @@ test('H01: a native drag moves a player into another squad', async ({ page }) =>
 })
 
 /*
+ * H01 with 10 platoons (#1081, Review 2 Minor 24). A 300-player side has about 10 platoons, and the
+ * board's "Scroll right: 3 more platoons" hid most of them. The test adds platoons to Raven up to 10,
+ * then checks at 1440 and 390 wide: the page does not scroll sideways, the picker lists all 10, and a
+ * pick shows that one platoon. It deletes the platoons it added, so the other tests see the seed.
+ */
+test('H01: 10 platoons are usable without a sideways scroll, at 1440 and 390', async ({ page }) => {
+  await signIn(page, BARON.email, BARON.password)
+  await page.goto('/plan/plans')
+  await expect(page.getByRole('heading', { name: 'My plans' })).toBeVisible()
+
+  const setup = await page.evaluate(async () => {
+    const token = window.localStorage.getItem('fc_token')
+    const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+    const plans = (await (await fetch('/plan/api/plans', { headers: h })).json()) as {
+      lead: { id: string; sideName?: string; eventName?: string }[]
+    }
+    const planId =
+      plans.lead.find((x) => x.eventName?.includes('KESTREL RIDGE'))?.id ??
+      plans.lead.find((x) => x.sideName?.includes('Raven'))?.id ??
+      plans.lead[0]?.id
+    if (!planId) return null
+    const tree = (await (await fetch(`/plan/api/plans/${planId}/units`, { headers: h })).json()) as {
+      platoons: { id: string; isCommandElement: boolean }[]
+    }
+    const have = tree.platoons.filter((p) => !p.isCommandElement).length
+    const added: string[] = []
+    for (let i = have + 1; i <= 10; i++) {
+      const res = await fetch(`/plan/api/plans/${planId}/platoons`, {
+        method: 'POST', headers: h, body: JSON.stringify({ name: `Platoon ${i}` }),
+      })
+      if (res.status !== 201) return { planId, added, error: `add platoon ${i}: ${res.status}` }
+      const { id } = (await res.json()) as { id: string }
+      added.push(id)
+      const sq = await fetch(`/plan/api/plans/${planId}/platoons/${id}/squads`, {
+        method: 'POST', headers: h, body: JSON.stringify({ name: `${i}-1` }),
+      })
+      if (sq.status !== 201) return { planId, added, error: `add squad ${i}-1: ${sq.status}` }
+    }
+    return { planId, added, error: null }
+  })
+  if (!setup) throw new Error('BARON leads no side, so there are no units to check')
+
+  const sideways = () => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)
+  const cards = page.locator('section[data-testid^="platoon-"]')
+  try {
+    expect(setup.error, 'the test could not add the platoons').toBeNull()
+    expect(setup.added.length, 'Raven already had 10 platoons, so the test added none to pick').toBeGreaterThan(0)
+
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+      await page.goto(`/plan/plans/${setup.planId}/units`)
+      await expect(page.getByTestId('units-page')).toBeVisible()
+      await expect(page.getByTestId('platoon-picker')).toBeVisible()
+      // "All platoons" first: every one of the 10 is on the page, stacked, none off to the side.
+      await expect(cards).toHaveCount(10)
+      expect(await sideways(), `the units page scrolls sideways at ${width} with 10 platoons`).toBe(false)
+
+      const last = setup.added[setup.added.length - 1]
+      if (width === 1440) {
+        await expect(page.locator('[data-testid^="platoon-pick-"]:not([data-testid="platoon-pick-select"])')).toHaveCount(11)
+        await page.getByTestId(`platoon-pick-${last}`).click()
+      } else {
+        await expect(page.getByTestId('platoon-pick-select').locator('option')).toHaveCount(11)
+        await page.getByTestId('platoon-pick-select').selectOption(last)
+      }
+      await expect(cards).toHaveCount(1)
+      await expect(page.getByTestId(`platoon-${last}`)).toBeVisible()
+      expect(await sideways(), `the units page scrolls sideways at ${width} with one platoon picked`).toBe(false)
+    }
+  } finally {
+    await page.evaluate(async ({ planId, added }) => {
+      const token = window.localStorage.getItem('fc_token')
+      for (const id of added) {
+        await fetch(`/plan/api/plans/${planId}/platoons/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } })
+      }
+    }, setup)
+  }
+})
+
+/*
  * H02 and H03 at 390 wide (#1021). A phone cannot drag, so a tap opens the move sheet and the sheet must
  * reach every squad. A unit leader gets the view-only page and no edit control. Both pages must also fit
  * the screen: a page that scrolls sideways hides squads, which is what "every squad reachable" rules out.
@@ -1211,3 +1291,56 @@ for (const vp of [
     })
   })
 }
+
+/* K00, the field page (#1087): a field owner adds the field, its rules and waiver link, adds staff,
+ * and hands the field over. A fresh account owns it, so BARON's plans are not touched. */
+test('K00: add a field, set its rules, add staff and hand the field over', async ({ page }) => {
+  const email = `field.owner.${Date.now() % 1000000}@example.com`
+  await signIn(page, email, 'field-owner-password')
+  await expect(page.getByRole('heading', { name: 'Account made' })).toBeVisible()
+  await page.getByLabel('Name').fill('Dee Marsh')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page).not.toHaveURL(/welcome/)
+
+  // The way in is the account menu.
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  await page.getByRole('menuitem', { name: 'Your fields' }).click()
+  await page.getByLabel('Field name').fill('Cedar Hill Airsoft')
+  await page.getByLabel('Where it is').fill('Bastrop, TX')
+  await page.getByRole('button', { name: 'Add the field' }).click()
+
+  const fieldPage = page.getByTestId('field-page')
+  await expect(fieldPage.getByRole('heading', { name: 'Cedar Hill Airsoft' })).toBeVisible()
+  await expect(fieldPage).toContainText('Bastrop, TX · your field')
+
+  // Rules and the waiver link. The page says plainly that BLUFOR records nothing.
+  const rules = page.getByTestId('field-rules')
+  await rules.getByRole('button', { name: 'Edit' }).click()
+  await page.getByLabel('FPS limits').fill('AEG 400 · DMR 450, 30 m')
+  await page.getByLabel('Eye protection').fill('Full seal, ANSI Z87.1+')
+  await page.getByLabel('Waiver').fill('cedarhill.example/waiver')
+  await rules.getByRole('button', { name: 'Save' }).click()
+  await expect(rules).toContainText('cedarhill.example/waiver (a link; signed at the gate)')
+
+  // Staff, then the hand-over.
+  const staff = page.getByTestId('field-staff')
+  await staff.getByRole('button', { name: 'Add' }).click()
+  await page.getByLabel('Their email').fill(BARON.email)
+  await staff.getByRole('button', { name: 'Add to staff' }).click()
+  await expect(staff).toContainText('Staff · can run events')
+
+  await staff.getByRole('button', { name: 'Transfer ownership' }).click()
+  await page.getByLabel('New owner').selectOption({ label: BARON.displayName })
+  await staff.getByRole('button', { name: 'Hand over the field' }).click()
+  await expect(fieldPage).toContainText('Bastrop, TX · you are on the staff')
+  await expect(staff.getByRole('button', { name: 'Transfer ownership' })).toHaveCount(0)
+  await expect(staff.getByRole('button', { name: 'Add' })).toHaveCount(0)
+
+  // No internal labels on the page: no board ids, no issue numbers, no enum names.
+  const text = await fieldPage.innerText()
+  expect(text).not.toMatch(/\bK0\d\b|#\d{3,}|signUpOpen|inTracking|FieldRole/)
+
+  // "New event at this field" starts C01 at this field.
+  await page.getByRole('link', { name: 'New event at this field' }).click()
+  await expect(page.locator('#fieldName')).toHaveValue('Cedar Hill Airsoft, Bastrop, TX')
+})
