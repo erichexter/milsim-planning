@@ -68,12 +68,6 @@ public class EventPlayer
     /// </summary>
     public string? PlayWith { get; set; }
 
-    /// <summary>
-    /// The emergency contact a player gave on the sign-up page (path B, K03, #1090): a name and a phone, as
-    /// typed. K03 says "Only the organizer sees this", so no roster, unit or player view selects it. Null for
-    /// every path A row and for any row that did not come through the sign-up page.
-    /// </summary>
-    public string? EmergencyContact { get; set; }
     public string? Role { get; set; }                  // free-text position label e.g. "Platoon Commander", "XO"
     public UnitRole UnitRole { get; set; } = UnitRole.Player;
     public Guid? AccountId { get; set; }               // Tracking user id once claimed

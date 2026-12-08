@@ -13,7 +13,7 @@ const VIEW = {
   sides: [{ name: 'BLUFOR', color: '#2EC4B6', cap: 60, taken: 48 }, { name: 'OPFOR', color: '#F97316', cap: 60, taken: 48 }],
   eyeProtection: 'Full-seal eye protection (ANSI Z87.1+)', fpsLimits: 'AEG max 400 FPS (0.20 g)',
   waiverUrl: 'https://cedarhill.example/waiver', organizer: 'Dee Marsh',
-  questions: ['name', 'callsign', 'team', 'playWith', 'emergencyContact'],
+  questions: ['name', 'callsign', 'team', 'playWith'],
 }
 const PAGE = `GET /plan/api/sign-up/${ID}`
 const ME = `GET /plan/api/sign-up/${ID}/me`
@@ -31,7 +31,6 @@ async function fill() {
   await userEvent.type(screen.getByLabelText(/^Name/), 'Dana Ruiz')
   await userEvent.type(screen.getByLabelText(/^Callsign/), 'VIPER')
   await userEvent.type(screen.getByLabelText('Play with (optional)'), 'KITE')
-  await userEvent.type(screen.getByLabelText(/^Emergency contact/), 'Pat Ruiz 512-555-0100')
 }
 
 describe('K03: the sign-up page (#1090)', () => {
@@ -54,7 +53,9 @@ describe('K03: the sign-up page (#1090)', () => {
     expect(waiver).toHaveAttribute('href', 'https://cedarhill.example/waiver')
     expect(waiver).toHaveTextContent("Read Cedar Hill Airsoft's waiver (you sign it at the gate)")
     expect(screen.getByLabelText('Password')).toHaveAttribute('minLength', '10')
-    expect(screen.getByText('Only the organizer sees this.')).toBeInTheDocument()
+    // M3 review M2 (#1156): no emergency-contact input and no "Only the organizer sees this" promise.
+    expect(screen.queryByLabelText(/emergency/i)).toBeNull()
+    expect(screen.queryByText(/Only the organizer sees this/)).toBeNull()
   })
 
   it('matches the board copy and calls the other side OPFOR', async () => {
@@ -75,6 +76,17 @@ describe('K03: the sign-up page (#1090)', () => {
     expect(page.textContent).not.toMatch(/\bK0\d\b|#\d{3,}|playWith|emergencyContact|FieldEvent|signedUp/)
   })
 
+  it('shows no emergency-contact input even when an old event still lists the question', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(routeFetch({
+      'GET /plan/api/account': () => new Response(null, { status: 401 }),
+      [PAGE]: () => json({ ...VIEW, questions: [...VIEW.questions, 'emergencyContact'] }),
+    }))
+    renderAt(`/events/${ID}/sign-up`)
+    await screen.findByTestId('sign-up-fields')
+    expect(screen.getByLabelText(/^Callsign/)).toBeInTheDocument() // control: the form is there
+    expect(screen.queryByLabelText(/emergency/i)).toBeNull()
+  })
+
   it('keeps the details in the tab and goes to the code when the email is not confirmed yet', async () => {
     let entered = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(routeFetch({
@@ -93,7 +105,7 @@ describe('K03: the sign-up page (#1090)', () => {
 
     expect(await screen.findByText('Check your email')).toBeInTheDocument()
     expect(entered).toBe(1)
-    expect(takeDetails(ID)).toEqual({ name: 'Dana Ruiz', callsign: 'VIPER', team: '', playWith: 'KITE', emergencyContact: 'Pat Ruiz 512-555-0100' })
+    expect(takeDetails(ID)).toEqual({ name: 'Dana Ruiz', callsign: 'VIPER', team: '', playWith: 'KITE' })
   })
 
   it('shows the signed-up state to a confirmed player, with no form', async () => {

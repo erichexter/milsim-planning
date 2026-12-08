@@ -1588,7 +1588,6 @@ test('K03: sign-up with no account, the field picks the side, and play with link
     await page.getByLabel(/^Name/).fill(name)
     await page.getByLabel(/^Callsign/).fill(callsign)
     if (playWith) await page.getByLabel('Play with (optional)').fill(playWith)
-    await page.getByLabel(/^Emergency contact/).fill('Pat Ruiz 512-555-0100')
     await page.getByRole('button', { name: 'Continue: confirm my email' }).click()
     await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
     let code = ''

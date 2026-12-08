@@ -170,7 +170,7 @@ function SignUpForm({ view, onDone }: { view: SignUpPageView; onDone: (m: MySign
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [d, setD] = useState<SignUpDetails>({ name: '', callsign: '', team: '', playWith: '', emergencyContact: '' })
+  const [d, setD] = useState<SignUpDetails>({ name: '', callsign: '', team: '', playWith: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const asks = (k: string) => view.questions.includes(k)
@@ -254,11 +254,6 @@ function SignUpForm({ view, onDone }: { view: SignUpPageView; onDone: (m: MySign
             </Field>
           )}
         </div>
-        {asks('emergencyContact') && (
-          <Field label="Emergency contact" htmlFor="su-emergency" required hint="Only the organizer sees this.">
-            <Input id="su-emergency" required maxLength={200} value={d.emergencyContact} placeholder="Name and phone" onChange={set('emergencyContact')} />
-          </Field>
-        )}
       </fieldset>
 
       {view.waiverUrl && (

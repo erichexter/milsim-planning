@@ -23,7 +23,12 @@ public sealed record SignUpPageView(
 /// <summary>Where the person asking stands. <c>Status</c> is "none" or "signedUp". About them only.</summary>
 public sealed record MySignUp(string Status, Guid? PlanId, string? Callsign);
 
-public sealed record SignUpRequest(string? Name, string? Callsign, string? Team, string? PlayWith, string? EmergencyContact);
+/// <summary>
+/// <c>EmergencyContact</c> is NOT a question (M3 review M2, #1156): it is a third person's phone number, and no
+/// screen shows it to anyone. The property exists only so a client that still sends it is refused, not ignored.
+/// Nothing is stored for it.
+/// </summary>
+public sealed record SignUpRequest(string? Name, string? Callsign, string? Team, string? PlayWith, string? EmergencyContact = null);
 
 /// <summary><c>AlreadyOnTheList</c>: the field's ticket export (or an earlier sign-up) had this email already.</summary>
 public sealed record SignUpDone(Guid PlanId, bool AlreadyOnTheList);
@@ -95,7 +100,8 @@ public sealed class SignUpService(
         string? callsign = Asks("callsign") ? Problems.Required(body.Callsign, "callsign", "a callsign", 50) : null;
         string? team = Asks("team") ? Problems.Optional(body.Team, "team", 100) : null;
         string? playWith = Asks("playWith") ? Problems.Optional(body.PlayWith, "playWith", 200) : null;
-        string? emergency = Asks("emergencyContact") ? Problems.Required(body.EmergencyContact, "emergencyContact", "an emergency contact", 200) : null;
+        if (body.EmergencyContact is not null)
+            throw new ApiProblemException(400, "emergencyContactNotAsked", "This page does not collect an emergency contact.");
 
         EventPlayer? row = await MyRowAsync(sides, account.Email, ct, tracked: true);
 
@@ -121,7 +127,6 @@ public sealed class SignUpService(
             row.Callsign ??= callsign;
             row.TeamAffiliation ??= team;
             row.PlayWith ??= playWith;
-            row.EmergencyContact = emergency ?? row.EmergencyContact;
             await db.SaveChangesAsync(ct);
             return new SignUpDone(row.FactionPlanId, AlreadyOnTheList: true);
         }
@@ -129,7 +134,6 @@ public sealed class SignUpService(
         (EventPlayer added, FactionPlan plan, _) = await events.PlaceAsync(sides, name, callsign, account.Email, playWith, SignUpSource, refuseWhenFull: true, ct);
         added.AccountId = account.Id;
         added.TeamAffiliation = team;
-        added.EmergencyContact = emergency;
         added.JoinedByLinkAt = clock.GetUtcNow();
         activity.Record(plan.Id, "event.signUp", callsign is null ? name : $"{name} ({callsign})");
         await db.SaveChangesAsync(ct);

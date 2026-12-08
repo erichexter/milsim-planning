@@ -9,25 +9,23 @@ using MilsimPlanning.Api.Tests.Send;
 namespace MilsimPlanning.Api.Tests.Fields;
 
 /// <summary>
-/// Proofs for the M3 review (#1095, design/2026-12/reviews/m3-review.md). Each test fails on master today.
-/// Each is skipped so CI stays green. The fixer removes <c>Skip</c> and makes the test pass.
+/// Proofs for the M3 review (#1095, design/2026-12/reviews/m3-review.md). Each failed on master before the fix.
 /// </summary>
 public class M3ReviewProofs(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture>
 {
-    private const string Reason = "M3 review: fails on master until the finding is fixed";
-
     /// <summary>
     /// FINDING M1. Tracking's Games list (G10, airsoft-app#61) groups games by <c>planningEventId</c>. Send gives each
     /// side its own plan id (<c>SendJobExecutor.PlanningLinkAsync</c>), so the two side games of one field event
     /// never share one, and the list never groups them.
     /// </summary>
-    [Fact(Skip = Reason)]
+    [Fact]
     public async Task M1_both_side_games_of_one_field_event_carry_the_same_planningEventId()
     {
         await using var f = new PlanningApiFactory(pg.ConnectionString, new Dictionary<string, string?>
         {
             ["Send:Enabled"] = "true", ["Planning:PublicBaseUrl"] = "https://blufor.hexception.com/plan",
         });
+        await using var drained = SendFixture.Drained(f);   // #1312: a send must end before the host goes
         var game = new FakeTrackingGame();
         f.TrackingApi.Game = game;
         f.TrackingApi.On("GET meta", 200, """{"apiVersion":"1.0.4","features":["me","joinCodes.kind","events.planningLink"]}""");
@@ -58,11 +56,12 @@ public class M3ReviewProofs(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
     }
 
     /// <summary>
-    /// FINDING M2. K03 requires an emergency contact and says "Only the organizer sees this." No organizer route
-    /// returns it: not the roster list, not the CSV export, not the event page.
+    /// FINDING M2, decided the other way (#1156): K03 does not collect an emergency contact. It is a third person's
+    /// phone number and no screen shows it. The question is gone, a client that still sends it is refused, and
+    /// nothing is stored.
     /// </summary>
-    [Fact(Skip = Reason)]
-    public async Task M2_the_organizer_can_read_the_emergency_contact_a_player_gave()
+    [Fact]
+    public async Task M2_the_sign_up_does_not_collect_an_emergency_contact()
     {
         await using var f = new PlanningApiFactory(pg.ConnectionString);
         Person organizer = await f.PersonAsync();
@@ -72,20 +71,23 @@ public class M3ReviewProofs(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
         Guid eventId = made.GetProperty("id").GetGuid();
         (await organizer.Client.PostAsync($"api/field-events/{eventId}/publish-sign-up", null)).StatusCode.Should().Be(HttpStatusCode.OK);
 
+        // The public page no longer lists the question, and still lists the others (control).
+        string[] asked = (await (await f.ClientWith(null).GetAsync($"api/sign-up/{eventId}")).JsonAsync()).GetProperty("questions")
+            .EnumerateArray().Select(q => q.GetString()!).ToArray();
+        asked.Should().Contain("callsign", "control: the page still asks its other questions");
+        asked.Should().NotContain("emergencyContact");
+
         Person player = await f.PersonAsync();
         await f.ConfirmEmailAsync(player.Client, player.Email);
-        HttpResponseMessage up = await player.Client.PostAsJsonAsync($"api/sign-up/{eventId}",
+        HttpResponseMessage refused = await player.Client.PostAsJsonAsync($"api/sign-up/{eventId}",
             new { name = "Dana Ruiz", callsign = "VIPER", team = "", playWith = (string?)null, emergencyContact = "Pat Ruiz 512-555-0100" });
-        up.StatusCode.Should().Be(HttpStatusCode.OK, await up.Content.ReadAsStringAsync());
-        Guid planId = (await up.JsonAsync()).GetProperty("planId").GetGuid();
+        refused.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        // Control: the same request without the property is accepted.
+        (await player.Client.PostAsJsonAsync($"api/sign-up/{eventId}", new { name = "Dana Ruiz", callsign = "VIPER", team = "", playWith = (string?)null }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
 
-        string[] reads =
-        [
-            await organizer.Client.GetStringAsync($"api/plans/{planId}/roster"),
-            await organizer.Client.GetStringAsync($"api/plans/{planId}/roster/export.csv"),
-            await organizer.Client.GetStringAsync($"api/field-events/{eventId}"),
-        ];
-        reads[0].Should().Contain("VIPER", "control: the roster read does return the player");
-        reads.Should().Contain(r => r.Contains("512-555-0100"), "the page promised the organizer can read it");
+        // Nothing is stored: the roster row has no such property (control: it has PlayWith).
+        typeof(EventPlayer).GetProperties().Select(x => x.Name).Should().Contain("PlayWith");
+        typeof(EventPlayer).GetProperties().Select(x => x.Name).Should().NotContain(n => n.Contains("Emergency", StringComparison.OrdinalIgnoreCase));
     }
 }
