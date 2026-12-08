@@ -408,13 +408,24 @@ public sealed class FakeTrackingGame
         TakeEnd(g, d.RootElement);
         if (d.RootElement.TryGetProperty("startsAt", out JsonElement s) && s.ValueKind == JsonValueKind.String && s.GetDateTimeOffset() != g.StartsAt)
         {
-            DateTimeOffset was = g.StartsAt;
             g.StartsAt = s.GetDateTimeOffset();
-            for (int i = 0; i < g.Codes.Count; i++) g.Codes[i] = (g.Codes[i].Id, g.Codes[i].Kind, g.Codes[i].MaxUses, g.Codes[i].ExpiresAt + (g.StartsAt - was));
+            // The real rule (EventLifecycleEndpoints.cs:61-72, JoinCodes.cs InviteExpiry): a live INVITE code runs to a day after the
+            // new start, but never less than an hour from now. Gate codes keep their own clock. Found by the contract test (#1311).
+            DateTimeOffset now = DateTimeOffset.UtcNow, byGame = g.StartsAt.AddHours(24), floor = now.AddHours(1);
+            for (int i = 0; i < g.Codes.Count; i++)
+                if (string.Equals(g.Codes[i].Kind, "invite", StringComparison.OrdinalIgnoreCase) && g.Codes[i].ExpiresAt > now)
+                    g.Codes[i] = (g.Codes[i].Id, g.Codes[i].Kind, g.Codes[i].MaxUses, byGame > floor ? byGame : floor);
         }
         EditCalls++;
-        return Json(200, new { id = g.Id, wireId = g.Wire, name = g.Name, location = g.Location, startsAt = g.StartsAt, state = g.State });
+        return Json(200, Summary(g));
     }
+
+    /// <summary>Shapes.Summarize on the real server: the answer to PUT /events/{id} and to the state routes (start, end, ...).</summary>
+    private static object Summary(Game g) => new
+    {
+        id = g.Id, wireId = g.Wire, name = g.Name, location = g.Location, startsAt = g.StartsAt, state = g.State,
+        session = new { index = 0, count = 1, clockRunning = false }, memberCount = g.Members.Count,
+    };
 
     public int EditCalls { get; private set; }
 
@@ -703,7 +714,7 @@ public sealed class FakeTrackingGame
     private HttpResponseMessage End(Game g)
     {
         g.State = "Ended";
-        return Json(200, new { id = g.Id, state = "Ended" });
+        return Json(200, Summary(g));
     }
 
     private HttpResponseMessage AddOrder(Game g, string body)

@@ -40,6 +40,9 @@ public sealed class RecordingHandler(HttpMessageHandler inner) : DelegatingHandl
 /// </summary>
 public static class Scenario
 {
+    /// <summary>The first start is 2027-06-05 14:00Z; the move is exactly one week later.</summary>
+    public static readonly DateTimeOffset MovedStart = new(2027, 6, 12, 14, 0, 0, TimeSpan.Zero);
+
     public static async Task<List<Seen>> RunAsync(HttpMessageHandler transport, string token, string senderEmail, bool real)
     {
         var rec = new RecordingHandler(transport);
@@ -99,6 +102,11 @@ public static class Scenario
         await Call("first order", () => client.CreateOrderAsync(t, id,
             new CreateTrackingOrder("Download the map before you go.", "Faction", null, owner, null, 0, "contract-1"), ct));
         await Call("walk-up join link", () => client.CreateJoinCodeAsync(t, id, new CreateTrackingJoinCode("invite", 5), ct));
+
+        // #1311: the leader moves the game one week. Tracking moves the live walk-up code with it, so the code must not die before the game.
+        await Call("move start", () => client.EditEventAsync(t, id, new EditTrackingEvent(StartsAt: MovedStart), ct));
+        await Call("read game after move", () => client.GetEventAsync(t, id, ct));
+        await Call("read join codes after move", () => client.ListJoinCodesAsync(t, id, ct));
 
         // Reads. G03 = the send check (mine, detail), G05 = game day (roster, codes), G06 = units.
         await Call("read mine (G03)", () => client.GetMineAsync(t, false, ct));
@@ -182,6 +190,9 @@ public static class Scenario
         // p2 is revoked, so the plan sends no row for them: only p1's callsign travels.
         now = State(raven with { Role = "PlatoonLeader", Callsign = "RAVEN-1" }, wolf with { Callsign = "WOLF-2" });
         await Update("update after removal", then, now, ["callsign:p1@example.com", "callsign:p2@example.com"], useRoleRoute: false);
+        // #1311: the end call. It cannot be undone, so it runs last.
+        await Call0("end game", () => client.EndEventAsync(t, id, ct));
+        await Call("read game after end", () => client.GetEventAsync(t, id, ct));
         return seen;
     }
 

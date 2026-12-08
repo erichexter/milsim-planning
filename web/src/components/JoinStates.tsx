@@ -58,7 +58,7 @@ function Card({ tone, children, testId }: {
 }) {
   const edge = tone === 'ok' ? 'border-l-ok' : tone === 'warn' ? 'border-l-warn' : 'border-l-line'
   return (
-    <section className={`rounded-lg border border-line border-l-4 ${edge} bg-raised p-4`} data-testid={testId}>
+    <section className={`rounded-control border border-line border-l-4 ${edge} bg-raised p-4`} data-testid={testId}>
       {children}
     </section>
   )
@@ -175,7 +175,7 @@ function Offered({ state, onAccept, onDecline, busy }: {
           onClick={onAccept}
           disabled={busy}
           data-testid="confirm-place"
-          className="rounded-md bg-button px-4 py-2 text-sm font-medium text-ink disabled:opacity-50"
+          className="rounded-chip bg-button px-4 py-2 text-sm font-medium text-ink disabled:opacity-50"
         >
           Confirm my place
         </button>
@@ -250,7 +250,7 @@ function Full({ state, side, leader, busy, onJoin }: {
           onClick={onJoin}
           disabled={busy}
           data-testid="join-waitlist"
-          className="mt-3 w-full rounded-md bg-button px-4 py-2.5 text-sm font-medium text-ink disabled:opacity-50"
+          className="mt-3 w-full rounded-chip bg-button px-4 py-2.5 text-sm font-medium text-ink disabled:opacity-50"
         >
           Join {side}'s waitlist
         </button>

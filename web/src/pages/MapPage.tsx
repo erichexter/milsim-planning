@@ -49,7 +49,7 @@ export function MapPage() {
       <div className="flex items-start justify-between gap-4">
         <h1 className="m-0 text-[28px] font-bold">Map</h1>
         {/* MP3 (#1030, #1246): staff check what a player sees. */}
-        <Link to={`/plans/${planId}/map/player`} className="inline-flex items-center gap-2 rounded-lg border border-line px-3.5 py-2 text-[14px] font-semibold text-fg no-underline">
+        <Link to={`/plans/${planId}/map/player`} className="inline-flex items-center gap-2 rounded-control border border-line px-3.5 py-2 text-[14px] font-semibold text-fg no-underline">
           <Eye size={16} aria-hidden /> Player view
         </Link>
       </div>
@@ -82,7 +82,7 @@ export function MapPage() {
 function NoAo({ planId }: { planId: string }) {
   return (
     <Card className="mt-6 max-w-[432px] p-6" data-testid="no-ao">
-      <div className="flex h-[52px] w-[52px] items-center justify-center rounded-[12px] bg-raised text-muted">
+      <div className="flex h-[52px] w-[52px] items-center justify-center rounded-card bg-raised text-muted">
         <MapIcon size={26} aria-hidden />
       </div>
       <h2 className="mb-0 mt-5 text-[18px] font-bold">No AO yet</h2>
@@ -398,7 +398,7 @@ function FilesAndLinks({ planId, short }: { planId: string; short: string }) {
           onDragLeave={() => setOver(false)}
           onDrop={drop}
           className={cn(
-            'flex min-h-[180px] cursor-pointer flex-col items-center justify-center gap-2 rounded-[12px] border-2 border-dashed p-6 text-center',
+            'flex min-h-[180px] cursor-pointer flex-col items-center justify-center gap-2 rounded-card border-2 border-dashed p-6 text-center',
             over ? 'border-link bg-info-bg' : 'border-line',
           )}
           data-testid="dropzone"

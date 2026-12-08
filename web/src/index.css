@@ -59,6 +59,11 @@
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
 
+  /* Radius is a token like colour (#1118). Components wrote arbitrary and built-in sizes instead, so
+   * Tailwind pruned these, changing one moved nothing, and the DS1 page showed an empty group. tag
+   * and chip are new: 4px badges and 6px menu rows and map labels had no token to land on. */
+  --radius-tag: 4px;
+  --radius-chip: 6px;
   --radius-control: 8px;
   --radius-note: 10px;
   --radius-card: 12px;
@@ -171,7 +176,7 @@
 }
 .skeleton {
   background: var(--color-raised);
-  border-radius: 6px;
+  border-radius: var(--radius-chip);
   animation: blufor-pulse 1.6s ease-in-out infinite;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -187,10 +192,10 @@
 .brief-sheet {
   --color-fg: #0F1116; --color-muted: #4A5162; --color-link: #0B3FA8; --color-line: #D5D9E0;
   box-sizing: border-box; width: 100%; max-width: 794px; margin: 20px auto 0; padding: 48px 56px 40px;
-  background: #FFFFFF; color: #0F1116; border-radius: 6px; font-size: 14px; line-height: 1.5;
+  background: #FFFFFF; color: #0F1116; border-radius: var(--radius-chip); font-size: 14px; line-height: 1.5;
 }
 .brief-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; max-width: 794px; margin: 0 auto; }
-.brief-print-btn { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 8px; border: 1px solid #636B7E; background: transparent; color: var(--color-fg); font: inherit; font-weight: 600; cursor: pointer; }
+.brief-print-btn { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: var(--radius-control); border: 1px solid #636B7E; background: transparent; color: var(--color-fg); font: inherit; font-weight: 600; cursor: pointer; }
 .brief-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid #D5D9E0; }
 .brief-brand { display: inline-flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 700; }
 .brief-printed { font-size: 12.5px; color: #4A5162; }

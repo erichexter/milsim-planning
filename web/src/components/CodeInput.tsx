@@ -61,7 +61,7 @@ export function CodeInput({ value, onChange, disabled, invalid }: { value: strin
           onKeyDown={(e) => onKeyDown(i, e)}
           onPaste={onPaste}
           className={cn(
-            'h-14 w-full min-w-0 max-w-[52px] rounded-[10px] border bg-ink text-center font-mono text-[24px] font-bold text-fg outline-none',
+            'h-14 w-full min-w-0 max-w-[52px] rounded-note border bg-ink text-center font-mono text-[24px] font-bold text-fg outline-none',
             'focus:border-2 focus:border-link',
             invalid ? 'border-err' : 'border-control',
           )}

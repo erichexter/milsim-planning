@@ -15,11 +15,11 @@ export function MarkTracker({ q, busy, onMark }: { q: SquadCoverageRow; busy: bo
     <>
       {!q.covered && candidates.length > 0 && (
         <>
-          <select aria-label={`Mark a tracker in ${q.squad}`} value={pick} onChange={(e) => setPick(e.target.value)} className="rounded-[8px] border border-line bg-bg px-2 py-1.5 text-[13px]">
+          <select aria-label={`Mark a tracker in ${q.squad}`} value={pick} onChange={(e) => setPick(e.target.value)} className="rounded-control border border-line bg-bg px-2 py-1.5 text-[13px]">
             <option value="">Mark a tracker…</option>
             {candidates.map((m) => <option key={m.playerId} value={m.playerId}>{m.name}</option>)}
           </select>
-          <button disabled={!pick || busy} onClick={() => { onMark(pick, true); setPick('') }} className="rounded-[8px] border border-line bg-transparent px-3 py-1.5 text-[13px]">Mark</button>
+          <button disabled={!pick || busy} onClick={() => { onMark(pick, true); setPick('') }} className="rounded-control border border-line bg-transparent px-3 py-1.5 text-[13px]">Mark</button>
         </>
       )}
       {marked.length > 0 && (
@@ -53,7 +53,7 @@ export function MailOffer({ planId, offer, onDone }: { planId: string; offer: { 
       ) : (
         <>
           <span>Marked {offer.name}. They got the event email, which says the app is optional. Mail them the app links now?</span>
-          <button disabled={mail.isPending} onClick={() => mail.mutate(offer.id)} className="rounded-[8px] border border-line bg-transparent px-3 py-1.5 text-[13px]">Mail {offer.name} the app links</button>
+          <button disabled={mail.isPending} onClick={() => mail.mutate(offer.id)} className="rounded-control border border-line bg-transparent px-3 py-1.5 text-[13px]">Mail {offer.name} the app links</button>
         </>
       )}
       <button onClick={() => { setResult(null); onDone() }} className="bg-transparent p-0 text-link underline">{result ? 'Close' : 'Not now'}</button>

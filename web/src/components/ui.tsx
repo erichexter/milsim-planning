@@ -27,7 +27,7 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
         ref={ref}
         aria-invalid={invalid || undefined}
         className={cn(
-          'h-10 w-full rounded-[8px] border bg-ink px-3 text-[15px] text-fg outline-none transition-colors',
+          'h-10 w-full rounded-control border bg-ink px-3 text-[15px] text-fg outline-none transition-colors',
           'focus:border-2 focus:border-link focus:px-[11px] focus-visible:outline-none',
           invalid ? 'border-err' : 'border-control',
           'read-only:border-line read-only:text-muted',
@@ -74,7 +74,7 @@ export function PasswordInput(props: InputHTMLAttributes<HTMLInputElement>) {
       <button
         type="button"
         onClick={() => setShown((s) => !s)}
-        className="absolute inset-y-0 right-1 flex w-9 items-center justify-center rounded-[8px] text-muted hover:text-fg"
+        className="absolute inset-y-0 right-1 flex w-9 items-center justify-center rounded-control text-muted hover:text-fg"
         aria-label={shown ? 'Hide password' : 'Show password'}
       >
         {shown ? <EyeOff size={18} /> : <Eye size={18} />}
@@ -92,7 +92,7 @@ export function Note({ tone, children, className }: { tone: Tone; children: Reac
     <div
       role={tone === 'error' ? 'alert' : 'status'}
       className={cn(
-        'flex items-start gap-2.5 rounded-[10px] border px-3.5 py-2.5 text-[13.5px] leading-snug text-fg',
+        'flex items-start gap-2.5 rounded-note border px-3.5 py-2.5 text-[13.5px] leading-snug text-fg',
         tone === 'info' && 'border-info-line bg-info-bg',
         tone === 'warn' && 'border-warn-line bg-warn-bg',
         tone === 'error' && 'border-err-line bg-err-bg',
@@ -110,7 +110,7 @@ export function Note({ tone, children, className }: { tone: Tone; children: Reac
 }
 
 export function Card({ children, className, style, ...rest }: { children: ReactNode; className?: string; style?: CSSProperties } & Record<string, unknown>) {
-  return <div {...rest} style={style} className={cn('rounded-[12px] border border-line bg-panel', className)}>{children}</div>
+  return <div {...rest} style={style} className={cn('rounded-card border border-line bg-panel', className)}>{children}</div>
 }
 
 export function MarkTile({ size = 44 }: { size?: number }) {

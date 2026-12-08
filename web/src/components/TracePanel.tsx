@@ -222,7 +222,7 @@ export default function TracePanel({ planId, map }: { planId: string; map: mapli
             <>
               <div className="my-1 text-[12.5px]" data-testid="trace-step">{step}</div>
               {imageUrl && (
-                <div className="relative mt-1 overflow-hidden rounded-[6px] border border-line">
+                <div className="relative mt-1 overflow-hidden rounded-chip border border-line">
                   <img src={imageUrl} alt={`The field map, ${layer.fileName}`} onClick={pickOnImage} data-testid="trace-image" className="block h-auto w-full cursor-crosshair" />
                   {pending.image.map((p, i) => (
                     <span key={i} className={`${PIN} pointer-events-none absolute -translate-x-1/2 -translate-y-1/2`}
