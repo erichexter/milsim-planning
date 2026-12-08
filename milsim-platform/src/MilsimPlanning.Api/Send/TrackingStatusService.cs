@@ -28,7 +28,7 @@ public sealed record TrackingStatusView(
     string? TimeZone, string? GameState, string Read, string? ReadProblem,
     int? InTracking, int Emailed, int NotConfirmed, CheckedInView? GameDay,
     WalkUpCodeView? WalkUp, IReadOnlyList<PendingChangeView> Pending, IReadOnlyList<TrackingPlayerView> Players,
-    string Runners = TrackingRunnersPolicy.PerSquad, TrackingCoverageView? Coverage = null);
+    string Runners = TrackingRunnersPolicy.PerSquad, TrackingCoverageView? Coverage = null, bool PlanEnded = false);
 
 /// <summary>
 /// What a leader sees after the send (#1056, board G03).
@@ -132,7 +132,7 @@ public sealed class TrackingStatusService(
 
         return new TrackingStatusView(true, "done", stateWord, side, job.FinishedAt, gameName, startsAt, plan.TimeZone, gameState, read, problem,
             inTracking, emailed, notConfirmed, gameDay, walkUp, await PendingAsync(planId, job.FinishedAt ?? job.CreatedAt, ct), rows,
-            TrackingRunnersPolicy.Word(plan.TrackingRunners), coverage);
+            TrackingRunnersPolicy.Word(plan.TrackingRunners), coverage, plan.Status == PlanStatus.Ended);
     }
 
     private Task<TrackingCoverageView> CoverageAsync(FactionPlan plan, List<EventPlayer> players, HashSet<string>? liveEmails, CancellationToken ct) =>

@@ -28,11 +28,19 @@ public sealed class SendJobController(SendJobService sends, TrackingStatusServic
     public async Task<IActionResult> ChangeTime(Guid planId, ChangeSendTimeRequest body, CancellationToken ct) =>
         Ok(await sends.ChangeTimeAsync(planId, body, ct));
 
-    /// <summary>G02b "Cancel sending". Only a scheduled send can be cancelled.</summary>
+    /// <summary>G02b "Cancel sending". A scheduled send, or a stopped send whose sender left the staff (faction leader only).</summary>
     [HttpDelete("schedule")]
     public async Task<IActionResult> Cancel(Guid planId, CancellationToken ct)
     {
         await sends.CancelScheduledAsync(planId, ct);
+        return NoContent();
+    }
+
+    /// <summary>Drops a stopped update so the lock is free. The sender or the faction leader. Nothing is lost.</summary>
+    [HttpDelete("update")]
+    public async Task<IActionResult> DropUpdate(Guid planId, CancellationToken ct)
+    {
+        await sends.DropStoppedUpdateAsync(planId, ct);
         return NoContent();
     }
 

@@ -66,7 +66,7 @@ public sealed record OwnedGame(Guid Id, string Name, DateTimeOffset StartsAt, st
 /// </summary>
 public sealed class SendCheckService(
     AppDbContext db, IPlanAccess access, MapCheckService mapCheck, RadioService radio, ITrackingApi tracking,
-    IHttpContextAccessor http, ICurrentUser me, TimeProvider clock)
+    IHttpContextAccessor http, ICurrentUser me, TimeProvider clock, PlayerEmailService playerEmails)
 {
     /// <summary>Tracking's cap on a code's uses, and the walk-up allowance on top of the roster (README step 7).</summary>
     public const int WalkUpMaxUses = TrackingCaps.JoinCodeMaxUses;
@@ -131,10 +131,10 @@ public sealed class SendCheckService(
             .FirstOrDefault(g => g.Id == gameId && g.OwnerIsMe && !string.Equals(g.State, "Ended", StringComparison.OrdinalIgnoreCase))
             ?? throw new ApiProblemException(400, "notYourGame", "That Tracking game is not one you own, or it has ended.");
         (List<TrackingRosterRow> rows, List<string> problems) = await SendRosterRows.BuildAsync(db, planId, me.Email, ct);
-        IReadOnlyList<TrackingMember> roster = await tracking.GetRosterAsync(token, gameId, ct);
+        IReadOnlyList<TrackingMember> roster = await TrackingUnitLabels.ReadRosterAsync(tracking, token, gameId, ct);
         // The co-leaders go through the same merge as the job runs on them (#1269), so a co-leader the send would
         // change shows here. Two merges, as in the job: a co-leader row keeps its callsign and unit at a higher role.
-        List<TrackingRosterRow> coRows = SendRosterRows.CoLeaderRows(await SendRosterRows.CoLeadersAsync(db, planId, me.AccountId, ct));
+        List<TrackingRosterRow> coRows = SendRosterRows.CoLeaderRows((await SendRosterRows.CoLeadersAsync(db, planId, me.AccountId, me.Email, ct)).Select(c => (c.Email, c.Callsign)));
         TrackingSendPlan.RosterMerge m = TrackingSendPlan.MergeRoster(rows, roster, game.MyWireId);
         TrackingSendPlan.RosterMerge c = TrackingSendPlan.MergeRoster(coRows, roster, game.MyWireId, keepNameAndUnitOnHigherRole: true);
         int onlyInTracking = TrackingSendPlan.MergeRoster([.. rows, .. coRows], roster, game.MyWireId).OnlyInTracking;
@@ -177,6 +177,7 @@ public sealed class SendCheckService(
             CallsignsRow(sent),
             FromMap("names", "Open units", "roster"),
             WalkUpRow(players.Count),
+            StoreLinksRow(),
         ];
 
         var recommended = new List<SendCheckRow>();
@@ -187,7 +188,7 @@ public sealed class SendCheckService(
         List<Player> unconfirmed = sent.Where(p => !Confirmed(p)).ToList();
         if (unconfirmed.Count > 0)
             recommended.Add(new("unconfirmed", "warn", $"{Count(unconfirmed.Count, "email")} not confirmed",
-                "Sent as players with no role until they confirm.", "Remind", "roster", Names(unconfirmed)));
+                "Sent as players with no role, and we send them no email, until they confirm.", "Remind", "roster", Names(unconfirmed)));
         if (await TrackersRowAsync(plan, sent, ct) is { } trackers) recommended.Add(trackers);
         if (places > 0)
             recommended.Add(new("places", "warn", $"{Count(places, "place")} not claimed", "Names with no email are not sent.", "Claims", "recruiting/places", []));
@@ -318,6 +319,20 @@ public sealed class SendCheckService(
         int uses = WalkUpUses(roster);
         string detail = $"Invite code: {uses} uses (roster + 10%, max {WalkUpMaxUses})";
         return new("walkUp", "ok", title, wanted > WalkUpMaxUses ? $"{detail}. The side is bigger than that; the rest sign in with their emails." : detail, null, null, []);
+    }
+
+    /// <summary>
+    /// The two store links the player email carries (#1274). The last part of a send mails the players and
+    /// stops with no links, AFTER the game is in Tracking. So the check refuses first: a send that cannot
+    /// finish must not start. A leader cannot set the links (they are server settings), so there is no
+    /// action button; the detail says who can.
+    /// </summary>
+    private SendCheckRow StoreLinksRow()
+    {
+        const string title = "App Store and Google Play links set";
+        return playerEmails.StoreLinks() is not null
+            ? new("storeLinks", "ok", title, "The player email carries both store links.", null, null, [])
+            : new("storeLinks", "fail", title, "The player email needs the App Store and Google Play links, and the server has none. Tell support to set them.", null, null, []);
     }
 
     // ── The preview ──────────────────────────────────────────────────────────────────────────────

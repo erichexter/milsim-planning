@@ -8,7 +8,7 @@ const ROUTE = '/plans/p1/roster'
 const API = 'GET /plan/api/plans/p1/roster'
 
 const COUNTS = {
-  all: 2, notAssigned: 1, emailNotConfirmed: 1, joinedByLink: 1, waitingApproval: 1, waitlisted: 0,
+  all: 5, onTheSide: 2, notAssigned: 1, emailNotConfirmed: 1, joinedByLink: 1, waitingApproval: 1, waitlisted: 0,
 }
 
 const ROW = {
@@ -110,5 +110,14 @@ describe('Roster R01 R02 (#1007)', () => {
 
     expect(await screen.findByTestId('tab-joinedByLink')).toHaveTextContent('1')
     expect(screen.getByTestId('tab-waitingApproval')).toHaveTextContent('1')
+  })
+
+  it('prints the people holding a place as "on the side", not every row (M6, #1229)', async () => {
+    mock(PAGE)
+    renderAt(ROUTE)
+
+    // all is 5 (waiting, waitlisted and declined rows too); onTheSide is 2.
+    expect(await screen.findByText(/2 on the side/)).toBeInTheDocument()
+    expect(screen.queryByText(/5 on the side/)).not.toBeInTheDocument()
   })
 })

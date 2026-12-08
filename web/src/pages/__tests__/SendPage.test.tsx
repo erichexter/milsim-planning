@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ACCOUNT, DEFAULT_OVERVIEW, json, renderAt, routeFetch } from '@/test/render'
 import { saveTokens } from '@/lib/session'
@@ -177,7 +177,7 @@ describe('G01: the send check and preview (#1050)', () => {
 })
 
 const JOB: SendJobView = {
-  id: 'j1', state: 'stopped', mine: true, canRetry: true, senderName: 'BARON', error: 'Timed out.',
+  id: 'j1', state: 'stopped', mine: true, canRetry: true, kind: 'send', canDrop: false, senderName: 'BARON', error: 'Timed out.', emailed: 0,
   steps: [
     { key: 'game', title: 'Game and co-leaders', state: 'done', detail: 'OP: KESTREL RIDGE · Raven; you and ATLAS added', error: null },
     { key: 'units', title: 'Units and roster', state: 'done', detail: '5 platoons, 14 squads · 164 players', error: null },
@@ -217,6 +217,33 @@ describe('G04: a send that did not finish (#1052)', () => {
     expect(screen.getByTestId('part-firstOrder')).toHaveTextContent('Waiting: sent after the parts above')
     expect(screen.getByTestId('part-units')).toHaveTextContent('5 platoons, 14 squads · 164 players')
     expect(screen.queryByText('Sending stopped')).not.toBeInTheDocument()
+  })
+
+  it('says how many players were emailed when the emails part is the one that stopped (#1274)', async () => {
+    showJob({
+      ...JOB,
+      emailed: 3,
+      steps: JOB.steps.map((s) => (s.key === 'firstOrder' ? s : { ...s, state: 'done' as const, error: null })).concat([
+        { key: 'emails', title: 'Emails and walk-up code', state: 'failed', detail: null, error: '1 email did not go out (3 did). Retry the part.' },
+      ]),
+    })
+    const heading = await screen.findByTestId('send-heading')
+    expect(heading).toHaveTextContent('1 part did not arrive. 3 players were emailed.')
+    expect(heading).not.toHaveTextContent('not been told')
+    expect(screen.getByText('A retry mails only the players who have no email yet. Nobody is mailed twice.')).toBeInTheDocument()
+    expect(screen.queryByText(/do not need to download again/)).not.toBeInTheDocument()
+  })
+
+  it('still says nobody was told when the emails part stopped before any mail went out (#1274)', async () => {
+    showJob({
+      ...JOB,
+      emailed: 0,
+      steps: [
+        ...JOB.steps.map((s) => ({ ...s, state: 'done' as const, error: null as string | null })),
+        { key: 'emails', title: 'Emails and walk-up code', state: 'failed' as const, detail: null, error: 'Tracking did not answer.' },
+      ],
+    })
+    expect(await screen.findByTestId('send-heading')).toHaveTextContent('1 part did not arrive. Players have not been told yet.')
   })
 
   it('shows the sending log with the times', async () => {
@@ -415,5 +442,55 @@ describe('G02b: a scheduled send, and on hold (#1054)', () => {
     await userEvent.click(within(group).getByRole('radio', { name: /Leaders only/ }))
     expect(saved).toEqual(['put'])
     expect(await within(group).findByRole('radio', { name: /Leaders only/ })).toBeChecked()
+  })
+
+  it('lets a leader mark a tracker on G01, before the send, in squads with none (M1c review M8)', async () => {
+    const marked: string[] = []
+    const squad = (id: string, name: string, covered: boolean, members: { playerId: string; name: string }[]) =>
+      ({ squadId: id, squad: name, platoon: '1st Platoon', covered, trackers: covered ? 1 : 0, leader: null, leaderPlayerId: null,
+        members: members.map((m) => ({ ...m, isTracker: false, isLeader: false })) })
+    show(CHECK, { games: [] }, 200, {
+      'GET /plan/api/plans/p1/send/tracking-runners': () => json({ setting: 'onePerSquad', marked: [], coverage: {
+        setting: 'onePerSquad', basis: 'roster', covered: 1, total: 2,
+        squads: [squad('s1', '1-1 Viper', true, [{ playerId: 'amy', name: 'Amy Hale' }]), squad('s2', '1-2 Cobra', false, [{ playerId: 'kai', name: 'Kai Lund' }])],
+      } }),
+      'PUT /plan/api/plans/p1/send/trackers/kai': () => { marked.push('kai'); return json({ setting: 'onePerSquad', marked: [], coverage: null }) },
+    })
+    await userEvent.selectOptions(await screen.findByLabelText('Mark a tracker in 1-2 Cobra'), 'kai')
+    await userEvent.click(screen.getByRole('button', { name: 'Mark' }))
+    await vi.waitFor(() => expect(marked).toEqual(['kai']))
+    // Control: a squad that has a tracker offers no control.
+    expect(screen.queryByLabelText('Mark a tracker in 1-1 Viper')).toBeNull()
+  })
+})
+
+describe('G04: a stopped update uses update words and has a way out (#1290)', () => {
+  const UPDATE: SendJobView = { ...JOB, kind: 'update', canDrop: true, steps: JOB.steps.slice(0, 4) }
+
+  it('does not say players have not been told, and counts the parts that are in', async () => {
+    showJob(UPDATE)
+    expect(await screen.findByTestId('send-heading')).toHaveTextContent('3 of 4 parts are in. The rest is not sent.')
+    expect(screen.getByTestId('send-sub')).toHaveTextContent('Retry, or leave it.')
+    expect(screen.getByTestId('send-card')).not.toHaveTextContent('Players have not')
+    expect(screen.getByTestId('send-card')).not.toHaveTextContent('first order go out')
+  })
+
+  it('keeps the first-send words for a first send (control)', async () => {
+    showJob(JOB)
+    expect(await screen.findByTestId('send-heading')).toHaveTextContent('Players have not been told yet.')
+    expect(screen.queryByTestId('drop-update')).not.toBeInTheDocument()
+  })
+
+  it('drops the update and shows no job', async () => {
+    const spy = showJob(UPDATE, { 'DELETE /plan/api/plans/p1/send/update': () => new Response(null, { status: 204 }) })
+    await userEvent.click(await screen.findByRole('button', { name: 'Drop this update' }))
+    await waitFor(() => expect(spy.mock.calls.some(([u, init]) => String(u).endsWith('/send/update') && init?.method === 'DELETE')).toBe(true))
+    await waitFor(() => expect(screen.queryByTestId('send-card')).not.toBeInTheDocument())
+  })
+
+  it('offers no drop to someone who may not drop it', async () => {
+    showJob({ ...UPDATE, mine: false, canRetry: false, canDrop: false })
+    await screen.findByTestId('send-heading')
+    expect(screen.queryByRole('button', { name: 'Drop this update' })).not.toBeInTheDocument()
   })
 })
