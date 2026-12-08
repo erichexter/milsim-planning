@@ -1277,6 +1277,10 @@ for (const { w, h } of WIDTHS) {
          * so the shot can never quietly show a G06 without its conflict. */
         await expect(page.getByTestId('conflict').first()).toBeVisible()
         await expect(page.getByTestId('send-changes-button')).toBeVisible()
+        /* #1309: the screenshot must never show the two sentences no code keeps. Read the text before the shot. */
+        const text = (await page.getByTestId('send-changes').innerText()).toLowerCase()
+        expect(text).not.toContain('get a message')
+        expect(text).not.toContain('announcement draft')
         await page.waitForTimeout(500)
         await shotDialog(page, 'G06', w, 'send-changes')
       } finally {
