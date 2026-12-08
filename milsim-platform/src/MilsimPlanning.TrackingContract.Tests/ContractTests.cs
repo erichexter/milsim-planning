@@ -45,6 +45,8 @@ public class ContractTests(Runs runs) : IClassFixture<Runs>
         "map boundary", "map grid", "map base layer", "roster read", "points send", "zones send", "first order",
         "walk-up join link", "move start", "read game after move", "read join codes after move", "read mine (G03)", "read game (G03)", "read roster (G05)", "read join codes (G05)",
         "read units (G06)", "read map (G03)", "read points (G03)", "read zones (G03)",
+        "member revoke", "read roster after revoke", "member unrevoke", "member unrevoke again", "read roster after unrevoke",
+        "field move", "read roster after field move", "role re-import", "read roster after role re-import",
         "end game", "read game after end",
     ];
 
@@ -120,6 +122,54 @@ public class ContractTests(Runs runs) : IClassFixture<Runs>
             run.Single(s => s.Name == "end game").Body!.Value.GetProperty("state").GetString().Should().Be("Ended", $"{who}: the end answer");
             run.Single(s => s.Name == "read game after end").Body!.Value.GetProperty("state").GetString().Should().Be("Ended", $"{who}: a read after the end");
         }
+    }
+
+    // ── #1310: what the answers SAY, not only their shape ───────────────────
+
+    public static TheoryData<bool> Servers() => new() { true, false };
+
+    private List<Seen> On(bool real) => real ? runs.Real : runs.Fake;
+
+    private JsonElement RosterMember(bool real, string call, string email) =>
+        On(real).Single(s => s.Name == call).Body!.Value.EnumerateArray().Single(m => m.GetProperty("email").GetString() == email);
+
+    [Theory, MemberData(nameof(Servers))]
+    public void Revoke_marks_the_member_and_unrevoke_clears_it_and_a_second_unrevoke_is_not_an_error(bool real)
+    {
+        RosterMember(real, "read roster after revoke", "p2@example.com").GetProperty("revoked").GetBoolean().Should().BeTrue();
+        RosterMember(real, "read roster after unrevoke", "p2@example.com").GetProperty("revoked").GetBoolean().Should().BeFalse();
+        On(real).Single(s => s.Name == "member unrevoke again").Status.Should().Be(200);
+        JsonElement r = On(real).Single(s => s.Name == "member revoke").Body!.Value;
+        r.GetProperty("reason").GetString().Should().Be("Left the side");
+        r.TryGetProperty("revokedAt", out _).Should().BeTrue();
+    }
+
+    [Theory, MemberData(nameof(Servers))]
+    public void A_field_move_changes_the_unit_id_and_the_unit_text_follows_the_id(bool real)
+    {
+        // At the pinned commit the roster text is built from the unit record (airsoft-app #1287), so the text and the id agree.
+        // The issue text says the text stays; it did before the pin. A fake that keeps the old text fails here.
+        JsonElement before = RosterMember(real, "roster read", "p1@example.com");
+        JsonElement after = RosterMember(real, "read roster after field move", "p1@example.com");
+        uint platoonWire = On(real).Single(s => s.Name == "unit create platoon").Body!.Value.GetProperty("wireId").GetUInt32();
+        before.GetProperty("unitWireId").GetUInt32().Should().NotBe(platoonWire, "the control: the player started in the squad");
+        after.GetProperty("unitWireId").GetUInt32().Should().Be(platoonWire);
+        after.GetProperty("unit").GetString().Should().Be("1st Platoon (Blue)", "the platoon was renamed, and the text is built from the unit record");
+    }
+
+    [Theory, MemberData(nameof(Servers))]
+    public void A_role_re_import_changes_the_role_and_leaves_a_field_move_alone(bool real)
+    {
+        JsonElement p2 = RosterMember(real, "read roster after role re-import", "p2@example.com");
+        p2.GetProperty("role").GetString().Should().Be("SquadLeader");
+        p2.GetProperty("callsign").GetString().Should().Be("WOLF");
+        p2.GetProperty("unit").GetString().Should().Be("1st Platoon (Blue)/Alpha");
+        JsonElement p1 = RosterMember(real, "read roster after role re-import", "p1@example.com");
+        p1.GetProperty("unit").GetString().Should().Be("1st Platoon (Blue)", "p1 was not in the re-import, so the move stays");
+        p1.GetProperty("role").GetString().Should().Be("Soldier");
+        JsonElement imp = On(real).Single(s => s.Name == "role re-import").Body!.Value;
+        imp.GetProperty("updated").GetInt32().Should().Be(1);
+        imp.GetProperty("added").GetInt32().Should().Be(0);
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────
