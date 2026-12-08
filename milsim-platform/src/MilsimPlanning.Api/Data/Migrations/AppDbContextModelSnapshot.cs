@@ -208,6 +208,10 @@ namespace MilsimPlanning.Api.Data.Migrations
                     b.Property<Guid?>("PlatoonId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("PlayWith")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<string>("Role")
                         .HasColumnType("text");
 
