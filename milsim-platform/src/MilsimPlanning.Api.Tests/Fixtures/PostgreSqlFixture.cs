@@ -46,7 +46,11 @@ public class PostgreSqlFixture : IAsyncLifetime
             if (_server is null)
             {
                 // Never a fixed port: this runs on a box that shares itself with live services.
-                PostgreSqlContainer created = new PostgreSqlBuilder("postgres:17-alpine").Build();
+                // Data in RAM (tmpfs), not a Docker volume: the box's Docker volumes live on a slow RAID shared with
+                // live services, and every killed CI job left one orphaned volume behind (1,576 in 5 days, 2026-12-08).
+                PostgreSqlContainer created = new PostgreSqlBuilder("postgres:17-alpine")
+                    .WithTmpfsMount("/var/lib/postgresql/data")
+                    .Build();
                 await created.StartAsync();
                 _server = created;
             }
