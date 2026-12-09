@@ -43,7 +43,7 @@ public class ContractTests(Runs runs) : IClassFixture<Runs>
     [
         "meta", "game create", "unit create platoon", "unit create squad", "roster send", "unit rename",
         "map boundary", "map grid", "map base layer", "roster read", "points send", "zones send", "first order",
-        "walk-up join link", "move start", "read game after move", "read join codes after move", "read mine (G03)", "read game (G03)", "read roster (G05)", "read join codes (G05)",
+        "walk-up join link", "briefing file", "briefing put", "read briefing", "move start", "read game after move", "read join codes after move", "read mine (G03)", "read game (G03)", "read roster (G05)", "read join codes (G05)",
         "read units (G06)", "read map (G03)", "read points (G03)", "read zones (G03)",
         "member revoke", "read roster after revoke", "member unrevoke", "member unrevoke again", "read roster after unrevoke",
         "field move", "read roster after field move", "role re-import", "read roster after role re-import",
@@ -126,6 +126,36 @@ public class ContractTests(Runs runs) : IClassFixture<Runs>
             run.Single(s => s.Name == "end game").Body!.Value.GetProperty("state").GetString().Should().Be("Ended", $"{who}: the end answer");
             run.Single(s => s.Name == "read game after end").Body!.Value.GetProperty("state").GetString().Should().Be("Ended", $"{who}: a read after the end");
         }
+    }
+
+    // ── M1c review M11: T1, T2 and T3 on the real server ────────────────────
+
+    [Theory, MemberData(nameof(Servers))]
+    public void The_briefing_version_holds_both_sections_and_the_uploaded_file(bool real)
+    {
+        JsonElement b = On(real).Single(s => s.Name == "read briefing").Body!.Value;
+        b.GetProperty("version").GetInt32().Should().Be(1);
+        b.GetProperty("sections").EnumerateArray().Select(s => s.GetProperty("title").GetString()).Should().Equal("Situation", "Leaders");
+        b.GetProperty("sections")[1].GetProperty("audience").GetString().Should().Be("leaders");
+        // The file is attached only when the PUT names it in Tracking's own field. A wrong field name publishes a version with no files.
+        JsonElement files = b.GetProperty("files");
+        files.GetArrayLength().Should().Be(1, "the PUT named the uploaded file, so the version must hold it");
+        files[0].GetProperty("name").GetString().Should().Be("orders.pdf");
+        files[0].GetProperty("audience").GetString().Should().Be("all");
+        files[0].GetProperty("id").GetGuid().Should().Be(On(real).Single(s => s.Name == "briefing file").Body!.Value.GetProperty("id").GetGuid());
+    }
+
+    [Theory, MemberData(nameof(Servers))]
+    public void The_end_time_the_time_zone_and_the_plan_link_read_back_as_sent(bool real)
+    {
+        JsonElement moved = On(real).Single(s => s.Name == "read game after move").Body!.Value;
+        moved.GetProperty("endsAt").GetDateTimeOffset().Should().Be(Scenario.MovedEnd, "the move sends the end with the start");
+        JsonElement g = On(real).Single(s => s.Name == "read game (G03)").Body!.Value;
+        g.GetProperty("timeZone").GetString().Should().Be(Scenario.Zone);
+        g.GetProperty("planningEventId").GetGuid().Should().Be(Scenario.Link.EventId);
+        g.GetProperty("planningUrl").GetString().Should().Be(Scenario.Link.Url);
+        g.GetProperty("planningSide").GetString().Should().Be(Scenario.Link.Side);
+        g.GetProperty("planningEventName").GetString().Should().Be(Scenario.Link.EventName);
     }
 
     // ── #1310: what the answers SAY, not only their shape ───────────────────

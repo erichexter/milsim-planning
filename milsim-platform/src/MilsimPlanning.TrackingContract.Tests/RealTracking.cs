@@ -44,7 +44,11 @@ public sealed class RealTracking : WebApplicationFactory<TrackingProgram>
         builder.UseSetting("RateLimit:JoinPerHour", "1000000");
         // The deleted-account feed (#1127) is off without a key. The contract test turns it on.
         builder.UseSetting("Planning:AccountFeedKey", FeedKey);
+        // Briefing files go to a temp folder of this run, not into the Tracking checkout.
+        builder.UseSetting("BRIEFING_FILES_DIR", _briefingDir);
     }
+
+    private readonly string _briefingDir = Path.Combine(Path.GetTempPath(), $"contract-briefing-{Guid.NewGuid():N}");
 
     /// <summary>The shared key for the deleted-account feed. A test value, at least 32 characters as Tracking requires.</summary>
     public const string FeedKey = "contract-test-feed-key-0123456789abcdef";
@@ -70,5 +74,6 @@ public sealed class RealTracking : WebApplicationFactory<TrackingProgram>
     {
         await DisposeAsync();
         await _pg.DisposeAsync();
+        if (Directory.Exists(_briefingDir)) Directory.Delete(_briefingDir, recursive: true);
     }
 }

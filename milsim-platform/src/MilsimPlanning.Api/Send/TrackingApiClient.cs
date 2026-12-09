@@ -300,7 +300,14 @@ public sealed class TrackingApiClient(HttpClient http, TrackingMeta meta, Tracki
         TrackingCapException.ThrowIf(found);
         await RequireFeatureAsync(TrackingFeatures.Briefing, ct);
         return await SendAsync<TrackingBriefingVersion>(HttpMethod.Put, $"events/{eventId}/briefing", token,
-            new { sections = sections.Select((s, i) => new { order = i + 1, title = s.Title.Trim(), bodyMarkdown = s.BodyMarkdown, audience = s.Audience.ToLowerInvariant() }), fileIds }, ct);
+            new
+            {
+                sections = sections.Select((s, i) => new { order = i + 1, title = s.Title.Trim(), bodyMarkdown = s.BodyMarkdown, audience = s.Audience.ToLowerInvariant() }),
+                // Tracking reads `files`, a list of { id, audience } (airsoft-app Briefing.cs, PutBriefing). It ignores an
+                // unknown name, so the old `fileIds` list published every version with no files. Planning sends only the
+                // files of sections for everyone (SendJobExecutor.BriefingAsync), so each file is "all".
+                files = fileIds.Select(id => new { id, audience = "all" }),
+            }, ct);
     }
 
     public async Task<TrackingBriefingFile> UploadBriefingFileAsync(TrackingToken token, Guid eventId, string fileName, string contentType,

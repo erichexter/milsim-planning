@@ -92,9 +92,9 @@ public class TrackingApiClientTests
                 r.Should().ContainSingle(); r[0].Uses.Should().Be(22); r[0].MaxUses.Should().Be(300); r[0].Hint.Should().Be("…92XM"); r[0].Usable.Should().BeTrue(); }),
         new(nameof(ITrackingApi.RevokeJoinCodeAsync), "DELETE join-codes/5e1f6a52-4a9e-4d1d-9a3e-0c6f1f0a4004", 204, null, null,
             api => api.RevokeJoinCodeAsync(Token, Guid.Parse("5e1f6a52-4a9e-4d1d-9a3e-0c6f1f0a4004"), default)),
-        new(nameof(ITrackingApi.PutBriefingAsync), $"PUT events/{EventId}/briefing", 200, BriefingVersion, Fields("sections", "fileIds"),
+        new(nameof(ITrackingApi.PutBriefingAsync), $"PUT events/{EventId}/briefing", 200, BriefingVersion, Fields("sections", "files"),
             async api => { var r = await api.PutBriefingAsync(Token, Game, [new("Situation", "Hold the ridge.", "all")], [], default); r.Version.Should().Be(1); }, Meta: MetaWithBriefing),
-        new(nameof(ITrackingApi.UploadBriefingFileAsync), $"POST events/{EventId}/briefing/files", 201, BriefingFile, null,
+        new(nameof(ITrackingApi.UploadBriefingFileAsync), $"POST events/{EventId}/briefing/files", 200, BriefingFile, null,
             async api => { var r = await api.UploadBriefingFileAsync(Token, Game, "map.pdf", "application/pdf", [1, 2, 3, 4], default); r.Name.Should().Be("map.pdf"); r.Sha256.Should().Be("abc123"); }, Meta: MetaWithBriefing),
         new(nameof(ITrackingApi.CreateApiTokenAsync), "POST auth/tokens", 201, ApiTokenMade, Fields("name", "scope"),
             async api => { var r = await api.CreateApiTokenAsync(Token, "BLUFOR Planning: Task Force Raven · OP: KESTREL RIDGE", "write", default);

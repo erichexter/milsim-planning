@@ -43,6 +43,14 @@ public static class Scenario
     /// <summary>The first start is 2027-06-05 14:00Z; the move is exactly one week later.</summary>
     public static readonly DateTimeOffset MovedStart = new(2027, 6, 12, 14, 0, 0, TimeSpan.Zero);
 
+    /// <summary>T2: the game runs 30 hours. The end moves with the start, as SendJobExecutor.StartUpdateAsync sends it.</summary>
+    public static readonly DateTimeOffset MovedEnd = MovedStart.AddHours(30);
+    public const string Zone = "America/Chicago";
+
+    /// <summary>T3: the link back to the plan. The URL has the one prefix Tracking accepts.</summary>
+    public static readonly TrackingPlanningLink Link = new(Guid.Parse("7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f"),
+        "https://blufor.hexception.com/plan/plans/7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f", "Task Force Raven", "OP: CONTRACT NIGHT");
+
     public static async Task<List<Seen>> RunAsync(HttpMessageHandler transport, string token, string senderEmail, bool real)
     {
         var rec = new RecordingHandler(transport);
@@ -72,7 +80,8 @@ public static class Scenario
         var meta0 = await Call("meta", () => client.ReadMetaAsync(ct));
         var startsAt = new DateTimeOffset(2027, 6, 5, 14, 0, 0, TimeSpan.Zero);
         var game = await Call("game create", () => client.CreateEventAsync(t,
-            new CreateTrackingEvent("Contract Night", "Test field", startsAt, 1, 300000000, -970000000, "BARON"), ct));
+            new CreateTrackingEvent("Contract Night", "Test field", startsAt, 1, 300000000, -970000000, "BARON",
+                startsAt.AddHours(30), Zone, Link), ct));
         Guid id = game.Id;
 
         var platoon = await Call("unit create platoon", () => client.AddUnitAsync(t, id, "1st Platoon", "Platoon", null, ct));
@@ -103,8 +112,18 @@ public static class Scenario
             new CreateTrackingOrder("Download the map before you go.", "Faction", null, owner, null, 0, "contract-1"), ct));
         await Call("walk-up join link", () => client.CreateJoinCodeAsync(t, id, new CreateTrackingJoinCode("invite", 5), ct));
 
+        // T1, the Event briefing, as SendJobExecutor.BriefingAsync sends it: upload each file, then put one version that names them.
+        var file = await Call("briefing file", () => client.UploadBriefingFileAsync(t, id, "orders.pdf", "application/pdf", "%PDF-1.4 contract"u8.ToArray(), ct));
+        await Call("briefing put", () => client.PutBriefingAsync(t, id,
+            [new BriefingSection("Situation", "Hold the ridge.", "all"), new BriefingSection("Leaders", "Rally at CP2.", "leaders")], [file.Id], ct));
+        // Planning has no read call for the briefing. The phones read it here, so this read is by hand, as the owner.
+        var brief = new HttpRequestMessage(HttpMethod.Get, $"events/{id}/briefing");
+        brief.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        (await http.SendAsync(brief, ct)).EnsureSuccessStatusCode();
+        seen.Add(new Seen("read briefing", typeof(JsonElement), rec.Last!.Value.Route, rec.Last.Value.Status, rec.Last.Value.Body));
+
         // #1311: the leader moves the game one week. Tracking moves the live walk-up code with it, so the code must not die before the game.
-        await Call("move start", () => client.EditEventAsync(t, id, new EditTrackingEvent(StartsAt: MovedStart), ct));
+        await Call("move start", () => client.EditEventAsync(t, id, new EditTrackingEvent(StartsAt: MovedStart, EndsAt: MovedEnd, TimeZone: Zone), ct));
         await Call("read game after move", () => client.GetEventAsync(t, id, ct));
         await Call("read join codes after move", () => client.ListJoinCodesAsync(t, id, ct));
 
