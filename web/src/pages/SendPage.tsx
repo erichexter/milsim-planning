@@ -577,6 +577,34 @@ function SendProgress({ planId, job }: { planId: string; job: SendJobView }) {
  * Send now is for the sender only (the send runs as them) and is off while the send is on hold.
  */
 function ScheduledSend({ planId, job, schedule, side }: { planId: string; job: SendJobView; schedule: SendScheduleView; side: string }) {
+  return (
+    <main className="mx-auto w-full max-w-[1120px] px-4 pb-16 pt-6 md:px-6 md:pt-8" data-testid="send-scheduled">
+      <HoldBanner planId={planId} schedule={schedule} className="mb-5" />
+      <h1 className="m-0 text-[28px] font-bold leading-tight md:text-[32px]">{side}</h1>
+      <ScheduledSendCard planId={planId} job={job} schedule={schedule} side={side} />
+    </main>
+  )
+}
+
+/** G02b's "on hold" banner. The board puts it on top of the page; the Overview shows it too (#1369). Nothing while the send only waits. */
+export function HoldBanner({ planId, schedule, className }: { planId: string; schedule: SendScheduleView; className?: string }) {
+  if (schedule.holdReason === null) return null
+  const needsSender = schedule.holdRow === 'sender'
+  return (
+    <div className={cn('flex items-center gap-3 rounded-note border border-warn bg-warn-bg px-4 py-3 text-[14.5px]', className)} role="status" data-testid="hold-banner">
+      <Hourglass size={18} className="shrink-0 text-warn" aria-hidden />
+      <span className="flex-1 font-semibold">On hold: {schedule.holdReason}</span>
+      {!needsSender && schedule.holdRow && (
+        <Link to={`/plans/${planId}/${schedule.holdRow === 'tileTest' ? 'map' : 'send'}`} className="rounded-control bg-link px-4 py-1.5 text-[14px] font-bold text-ink no-underline">
+          Fix it
+        </Link>
+      )}
+    </div>
+  )
+}
+
+/** G02b's "Sending … to BLUFOR Tracking" card: the time, the hold, and Change time, Send now and Cancel sending. The send page and the Overview (#1369) both show it. */
+export function ScheduledSendCard({ planId, job, schedule, side }: { planId: string; job: SendJobView; schedule: SendScheduleView; side: string }) {
   const qc = useQueryClient()
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -602,68 +630,53 @@ function ScheduledSend({ planId, job, schedule, side }: { planId: string; job: S
   }
 
   return (
-    <main className="mx-auto w-full max-w-[1120px] px-4 pb-16 pt-6 md:px-6 md:pt-8" data-testid="send-scheduled">
+    <Card className="mt-5 max-w-[640px] p-5 md:p-6" data-testid="send-card" data-state={held ? 'hold' : 'scheduled'}>
+      <h2 className="m-0 text-[18px] font-bold">Sending {side} to BLUFOR Tracking</h2>
+      <p className="m-0 mt-2 text-[15px]" data-testid="scheduled-line">
+        {schedule.dueLabel}{zone ? ` (${zone} time)` : ''} · scheduled by {schedule.scheduledBy}
+        {schedule.followsDate ? '. The time moves with the event date.' : ''}
+      </p>
+      <p className="m-0 mt-2 text-[13.5px] text-muted">Until then your edits go in automatically; nothing needs to be sent twice.</p>
+      {schedule.remindPlayers && <p className="m-0 mt-2 text-[13.5px] text-muted">A reminder to download the map goes to players at 20:00 the night before.</p>}
+
       {held && (
-        <div className="mb-5 flex items-center gap-3 rounded-note border border-warn bg-warn-bg px-4 py-3 text-[14.5px]" role="status" data-testid="hold-banner">
-          <Hourglass size={18} className="shrink-0 text-warn" aria-hidden />
-          <span className="flex-1 font-semibold">On hold: {schedule.holdReason}</span>
-          {!needsSender && schedule.holdRow && (
-            <Link to={`/plans/${planId}/${schedule.holdRow === 'tileTest' ? 'map' : 'send'}`} className="rounded-control bg-link px-4 py-1.5 text-[14px] font-bold text-ink no-underline">
-              Fix it
-            </Link>
-          )}
+        <div className="mt-4 rounded-note border border-err bg-err-bg p-3.5 text-[14px]" data-testid="hold-detail">
+          <div className="font-semibold">{needsSender ? 'The send needs its sender' : 'A required check failed'}</div>
+          <div className="mt-1 text-muted">{needsSender ? 'It runs with the sender’s own Tracking access. The sender confirms below.' : 'The send goes on by itself when the check passes again. We emailed the sender.'}</div>
         </div>
       )}
-      <h1 className="m-0 text-[28px] font-bold leading-tight md:text-[32px]">{side}</h1>
 
-      <Card className="mt-5 max-w-[640px] p-5 md:p-6" data-testid="send-card" data-state={held ? 'hold' : 'scheduled'}>
-        <h2 className="m-0 text-[18px] font-bold">Sending {side} to BLUFOR Tracking</h2>
-        <p className="m-0 mt-2 text-[15px]" data-testid="scheduled-line">
-          {schedule.dueLabel}{zone ? ` (${zone} time)` : ''} · scheduled by {schedule.scheduledBy}
-          {schedule.followsDate ? '. The time moves with the event date.' : ''}
-        </p>
-        <p className="m-0 mt-2 text-[13.5px] text-muted">Until then your edits go in automatically; nothing needs to be sent twice.</p>
-        {schedule.remindPlayers && <p className="m-0 mt-2 text-[13.5px] text-muted">A reminder to download the map goes to players at 20:00 the night before.</p>}
-
-        {held && (
-          <div className="mt-4 rounded-note border border-err bg-err-bg p-3.5 text-[14px]" data-testid="hold-detail">
-            <div className="font-semibold">{needsSender ? 'The send needs its sender' : 'A required check failed'}</div>
-            <div className="mt-1 text-muted">{needsSender ? 'It runs with the sender’s own Tracking access. The sender confirms below.' : 'The send goes on by itself when the check passes again. We emailed the sender.'}</div>
-          </div>
-        )}
-
-        {editing && (
-          <div className="mt-4 flex flex-wrap items-end gap-3" data-testid="time-editor">
-            <label className="text-[13.5px]">
-              <span className="mb-1 block text-muted">New time (plan clock)</span>
-              <input type="datetime-local" value={picked} onChange={(e) => setPicked(e.target.value)} className="h-10 rounded-control border border-control bg-ink px-3 text-[15px] text-fg" data-testid="time-input" />
-            </label>
-            <Button disabled={busy || !picked} onClick={() => act(() => put<SendJobView>(`/plans/${planId}/send/schedule`, { when: picked }), 'The time did not change.')} data-testid="time-save">Save time</Button>
-            <Button variant="ghost" disabled={busy} onClick={() => act(() => put<SendJobView>(`/plans/${planId}/send/schedule`, { when: 'evening' }), 'The time did not change.')}>The evening before</Button>
-          </div>
-        )}
-
-        <div className="mt-5 flex flex-wrap gap-3">
-          {needsSender && job.mine && (
-            <Button disabled={busy} onClick={() => act(() => post<SendJobView>(`/plans/${planId}/send/schedule/confirm-sender`), 'The send did not change hands.')} data-testid="confirm-sender">
-              Send as me
-            </Button>
-          )}
-          <Button variant="ghost" onClick={() => setEditing((e) => !e)} data-testid="change-time">Change time</Button>
-          <Button
-            variant="ghost"
-            disabled={busy || held || !job.mine}
-            title={!job.mine ? `Only ${job.senderName} can send this now, because it runs as them.` : held ? 'The send is on hold.' : undefined}
-            onClick={() => act(() => post<SendJobView>(`/plans/${planId}/send/schedule/send-now`), 'The send did not start.')}
-            data-testid="send-now"
-          >
-            Send now
-          </Button>
-          <Button variant="danger" disabled={busy} onClick={() => act(async () => { await del(`/plans/${planId}/send/schedule`) }, 'The send was not cancelled.')} data-testid="cancel-send">Cancel sending</Button>
+      {editing && (
+        <div className="mt-4 flex flex-wrap items-end gap-3" data-testid="time-editor">
+          <label className="text-[13.5px]">
+            <span className="mb-1 block text-muted">New time (plan clock)</span>
+            <input type="datetime-local" value={picked} onChange={(e) => setPicked(e.target.value)} className="h-10 rounded-control border border-control bg-ink px-3 text-[15px] text-fg" data-testid="time-input" />
+          </label>
+          <Button disabled={busy || !picked} onClick={() => act(() => put<SendJobView>(`/plans/${planId}/send/schedule`, { when: picked }), 'The time did not change.')} data-testid="time-save">Save time</Button>
+          <Button variant="ghost" disabled={busy} onClick={() => act(() => put<SendJobView>(`/plans/${planId}/send/schedule`, { when: 'evening' }), 'The time did not change.')}>The evening before</Button>
         </div>
-        {error && <Note tone="error" className="mt-4">{error}</Note>}
-      </Card>
-    </main>
+      )}
+
+      <div className="mt-5 flex flex-wrap gap-3">
+        {needsSender && job.mine && (
+          <Button disabled={busy} onClick={() => act(() => post<SendJobView>(`/plans/${planId}/send/schedule/confirm-sender`), 'The send did not change hands.')} data-testid="confirm-sender">
+            Send as me
+          </Button>
+        )}
+        <Button variant="ghost" onClick={() => setEditing((e) => !e)} data-testid="change-time">Change time</Button>
+        <Button
+          variant="ghost"
+          disabled={busy || held || !job.mine}
+          title={!job.mine ? `Only ${job.senderName} can send this now, because it runs as them.` : held ? 'The send is on hold.' : undefined}
+          onClick={() => act(() => post<SendJobView>(`/plans/${planId}/send/schedule/send-now`), 'The send did not start.')}
+          data-testid="send-now"
+        >
+          Send now
+        </Button>
+        <Button variant="danger" disabled={busy} onClick={() => act(async () => { await del(`/plans/${planId}/send/schedule`) }, 'The send was not cancelled.')} data-testid="cancel-send">Cancel sending</Button>
+      </div>
+      {error && <Note tone="error" className="mt-4">{error}</Note>}
+    </Card>
   )
 }
 

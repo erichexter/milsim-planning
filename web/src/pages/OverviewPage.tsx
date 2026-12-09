@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
+import { useQuery } from '@tanstack/react-query'
 import {
   Activity,
   AlertTriangle,
@@ -17,8 +18,9 @@ import {
 } from 'lucide-react'
 import { Card } from '@/components/ui'
 import { usePlan } from '@/hooks/usePlan'
-import type { OverviewActivity, OverviewView, ReadinessRow } from '@/lib/api'
+import { get, type OverviewActivity, type OverviewView, type ReadinessRow, type SendJobView } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { HoldBanner, ScheduledSendCard } from './SendPage'
 
 /**
  * The faction overview (E01/E02, #1009): the facts banner, the four counts, the readiness panel, the
@@ -29,10 +31,21 @@ export function OverviewPage() {
   const view = usePlan()
   const f = view.facts
   const isStaff = view.myRole === 'owner' || view.myRole === 'coLeader'
+  // G02b (#1369): a scheduled or held send shows here too, not only on /send. Same query as the send page,
+  // so a change made in either place shows in both. Only staff can read the send.
+  const job = useQuery({
+    queryKey: ['send-job', view.planId],
+    queryFn: () => get<SendJobView | undefined>(`/plans/${view.planId}/send`).then((j) => j ?? null),
+    enabled: isStaff,
+    refetchInterval: (q) => (q.state.data?.state === 'scheduled' ? 30000 : false),
+  })
+  const scheduled = job.data?.state === 'scheduled' && job.data.schedule ? { job: job.data, schedule: job.data.schedule } : null
 
   return (
     <main data-testid="overview" className="mx-auto w-full max-w-[1120px] px-4 pb-16 pt-6 md:px-8 md:pt-8">
+      {scheduled && <HoldBanner planId={view.planId} schedule={scheduled.schedule} className="mb-5" />}
       <Header view={view} isStaff={isStaff} />
+      {scheduled && <ScheduledSendCard planId={view.planId} job={scheduled.job} schedule={scheduled.schedule} side={f.shortName} />}
       {isStaff && <FactsBanner view={view} />}
 
       <div className="mt-4 grid grid-cols-1 gap-3 min-[400px]:grid-cols-2 lg:grid-cols-4">
@@ -51,7 +64,7 @@ export function OverviewPage() {
       </div>
 
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[1fr_340px] [&>*]:min-w-0">
-        <Readiness view={view} isStaff={isStaff} />
+        <Readiness view={view} isStaff={isStaff} scheduled={scheduled !== null} />
         <div className="flex flex-col gap-4">
           <Leaders view={view} isStaff={isStaff} />
           <RecentActivity items={view.activity} />
@@ -173,14 +186,17 @@ const READINESS_ICON: Record<string, LucideIcon> = {
   radio: Mail,
 }
 
-function Readiness({ view, isStaff }: { view: OverviewView; isStaff: boolean }) {
+function Readiness({ view, isStaff, scheduled }: { view: OverviewView; isStaff: boolean; scheduled: boolean }) {
   const f = view.facts
   const todo = view.readiness.filter((r) => r.state !== 'ok').length
   return (
     <Card className="flex flex-col p-5" data-testid="readiness">
-      <h2 className="text-[16px] font-semibold">Ready to send {f.shortName} to Tracking?</h2>
+      {/* A scheduled send is already on its way (#1369): no "ready to send?" question, and no second way to start one. */}
+      <h2 className="text-[16px] font-semibold">{scheduled ? `${f.shortName} readiness` : `Ready to send ${f.shortName} to Tracking?`}</h2>
       <p className="mt-1 text-[13px] text-muted">
-        Sending creates {f.shortName}'s game in BLUFOR Tracking. Only {f.shortName} is sent.
+        {scheduled
+          ? `The scheduled send reads the plan when it runs, so ${f.shortName}'s edits until then go in.`
+          : `Sending creates ${f.shortName}'s game in BLUFOR Tracking. Only ${f.shortName} is sent.`}
       </p>
 
       <ul className="mt-4 flex flex-col divide-y divide-line">
@@ -195,7 +211,9 @@ function Readiness({ view, isStaff }: { view: OverviewView; isStaff: boolean }) 
       <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-note border border-line bg-raised/50 px-3.5 py-2.5 text-[13px] text-muted" data-testid="readiness-send">
         <AlertTriangle size={15} aria-hidden className="shrink-0 text-muted" />
         <span>{todo === 0 ? 'Every item is ready.' : `${todo} item${todo === 1 ? '' : 's'} still to do.`}</span>
-        {isStaff ? (
+        {scheduled ? (
+          <span>The send is scheduled. Change or cancel it in the card above.</span>
+        ) : isStaff ? (
           <Link to={`/plans/${view.planId}/send`} className="font-semibold text-link hover:underline">
             Check and send {f.shortName} to Tracking
           </Link>

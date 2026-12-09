@@ -1,7 +1,8 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { ACCOUNT, json, renderAt, routeFetch } from '@/test/render'
 import { saveTokens } from '@/lib/session'
+import type { SendJobView } from '@/lib/api'
 
 const OVERVIEW = {
   planId: 'p1',
@@ -39,11 +40,16 @@ const OVERVIEW = {
   sendAvailable: false,
 }
 
-const mount = (overview: object = OVERVIEW, account: object = ACCOUNT, route = '/plans/p1') => {
-  vi.spyOn(globalThis, 'fetch').mockImplementation(
-    routeFetch({ 'GET /plan/api/account': () => json(account) }),
+const mount = (overview: object = OVERVIEW, account: object = ACCOUNT, route = '/plans/p1', send: object | null = null) => {
+  const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+    routeFetch({
+      'GET /plan/api/account': () => json(account),
+      // No send yet: the server answers 204.
+      'GET /plan/api/plans/p1/send': () => (send ? json(send) : new Response(null, { status: 204 })),
+    }),
   )
   renderAt(route, { overview })
+  return spy
 }
 
 beforeEach(() => {
@@ -114,6 +120,61 @@ describe('Faction overview E01 (#1009)', () => {
     const overview = await screen.findByTestId('overview')
     expect(overview).toHaveTextContent('Days to the event')
     expect(overview).toHaveTextContent('—') // an em dash, not a 0
+  })
+})
+
+describe('G02b on the Overview: a scheduled or held send (#1369)', () => {
+  const SCHEDULED: SendJobView = {
+    id: 'j1', state: 'scheduled', mine: true, canRetry: false, kind: 'send', canDrop: false, senderName: 'BARON', error: null, emailed: 0,
+    steps: [], log: [], createdAt: '2026-12-10T14:00:00Z', finishedAt: null,
+    schedule: { dueAt: '2026-12-12T00:00:00Z', dueLabel: 'Fri Dec 11, 18:00', followsDate: true, zone: 'America/Chicago', holdReason: null, holdRow: null, holdAt: null, remindPlayers: false, scheduledBy: 'BARON' },
+  }
+  const HELD: SendJobView = {
+    ...SCHEDULED,
+    schedule: { ...SCHEDULED.schedule!, holdRow: 'tileTest', holdReason: 'the base layer tile test failed. It must pass again before Fri 18:00.', holdAt: '2026-12-10T14:02:00Z' },
+  }
+
+  it('shows the hold banner with Fix it, and the send card with its three actions', async () => {
+    mount(OVERVIEW, ACCOUNT, '/plans/p1', HELD)
+    const banner = await screen.findByTestId('hold-banner')
+    expect(banner).toHaveTextContent('On hold: the base layer tile test failed.')
+    expect(within(banner).getByRole('link', { name: 'Fix it' })).toHaveAttribute('href', '/plans/p1/map')
+
+    const card = screen.getByTestId('send-card')
+    expect(card).toHaveAttribute('data-state', 'hold')
+    expect(card).toHaveTextContent('Sending Raven to BLUFOR Tracking')
+    expect(card).toHaveTextContent('Fri Dec 11, 18:00 (Central time) · scheduled by BARON')
+    expect(within(card).getByRole('button', { name: 'Change time' })).toBeEnabled()
+    expect(within(card).getByRole('button', { name: 'Send now' })).toBeDisabled()
+    expect(within(card).getByRole('button', { name: 'Cancel sending' })).toBeEnabled()
+  })
+
+  it('does not ask "Ready to send?" or offer Check and send while a send is scheduled', async () => {
+    mount(OVERVIEW, ACCOUNT, '/plans/p1', SCHEDULED)
+    expect(await screen.findByTestId('send-card')).toHaveAttribute('data-state', 'scheduled')
+    // Waiting, not held: no banner.
+    expect(screen.queryByTestId('hold-banner')).not.toBeInTheDocument()
+    const readiness = screen.getByTestId('readiness')
+    expect(readiness).not.toHaveTextContent('Ready to send')
+    expect(within(readiness).queryByRole('link', { name: /check and send/i })).not.toBeInTheDocument()
+    expect(readiness).toHaveTextContent('The send is scheduled.')
+  })
+
+  it('with no send, keeps the readiness question and the Check and send link (control)', async () => {
+    const spy = mount()
+    const readiness = await screen.findByTestId('readiness')
+    // The Overview asked for the send, and the answer was "none".
+    await waitFor(() => expect(spy.mock.calls.some(([u]) => String(u).endsWith('/plans/p1/send'))).toBe(true))
+    expect(readiness).toHaveTextContent('Ready to send Raven to Tracking?')
+    expect(within(readiness).getByRole('link', { name: 'Check and send Raven to Tracking' })).toBeInTheDocument()
+    expect(screen.queryByTestId('send-card')).not.toBeInTheDocument()
+  })
+
+  it('does not ask a unit leader\'s session for the send (staff only)', async () => {
+    const spy = mount({ ...OVERVIEW, myRole: 'squadLeader' }, ACCOUNT, '/plans/p1', HELD)
+    await screen.findByTestId('readiness')
+    expect(spy.mock.calls.some(([u]) => String(u).endsWith('/plans/p1/send'))).toBe(false)
+    expect(screen.queryByTestId('hold-banner')).not.toBeInTheDocument()
   })
 })
 
