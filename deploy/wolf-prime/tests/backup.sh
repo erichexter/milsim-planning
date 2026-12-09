@@ -22,6 +22,14 @@ trap cleanup EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 pass() { echo "  ok: $*"; }
 
+# 2026-12-09: `gzip -dc | grep -q` under pipefail fails at random on a GOOD dump: grep -q exits at the
+# first match, gzip dies of SIGPIPE (141), and the check reports "no Accounts table". Reproduced 3 of 5
+# runs on a real 8 KB production dump. A small test dump rarely shows it, so check the source instead.
+if grep -nE 'gzip -dc[^|]*\|[[:space:]]*grep -q' "$BACKUP" "$RESTORE"; then
+  fail "a gzip -dc | grep -q pipeline is back; under pipefail it fails at random (SIGPIPE). Use grep -c."
+fi
+pass "no gzip -dc | grep -q pipeline (SIGPIPE false alarm)"
+
 export PLANNING_NAS_DIR="$tmp/nas"
 export PLANNING_FILES_DIR="$tmp/files"
 # The scratch dir is on the root filesystem here; on wolf-prime the NAS is not, which is the whole
