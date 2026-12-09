@@ -18,6 +18,10 @@ public sealed class WithdrawController(WithdrawService withdraw) : ControllerBas
     [HttpPost("withdraw")]
     public Task<WithdrawResult> Withdraw(Guid planId, WithdrawRequest body, CancellationToken ct) => withdraw.WithdrawAsync(planId, body, ct);
 
+    /// <summary>Keeps an ended plan for another 12 months (#1128). The owner only.</summary>
+    [HttpPost("keep")]
+    public Task<KeepResult> Keep(Guid planId, CancellationToken ct) => withdraw.KeepAsync(planId, ct);
+
     /// <summary>
     /// Deletes the plan and everything in it (#1126). The owner only. A side in Tracking is withdrawn first.
     /// Needs the side's name in <c>confirmName</c>.

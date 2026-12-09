@@ -179,6 +179,8 @@ builder.Services.Configure<MilsimPlanning.Api.Announcements.AnnouncementLimits>(
     builder.Configuration.GetSection(MilsimPlanning.Api.Announcements.AnnouncementLimits.Section));
 builder.Services.AddScoped<UploadSlotService>();
 builder.Services.AddHostedService<OrphanUploadSweeper>();
+// Deletes an ended plan 12 months after its end date, after a warning to the owner (#1128).
+builder.Services.AddHostedService<MilsimPlanning.Api.Plans.PlanRetentionSweeper>();
 
 // ── MCP, rate limits, MVC ────────────────────────────────────────────────────
 PlanningMcpTools.AddPlanningMcp(builder.Services);
