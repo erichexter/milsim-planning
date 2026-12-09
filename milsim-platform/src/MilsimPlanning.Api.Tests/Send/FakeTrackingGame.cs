@@ -335,6 +335,7 @@ public sealed class FakeTrackingGame
             ("GET", "") => Json(200, Detail(g)),
             ("PUT", "") => EditEvent(g, body),
             ("PUT", "/briefing") => PutBriefing(g, body),
+            ("GET", "/briefing") => GetBriefing(),
             ("POST", "/briefing/files") => PostBriefingFile(body),
             ("POST", "/units") => AddUnit(g, body),
             ("GET", "/units") => Json(200, g.Units.Select(UnitJson)),
@@ -488,20 +489,50 @@ public sealed class FakeTrackingGame
     /// <summary>The file names of every briefing file posted (read from the multipart header), in order.</summary>
     public List<string> BriefingFiles { get; } = [];
 
+    private readonly Dictionary<Guid, string> _briefingFileNames = [];
+    private object? _briefing;
+
     private HttpResponseMessage PostBriefingFile(string body)
     {
         Match m = Regex.Match(body, "filename=\"?(?<n>[^\";\\r\\n]+)");
         string name = m.Success ? m.Groups["n"].Value : "?";
         BriefingFiles.Add(name);
         Guid id = new(BriefingFiles.Count, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1);
-        return Json(201, new { id, name, contentType = "application/pdf", sizeBytes = 4, sha256 = "abc123" });
+        _briefingFileNames[id] = name;
+        // 200, as Tracking answers (Briefing.cs: Results.Ok).
+        return Json(200, new { id, name, contentType = "application/pdf", sizeBytes = 4, sha256 = "abc123" });
     }
 
+    /// <summary>
+    /// Tracking's PUT reads <c>sections</c> and <c>files</c> (a list of { id, audience }) and ignores any other name.
+    /// The fake reads the same two names, so a client that sends the files under another name gets a version with no
+    /// files here too, as it does in Tracking. An id that was never uploaded is refused, as Tracking refuses it.
+    /// </summary>
     private HttpResponseMessage PutBriefing(Game g, string body)
     {
+        using JsonDocument d = JsonDocument.Parse(body);
+        var files = new List<object>();
+        if (d.RootElement.TryGetProperty("files", out JsonElement fl) && fl.ValueKind == JsonValueKind.Array)
+            foreach (JsonElement f in fl.EnumerateArray())
+            {
+                Guid id = f.GetProperty("id").GetGuid();
+                if (!_briefingFileNames.TryGetValue(id, out string? name))
+                    return Json(400, new { error = "A file in the list is not one of this game's uploads.", reason = "fileUnknown" });
+                string audience = f.TryGetProperty("audience", out JsonElement a) && a.ValueKind == JsonValueKind.String ? a.GetString()! : "all";
+                files.Add(new { id, name, contentType = "application/pdf", sizeBytes = 4, sha256 = "abc123", audience });
+            }
+        var sections = new List<object>();
+        if (d.RootElement.TryGetProperty("sections", out JsonElement sl) && sl.ValueKind == JsonValueKind.Array)
+            foreach ((JsonElement x, int i) in sl.EnumerateArray().Select((x, i) => (x, i)))
+                sections.Add(new { order = i, title = x.GetProperty("title").GetString(), bodyMarkdown = x.GetProperty("bodyMarkdown").GetString(), audience = x.GetProperty("audience").GetString() });
         Briefings.Add(body);
+        _briefing = new { version = Briefings.Count, publishedAt = DateTimeOffset.UnixEpoch, sections, files };
         return Json(200, new { version = Briefings.Count, publishedAt = DateTimeOffset.UnixEpoch });
     }
+
+    /// <summary>GET /events/{id}/briefing as the owner sees it: every section and file of the last version.</summary>
+    private HttpResponseMessage GetBriefing() =>
+        Json(200, _briefing ?? new { version = 0, publishedAt = (DateTimeOffset?)null, sections = Array.Empty<object>(), files = Array.Empty<object>() });
 
     private HttpResponseMessage AddUnit(Game g, string body)
     {
