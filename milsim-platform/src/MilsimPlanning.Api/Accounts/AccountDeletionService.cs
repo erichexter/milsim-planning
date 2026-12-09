@@ -61,12 +61,22 @@ public sealed class AccountDeletionService(AppDbContext db, ICurrentUser me, Upl
     /// </summary>
     public async Task DeleteAsync(CancellationToken ct)
     {
-        Guid accountId = me.AccountId;
+        if (!await EraseAsync(me.AccountId, ct))
+            throw new InvalidOperationException("The signed-in account has no Planning row.");
+    }
 
+    /// <summary>
+    /// The same erase for any account id, with no signed-in user. <see cref="AccountDeletionPoller"/> calls
+    /// it for an account deleted in BLUFOR Tracking (#1127). False, and no change, when Planning has no row
+    /// for the account: the poller reads the same deletion more than once, so a second erase must be a no-op.
+    /// </summary>
+    public async Task<bool> EraseAsync(Guid accountId, CancellationToken ct)
+    {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         List<(Guid PlanId, IReadOnlyList<string> Held)> deletedPlans = [];
 
-        Account account = await db.Accounts.FirstAsync(a => a.Id == accountId, ct);
+        Account? account = await db.Accounts.FirstOrDefaultAsync(a => a.Id == accountId, ct);
+        if (account is null) return false;
         List<FactionStaff> mine = await db.FactionStaff.Where(s => s.AccountId == accountId).ToListAsync(ct);
 
         foreach (FactionStaff owner in mine.Where(s => s.Role == StaffRole.Owner))
@@ -170,6 +180,7 @@ public sealed class AccountDeletionService(AppDbContext db, ICurrentUser me, Upl
         // Files last, after the commit (#1252): a rolled-back delete must not lose its files, and the
         // disk is not part of the transaction. A leftover file is a leak; a missing one is data loss.
         foreach ((Guid planId, IReadOnlyList<string> held) in deletedPlans) await slots.DeletePlanFilesAsync(planId, held, ct);
+        return true;
     }
 
     /// <summary>
