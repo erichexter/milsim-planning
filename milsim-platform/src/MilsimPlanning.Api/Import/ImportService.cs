@@ -18,7 +18,7 @@ namespace MilsimPlanning.Api.Import;
 /// deciding about should reach the database. The method has no write path at all, rather than a
 /// write path it chooses not to take.</para>
 /// </summary>
-public sealed class ImportService(AppDbContext db, IPlanAccess access)
+public sealed class ImportService(AppDbContext db, IPlanAccess access, TimeProvider clock)
 {
     /// <summary>
     /// Ten megabytes is the library's own ceiling, and far above a real roster: 5,000 players as a
@@ -95,7 +95,8 @@ public sealed class ImportService(AppDbContext db, IPlanAccess access)
     {
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
         RefuseUnreadableFile(fileName);
-        return WithOverrides(ImportEngine.Parse(data, fileName, await OptionsAsync(planId, allSides, ct)), overrides);
+        return await MarkAlreadyOnListAsync(planId,
+            WithOverrides(ImportEngine.Parse(data, fileName, await OptionsAsync(planId, allSides, ct)), overrides), ct);
     }
 
     /// <summary>A preview from pasted text. Writes nothing.</summary>
@@ -124,8 +125,21 @@ public sealed class ImportService(AppDbContext db, IPlanAccess access)
          *
          * A leader pasting their own group's names is not sorting two sides apart. The side filter
          * belongs to a ticket export, which really does hold both. */
-        return WithOverrides(
-            ImportEngine.ParseText(text, "pasted.txt", await OptionsAsync(planId, allSides: true, ct)), overrides);
+        return await MarkAlreadyOnListAsync(planId, WithOverrides(
+            ImportEngine.ParseText(text, "pasted.txt", await OptionsAsync(planId, allSides: true, ct)), overrides), ct);
+    }
+
+    /// <summary>
+    /// Names in the preview that are already open places on this side (#1147, board C03d).
+    ///
+    /// <para>AFTER the overrides, not before. A leader who changes a column on "Match columns"
+    /// changes which rows are names, so the list has to come from the rows they will import.</para>
+    /// </summary>
+    private async Task<ImportPreview> MarkAlreadyOnListAsync(Guid planId, ImportPreview preview, CancellationToken ct)
+    {
+        if (preview.IsFatal) return preview;
+        var open = await AlreadyOnList.OpenPlacesAsync(db, planId, clock.GetUtcNow(), ct);
+        return preview with { AlreadyOnList = AlreadyOnList.Find(preview, open) };
     }
 
     /// <summary>

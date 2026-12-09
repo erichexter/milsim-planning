@@ -58,6 +58,7 @@ const BOARDS: Record<string, string> = {
   C03B: 'c03b-names-only-places-to-claim-facebook-list',
   C03: 'c03-plan-my-side-3-of-3-your-people-ticket-export',
   C03C: 'c03c-plan-my-side-3-of-3-paste-names-facebook-going-list',
+  C03D: 'c03d-paste-again-names-already-on-the-list',
   R03: 'r03-import-csv-match-columns',
   R04: 'r04-import-csv-check-rows',
   A05: 'a05-co-leader-invite-confirm-email-accept',
@@ -723,6 +724,38 @@ for (const { w, h } of WIDTHS) {
       await expect(page.getByTestId('kept-names')).toContainText('Dana Ruiz')
       await expect(page.getByTestId('people-counts')).toContainText(/\d+ lines/)
       await shot(page, 'C03C', w)
+    })
+
+    /* C03d (#1147): BARON pastes the Going list again, with two names added. The first four must
+     * already be open places, so the setup pastes them through the real routes first. That commit
+     * is safe to repeat: the server skips names already on the list, which is what this board is
+     * about. The shot itself presses nothing, so a re-run changes nothing. */
+    test('C03d names already on the list', async ({ page }) => {
+      test.skip(!wanted('C03D'), 'not in SHOTS_BOARDS')
+      const planId = await ravenPlan(page)
+      const setup = await page.evaluate(async (id) => {
+        const auth = { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}` }
+        const pre = await fetch(`/plan/api/plans/${id}/import/preview-text`, {
+          method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: 'Omar Haddad\nTom Reed\nSam Patel\nRae Lin' }),
+        })
+        if (!pre.ok) return `preview failed: ${pre.status}`
+        const res = await fetch(`/plan/api/plans/${id}/import/commit`, {
+          method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' },
+          body: JSON.stringify(await pre.json()),
+        })
+        return res.ok ? 'ok' : `commit failed: ${res.status}`
+      }, planId)
+      expect(setup).toBe('ok')
+
+      await page.goto(`/plan/plans/${planId}/people`)
+      await expect(page.getByTestId('plan-step-people')).toBeVisible()
+      await page.getByTestId('source-paste').click()
+      await page.getByLabel(/Going/).fill('Omar Haddad\nTom Reed\nsam patel\nRae Lin\nJo Park\nLee Moss')
+
+      // The question must be on screen with the real names in it, or this is C03c again.
+      await expect(page.getByTestId('already-on-list-names')).toContainText('Sam Patel')
+      await shot(page, 'C03D', w)
     })
 
     /* R03 and R04 (#1001). The plan sidebar around them is #1009's, so these shoot the panel, as

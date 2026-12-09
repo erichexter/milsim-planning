@@ -5,9 +5,10 @@ import { Check, FileText } from 'lucide-react'
 import { ClaimLinks } from '@/components/ClaimLinks'
 import { Button, Card, Note } from '@/components/ui'
 import { ColumnMatchTable } from '@/components/ColumnMatch'
+import { AlreadyOnListChoice } from '@/components/AlreadyOnList'
 import { ApiError, get } from '@/lib/api'
 import {
-  commitImport, previewFile,
+  alreadyListedRows, commitImport, previewFile,
   type ImportPreview, type ImportResult, type Overrides, type PlayerRow, type RosterField, type RowIssue,
 } from '@/lib/importApi'
 import { cn } from '@/lib/utils'
@@ -55,6 +56,8 @@ export function RosterImportPage() {
   /* UNTICKED. R04 draws it unticked and says so underneath; nobody is emailed by an import that
    * was not asked to email anybody. */
   const [emailNow, setEmailNow] = useState(false)
+  /* C03d (#1147): "Skip these" is the default, and a new preview starts there again. */
+  const [addAnyway, setAddAnyway] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
 
@@ -73,6 +76,7 @@ export function RosterImportPage() {
     try {
       const p = await previewFile(planId, next, withOverrides, true)
       setPreview(p)
+      setAddAnyway(false)
       if (p.isFatal) setFailed(p.fatalMessage)
       else setStep('match')
     } catch (e: unknown) {
@@ -94,7 +98,7 @@ export function RosterImportPage() {
     setBusy(true)
     setFailed(null)
     try {
-      setResult(await commitImport(planId, preview, emailNow))
+      setResult(await commitImport(planId, preview, emailNow, addAnyway))
       setStep('done')
     } catch (e: unknown) {
       setFailed(e instanceof ApiError ? e.message : 'That did not import. Try again.')
@@ -104,6 +108,10 @@ export function RosterImportPage() {
   }
 
   const summary = preview?.summary
+  /* The server skips names already on the list unless the leader says "Add them anyway", so the
+     count on the button follows the choice. */
+  const listedRows = preview ? alreadyListedRows(preview) : 0
+  const adding = summary ? summary.newPlayers - (addAnyway ? 0 : listedRows) : 0
 
   return (
     <main data-testid="roster-import" className="mx-auto w-full max-w-[1120px] px-4 pb-16 pt-8 md:px-6 md:pt-10">
@@ -205,6 +213,15 @@ export function RosterImportPage() {
 
           <Tabs preview={preview} tab={tab} onTab={setTab} />
 
+          <AlreadyOnListChoice
+            names={preview.alreadyOnList ?? []}
+            side={short}
+            newCount={summary.placesToClaim - listedRows}
+            totalCount={summary.placesToClaim}
+            addAnyway={addAnyway}
+            onChange={setAddAnyway}
+          />
+
           <p className="mt-4 m-0 text-[13.5px] text-muted">
             One rule everywhere: a duplicate or unusable callsign never drops the player. It is
             marked, and the send to Tracking waits until every callsign on {short} is unique and
@@ -246,7 +263,7 @@ export function RosterImportPage() {
               <>
                 <Button variant="ghost" onClick={() => navigate(`/plans/${planId}/roster`)}>Cancel</Button>
                 <Button disabled={busy} onClick={() => void commit()}>
-                  Add {summary.newPlayers}, update {summary.updatesAndMergedRepeats}
+                  Add {adding}, update {summary.updatesAndMergedRepeats}
                 </Button>
               </>
             }
@@ -262,6 +279,11 @@ export function RosterImportPage() {
           <p className="mt-2 m-0 text-[14px]">
             {result.added} added · {result.updated} updated · {result.placesToClaim} places to claim.
           </p>
+          {(result.skipped ?? []).length > 0 && (
+            <p className="mt-1 m-0 text-[13.5px] text-muted" data-testid="import-skipped">
+              Already on the list, not added again: {result.skipped.join(', ')}.
+            </p>
+          )}
           <p className="mt-1 m-0 text-[13.5px] text-muted">
             {result.emailed > 0
               ? `The ${short} link is on its way to ${result.emailed} ${result.emailed === 1 ? 'player' : 'players'}.`

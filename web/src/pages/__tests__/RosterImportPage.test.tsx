@@ -19,6 +19,7 @@ const PREVIEW: ImportPreview = {
   fileName: 'raven-signups-dec3.csv',
   fatalMessage: null,
   isFatal: false,
+  alreadyOnList: [],
   columns: [
     { index: 0, sourceColumn: 'full_name', field: 'Name', confidence: 'High', exampleValues: ['Dana Ruiz', 'Marcus Lee'], isOverride: false, isLocked: false },
     { index: 1, sourceColumn: 'email', field: 'Email', confidence: 'High', exampleValues: ['dana.ruiz@example.com'], isOverride: false, isLocked: false },

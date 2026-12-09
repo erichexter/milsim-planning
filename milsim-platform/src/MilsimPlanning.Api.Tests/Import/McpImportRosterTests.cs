@@ -110,6 +110,30 @@ public class McpImportRosterTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
     }
 
     [Fact]
+    public async Task A_second_import_of_the_same_names_names_them_and_skips_them()
+    {
+        // #1147: the assistant has no "Add them anyway", so it must SAY which names it skips.
+        async Task<JsonElement> ImportAsync()
+        {
+            var args = new Dictionary<string, object?> { ["planId"] = _planId, ["text"] = Paste, ["apply"] = true };
+            (JsonElement ask, _) = await ToolAsync(args);
+            (JsonElement done, bool err) = await ToolAsync(new Dictionary<string, object?>(args)
+                { ["confirmToken"] = ask.GetProperty("confirmToken").GetString() });
+            err.Should().BeFalse(done.ToString());
+            return ask;
+        }
+
+        JsonElement first = await ImportAsync();
+        first.GetProperty("preview").GetProperty("alreadyOnList").GetArrayLength().Should().Be(0, "control: nothing is there yet");
+        (await RosterCountAsync()).Should().Be(3);
+
+        JsonElement second = await ImportAsync();
+        second.GetProperty("preview").GetProperty("alreadyOnList")[0].GetString().Should().Be("Mara Lane");
+        second.GetProperty("message").GetString().Should().Contain("Mara Lane");
+        (await RosterCountAsync()).Should().Be(3, "the open place for Mara Lane is not made twice");
+    }
+
+    [Fact]
     public async Task The_commit_needs_its_own_confirm_and_happens_once()
     {
         var args = new Dictionary<string, object?> { ["planId"] = _planId, ["text"] = Paste, ["apply"] = true };
