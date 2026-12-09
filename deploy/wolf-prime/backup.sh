@@ -96,7 +96,10 @@ verify_dump() {
   tables="$(gzip -dc "$f" | grep -cE '^CREATE TABLE ' || true)"
   [ "$tables" -ge 5 ] || { alert "$f has only $tables CREATE TABLE statements; that is not the Planning schema"; return 1; }
 
-  gzip -dc "$f" | grep -q '"Accounts"' \
+  # grep -c, not grep -q: -q exits at the first match, gzip then dies of SIGPIPE, and pipefail turns that
+  # into a failed check on a GOOD dump (false alarm 2026-12-09 15:51Z). -c reads the whole stream.
+  accounts="$(gzip -dc "$f" | grep -c '"Accounts"' || true)"
+  [ "${accounts:-0}" -ge 1 ] \
     || { alert "$f has no Accounts table; it is not the Planning database"; return 1; }
 
   log "dump verified: $(du -h "$f" | cut -f1), $tables tables"
