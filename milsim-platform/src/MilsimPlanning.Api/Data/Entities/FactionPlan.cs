@@ -142,6 +142,18 @@ public class FactionPlan
     public TrackingRunners TrackingRunners { get; set; } = TrackingRunners.OnePerSquad;
 
     public PlanStatus Status { get; set; } = PlanStatus.Draft;
+
+    // ── Retention (#1128): Planning deletes an ended plan 12 months after its end date ──────────
+    //
+    // Hex decided the 12 months on 2026-12-08. The owner gets a warning email first and can choose Keep,
+    // which starts the 12 months again. See PlanRetention for the rule and the sweeper that applies it.
+
+    /// <summary>When the owner got the "this plan will be deleted" email. Null until then, and again after Keep.</summary>
+    public DateTimeOffset? RetentionWarnedAt { get; set; }
+
+    /// <summary>When the owner last chose Keep. The 12 months then count from here, if that is later than the end date.</summary>
+    public DateTimeOffset? RetentionKeptAt { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 

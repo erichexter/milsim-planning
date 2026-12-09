@@ -107,4 +107,36 @@ describe('S04: Faction settings, Danger zone (#1068)', () => {
     expect(await screen.findByText(/Raven is withdrawn\. Its game in BLUFOR Tracking has ended/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /withdraw raven/i })).not.toBeInTheDocument()
   })
+
+  it('shows the retention date, and Keep in the last month posts to keep (#1128)', async () => {
+    const soon = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString()
+    const later = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
+    const spy = mount({ ...VIEW, deletesAt: soon, keepOffered: true }, { 'POST /plan/api/plans/p1/keep': () => json({ deletesAt: later }) })
+    const box = await screen.findByTestId('retention')
+    expect(box).toHaveTextContent('12 months after its end date')
+    await userEvent.click(within(box).getByRole('button', { name: /keep for 12 more months/i }))
+    await waitFor(() => expect(spy.mock.calls.some(([u, i]) => String(u).endsWith('/plans/p1/keep') && i?.method === 'POST')).toBe(true))
+  })
+
+  it('hides Keep from a co-leader', async () => {
+    const soon = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString()
+    mount({ ...VIEW, isOwner: false, deletesAt: soon, keepOffered: true })
+    const box = await screen.findByTestId('retention')
+    expect(within(box).queryByRole('button', { name: /keep/i })).not.toBeInTheDocument()
+    expect(box).toHaveTextContent('Only the faction leader can keep it')
+  })
+
+  it('shows no Keep long before the date', async () => {
+    const far = new Date(Date.now() + 200 * 24 * 60 * 60 * 1000).toISOString()
+    mount({ ...VIEW, deletesAt: far, keepOffered: false })
+    const box = await screen.findByTestId('retention')
+    expect(within(box).queryByRole('button', { name: /keep/i })).not.toBeInTheDocument()
+  })
+
+  it('shows no retention line for a plan with no dates', async () => {
+    mount({ ...VIEW, deletesAt: null })
+    await screen.findByTestId('delete-card')
+    expect(screen.queryByTestId('retention')).not.toBeInTheDocument()
+  })
 })
+
