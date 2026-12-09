@@ -8,5 +8,5 @@ namespace MilsimPlanning.TrackingContract.Tests;
 /// </summary>
 public static class TrackingPin
 {
-    public const string Sha = "aed347bc03edfbb86d64b88bc20b6fc5cbc559b8";
+    public const string Sha = "a3914d7c0fa80757bb519edc263d2c0832b06a71";
 }

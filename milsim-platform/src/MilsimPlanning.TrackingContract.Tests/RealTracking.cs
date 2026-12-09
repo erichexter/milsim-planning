@@ -42,7 +42,12 @@ public sealed class RealTracking : WebApplicationFactory<TrackingProgram>
         builder.UseSetting("RateLimit:AccountPer15Minutes", "1000000");
         builder.UseSetting("RateLimit:RegisterPerHour", "1000000");
         builder.UseSetting("RateLimit:JoinPerHour", "1000000");
+        // The deleted-account feed (#1127) is off without a key. The contract test turns it on.
+        builder.UseSetting("Planning:AccountFeedKey", FeedKey);
     }
+
+    /// <summary>The shared key for the deleted-account feed. A test value, at least 32 characters as Tracking requires.</summary>
+    public const string FeedKey = "contract-test-feed-key-0123456789abcdef";
 
     /// <summary>A registered, email-confirmed account and its session token: the sender Planning acts as.</summary>
     public async Task<(string Email, string Token)> SenderAsync()

@@ -181,6 +181,14 @@ builder.Services.AddScoped<UploadSlotService>();
 builder.Services.AddHostedService<OrphanUploadSweeper>();
 // Deletes an ended plan 12 months after its end date, after a warning to the owner (#1128).
 builder.Services.AddHostedService<MilsimPlanning.Api.Plans.PlanRetentionSweeper>();
+// Erases the Planning half of an account deleted in BLUFOR Tracking (#1127). Off until
+// Tracking:AccountFeedKey is set, on both servers, to the same secret.
+builder.Services.AddHttpClient<MilsimPlanning.Api.Accounts.ITrackingDeletionFeed, MilsimPlanning.Api.Accounts.TrackingDeletionFeed>(c =>
+{
+    c.BaseAddress = new Uri((builder.Configuration["Tracking:BaseUrl"] ?? "http://127.0.0.1:5199").TrimEnd('/') + "/");
+    c.Timeout = TimeSpan.FromSeconds(30);
+});
+builder.Services.AddHostedService<MilsimPlanning.Api.Accounts.AccountDeletionPoller>();
 
 // ── MCP, rate limits, MVC ────────────────────────────────────────────────────
 PlanningMcpTools.AddPlanningMcp(builder.Services);
