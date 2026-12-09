@@ -78,6 +78,11 @@ export interface ImportPreview {
   fileName: string | null
   fatalMessage: string | null
   isFatal: boolean
+  /**
+   * Open places already on the side that this import names again (#1147, board C03d). The commit
+   * skips them unless the leader picks "Add them anyway".
+   */
+  alreadyOnList: string[]
 }
 
 export interface ImportResult {
@@ -87,6 +92,8 @@ export interface ImportResult {
   links: { name: string; token: string }[]
   /** 0 unless the leader ticked the box. */
   emailed: number
+  /** Names the import did not add again, because they were already open places (#1147). */
+  skipped: string[]
 }
 
 /** The roster fields a leader can pick on "Match columns", in the order the board lists them. */
@@ -155,9 +162,28 @@ export function previewText(
  * emailed by an import that was not asked to email anybody.
  */
 export function commitImport(
-  planId: string, preview: ImportPreview, email: boolean,
+  planId: string, preview: ImportPreview, email: boolean, addAlreadyListed = false,
 ): Promise<ImportResult> {
-  return post<ImportResult>(`/plans/${planId}/import/commit${email ? '?email=true' : ''}`, preview)
+  /* addAlreadyListed is "Add them anyway" on C03d. False by default: the server then skips every
+     name that is already an open place, which is the board's default too. */
+  const q = new URLSearchParams()
+  if (email) q.set('email', 'true')
+  if (addAlreadyListed) q.set('addAlreadyListed', 'true')
+  const qs = q.toString()
+  return post<ImportResult>(`/plans/${planId}/import/commit${qs ? `?${qs}` : ''}`, preview)
+}
+
+/**
+ * How many rows of this preview the server will skip for C03d: rows that would become places
+ * and whose name matches one in `alreadyOnList`. The match is the server's rule, trim the ends
+ * and fold the case, so the count on the screen is the count the commit skips.
+ */
+export function alreadyListedRows(preview: ImportPreview): number {
+  const listed = new Set((preview.alreadyOnList ?? []).map((n) => n.trim().toUpperCase()))
+  if (listed.size === 0) return 0
+  return preview.players.filter(
+    (p) => p.isPlaceToClaim && p.name && listed.has(p.name.trim().toUpperCase()),
+  ).length
 }
 
 /** Rows the side filter threw away, or null when nothing was filtered. */

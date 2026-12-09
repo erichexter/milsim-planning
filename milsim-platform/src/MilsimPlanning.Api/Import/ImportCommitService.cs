@@ -70,8 +70,13 @@ public sealed class ImportCommitService(
     /// Send the side's link to every player this import ADDS with an address of their own. False
     /// unless the leader ticked the box on C03 or R04, which are both drawn unticked.
     /// </param>
+    /// <param name="addAlreadyListed">
+    /// Add a name even when it matches an open place already on the side (#1147, board C03d). FALSE
+    /// unless the leader chose "Add them anyway". The default skips them, and the result names
+    /// every name it skipped, so nothing is skipped silently.
+    /// </param>
     public async Task<ImportResult> CommitAsync(Guid planId, ImportPreview preview, bool emailInvites,
-        CancellationToken ct)
+        bool addAlreadyListed, CancellationToken ct)
     {
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
 
@@ -85,6 +90,15 @@ public sealed class ImportCommitService(
         Dictionary<string, EventPlayer> byEmail = await db.EventPlayers
             .Where(p => p.FactionPlanId == planId && p.Email != null)
             .ToDictionaryAsync(p => p.Email!, StringComparer.OrdinalIgnoreCase, ct);
+
+        /* OPEN PLACES ALREADY ON THIS SIDE, read NOW from the roster. The preview's own list came
+         * back from the browser and may be stale or edited; this is the list the skip obeys. Only
+         * the places that existed BEFORE this import count: two "Sam Patel" lines in one paste are
+         * the library's repeat rule, not this one. */
+        Dictionary<string, string> openPlaces = addAlreadyListed
+            ? []
+            : await AlreadyOnList.OpenPlacesAsync(db, planId, now, ct);
+        List<string> skipped = [];
 
         List<ClaimLink> links = [];
         List<string> addedAddresses = [];
@@ -103,6 +117,13 @@ public sealed class ImportCommitService(
              * preview the leader approved. */
             if (row.IsPlaceToClaim || email is null)
             {
+                /* ALREADY ON THE LIST, and the leader did not say "Add them anyway". */
+                if (openPlaces.TryGetValue(AlreadyOnList.Key(name), out string? listed))
+                {
+                    if (!skipped.Contains(listed)) skipped.Add(listed);
+                    continue;
+                }
+
                 /* `email is null` is the same condition stated twice, and it stays: the library's
                  * rule is the one that matters, and this makes the address below provably present
                  * instead of asserted with `!`. If the two ever disagree, a row becomes a place to
@@ -197,7 +218,9 @@ public sealed class ImportCommitService(
          * BEFORE the save, not after. Record only ADDS the entity to the context; it does not
          * write. Called after SaveChangesAsync it stages a row nothing ever persists, so the
          * import succeeds and leaves no trace of who did it. */
-        activity.Record(planId, "roster.imported", $"{added} added, {updated} updated, {places} places to claim");
+        activity.Record(planId, "roster.imported",
+            $"{added} added, {updated} updated, {places} places to claim"
+            + (skipped.Count > 0 ? $", {skipped.Count} already on the list skipped" : string.Empty));
 
         if (emailInvites && addedAddresses.Count > 0)
             activity.Record(planId, InvitedAction, addedAddresses.Count.ToString());
@@ -208,7 +231,7 @@ public sealed class ImportCommitService(
 
         /* The tokens are returned ONCE, here, and never stored. After this response nobody can
          * recover them, which is the point: the database holds hashes. */
-        return new ImportResult(added, updated, places, links, emailed);
+        return new ImportResult(added, updated, places, links, emailed, skipped);
     }
 
     /// <summary>
@@ -286,6 +309,10 @@ public sealed class ImportCommitService(
 /// <summary>A claim link to hand to one person. The token appears here and nowhere else.</summary>
 public sealed record ClaimLink(string Name, string Token);
 
-/// <summary><paramref name="Emailed"/> is 0 unless the leader ticked the box; see <see cref="ImportCommitService"/>.</summary>
+/// <summary>
+/// <paramref name="Emailed"/> is 0 unless the leader ticked the box; see <see cref="ImportCommitService"/>.
+/// <paramref name="Skipped"/> names the open places this import did not add again (#1147).
+/// </summary>
 public sealed record ImportResult(
-    int Added, int Updated, int PlacesToClaim, IReadOnlyList<ClaimLink> Links, int Emailed);
+    int Added, int Updated, int PlacesToClaim, IReadOnlyList<ClaimLink> Links, int Emailed,
+    IReadOnlyList<string> Skipped);
