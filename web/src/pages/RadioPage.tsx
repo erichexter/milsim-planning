@@ -139,7 +139,7 @@ export function RadioPage() {
 
           {editing === 'new' && <NetForm planId={planId} view={data} onSaved={refresh} onCancel={() => setEditing(null)} />}
 
-          <Card className="mt-4 overflow-x-auto">
+          <Card className="mt-4 relative overflow-x-auto">
             <table className="w-full min-w-[560px] border-collapse text-[14.5px]" data-testid="nets">
               <thead>
                 <tr className="text-left text-[11.5px] font-bold uppercase tracking-wide text-muted">

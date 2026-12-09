@@ -96,7 +96,7 @@ export function PlacesToClaimPage() {
         </p>
       </Card>
 
-      <Card className="overflow-x-auto p-0">
+      <Card className="relative overflow-x-auto p-0">
         <table className="w-full min-w-[720px] border-collapse text-left">
           <thead>
             <tr className="border-b border-line text-[11.5px] uppercase tracking-wider text-muted">

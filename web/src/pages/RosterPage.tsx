@@ -241,7 +241,7 @@ export function RosterPage() {
 
           {/* R01, desktop. The table is the desktop board and it is hidden on a phone,
               because R06 is not this table made narrow: it is a different list. */}
-          <div className="mt-4 hidden overflow-x-auto rounded-control border border-line sm:block">
+          <div className="mt-4 hidden relative overflow-x-auto rounded-control border border-line sm:block">
             <table className="w-full text-left text-sm">
               <thead className="bg-raised text-xs uppercase tracking-wide text-muted">
                 <tr>

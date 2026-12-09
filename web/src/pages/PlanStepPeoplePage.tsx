@@ -307,7 +307,7 @@ export function PlanStepPeoplePage() {
               </div>
               <div className="mt-4">
                 {matching ? (
-                  <div className="overflow-x-auto">
+                  <div className="relative overflow-x-auto">
                     <ColumnMatchTable columns={preview.columns} overrides={overrides} onChange={override} />
                   </div>
                 ) : (
@@ -440,7 +440,7 @@ function FilePicker({
       ) : (
         <Card className="mt-4 p-5">
           <p className="m-0 text-[13.5px] text-muted">{option.exampleLead}</p>
-          <pre className="mt-2 overflow-x-auto rounded-control bg-ink px-3 py-2 font-mono text-[12.5px] text-muted">{option.example}</pre>
+          <pre className="mt-2 relative overflow-x-auto rounded-control bg-ink px-3 py-2 font-mono text-[12.5px] text-muted">{option.example}</pre>
           <Button className="mt-4" onClick={() => inputRef.current?.click()}>Choose a file</Button>
         </Card>
       )}
@@ -495,7 +495,7 @@ function PasteBox({
         ) : (
           <Card className="p-5">
             <p className="m-0 text-[13.5px] text-muted">{option.exampleLead}</p>
-            <pre className="mt-2 overflow-x-auto rounded-control bg-ink px-3 py-2 font-mono text-[12.5px] text-muted">{option.example}</pre>
+            <pre className="mt-2 relative overflow-x-auto rounded-control bg-ink px-3 py-2 font-mono text-[12.5px] text-muted">{option.example}</pre>
           </Card>
         )}
       </div>

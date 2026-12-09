@@ -167,7 +167,7 @@ export function RosterImportPage() {
             A CSV or an Excel sheet. Its first row names the columns, and you match them on the next
             step:
           </p>
-          <pre className="mt-2 overflow-x-auto rounded-control bg-ink px-3 py-2 font-mono text-[12.5px] text-muted">
+          <pre className="mt-2 relative overflow-x-auto rounded-control bg-ink px-3 py-2 font-mono text-[12.5px] text-muted">
             full_name, email, callsign, team, facebook_name, ticket_no
           </pre>
           <Button className="mt-4" disabled={busy} onClick={() => fileInput.current?.click()}>
@@ -181,7 +181,7 @@ export function RosterImportPage() {
           <p className="mt-6 m-0 text-[14px]">
             Match each column in your file to a roster field. We guessed from the header names.
           </p>
-          <Card className="mt-3 overflow-x-auto p-0">
+          <Card className="mt-3 relative overflow-x-auto p-0">
             <ColumnMatchTable columns={preview.columns} overrides={overrides} onChange={override} />
           </Card>
           <Note tone="info" className="mt-4">
@@ -413,7 +413,7 @@ function Tabs({
         ))}
       </nav>
 
-      <Card className="mt-4 overflow-x-auto p-0">
+      <Card className="mt-4 relative overflow-x-auto p-0">
         <table className="w-full min-w-[760px] border-collapse text-left">
           <thead>
             <tr className="border-b border-line text-[11.5px] uppercase tracking-wider text-muted">
