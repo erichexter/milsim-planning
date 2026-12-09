@@ -920,6 +920,15 @@ export interface WithdrawView {
   deleteBlockedReason: string | null
   subject: string
   message: string
+  /** When Planning deletes this ended plan (#1128): 12 months after its end date, or after the last Keep. Null with no dates. */
+  deletesAt?: string | null
+  /** The server offers Keep from the warning on (#1128). */
+  keepOffered?: boolean
+}
+
+/** `POST /plans/:id/keep` (#1128): the new deletion date. */
+export interface KeepResult {
+  deletesAt: string | null
 }
 
 export interface WithdrawResult {

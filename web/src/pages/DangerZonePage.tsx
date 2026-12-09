@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, X } from 'lucide-react'
 import { Button, Card, Input, Note } from '@/components/ui'
 import { SettingsTabs } from '@/components/SettingsTabs'
-import { del, get, post, type WithdrawResult, type WithdrawView } from '@/lib/api'
+import { del, get, post, type KeepResult, type WithdrawResult, type WithdrawView } from '@/lib/api'
 
 /**
  * Faction settings, Danger zone — board S04 (#1068).
@@ -104,6 +104,7 @@ export function DangerZonePage() {
             ? `Removes the plan for good: ${v.players} ${v.players === 1 ? 'player' : 'players'} and everyone on the roster, units, briefing, maps, radio, announcements, activity and uploaded files. A side in Tracking must be withdrawn first. Its game in Tracking stays there. Backups of Planning age out after 14 days.`
             : v.deleteBlockedReason ?? ''}
         </p>
+        {v.deletesAt && <Retention planId={planId} deletesAt={v.deletesAt} offered={!!v.keepOffered} isOwner={v.isOwner} onKept={refresh} />}
       </Card>
 
       {dialog && (
@@ -117,6 +118,33 @@ export function DangerZonePage() {
         />
       )}
     </main>
+  )
+}
+
+/**
+ * The retention date (#1128). Planning deletes an ended plan 12 months after its end date, and the owner's warning
+ * email links here. Keep starts the 12 months again. The server says when to offer it (from the warning on), so
+ * this page does not work out the window from the browser's clock.
+ */
+function Retention({ planId, deletesAt, offered, isOwner, onKept }: {
+  planId: string; deletesAt: string; offered: boolean; isOwner: boolean; onKept: () => void
+}) {
+  const keep = useMutation({ mutationFn: () => post<KeepResult>(`/plans/${planId}/keep`), onSuccess: onKept })
+  const at = new Date(deletesAt)
+  const day = at.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })
+  return (
+    <div className="flex flex-col gap-2 border-t border-line pt-3" data-testid="retention">
+      <p className="m-0 text-[13.5px] text-muted">
+        Planning deletes an ended plan 12 months after its end date. This plan is deleted on <strong>{day}</strong>.
+      </p>
+      {offered && isOwner && (
+        <div>
+          <Button variant="ghost" disabled={keep.isPending} onClick={() => keep.mutate()}>Keep for 12 more months</Button>
+        </div>
+      )}
+      {offered && !isOwner && <p className="m-0 text-[13px] text-muted">Only the faction leader can keep it.</p>}
+      {keep.isError && <Note tone="error">{(keep.error as Error).message}</Note>}
+    </div>
   )
 }
 
