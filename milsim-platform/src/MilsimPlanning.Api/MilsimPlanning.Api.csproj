@@ -43,6 +43,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The link preview's font (#1149): Inter, SIL OFL 1.1, licence in Share/Fonts/OFL.txt. Embedded,
+         so the container needs no font package and the code needs no file path. -->
+    <EmbeddedResource Include="Share/Fonts/Inter-Bold.ttf" />
+    <EmbeddedResource Include="Share/Fonts/Inter-Regular.ttf" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- The one fixture (#985): one description of Task Force Raven, shared with the fake Tracking
          server and the Playwright specs. See fixtures/raven.json. -->
     <EmbeddedResource Include="../../../fixtures/raven.json" Link="raven.json" />

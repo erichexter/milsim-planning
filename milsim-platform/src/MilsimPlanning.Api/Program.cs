@@ -125,6 +125,7 @@ builder.Services.AddScoped<MilsimPlanning.Api.Fields.SignUpService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Roster.RosterListService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Roster.PlayerHomeService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Share.ShareService>();
+builder.Services.AddScoped<MilsimPlanning.Api.Share.SharePictureService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Recruiting.RecruitingService>();
 builder.Services.AddScoped<HierarchyService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Radio.RadioService>();
@@ -270,7 +271,7 @@ app.MapGet("/join/{slug}", async (
         string origin = MilsimPlanning.Api.Infrastructure.PublicUrls.PlanBase(cfg,
             $"{http.Request.Scheme}://{http.Request.Host}{http.Request.PathBase}");
         html = MilsimPlanning.Api.Share.ShareService.Inject(
-            html, card, MilsimPlanning.Api.Infrastructure.PublicUrls.JoinPage(origin, slug), MilsimPlanning.Api.Infrastructure.PublicUrls.JoinPage(origin, slug) + "/card.png");
+            html, card, MilsimPlanning.Api.Infrastructure.PublicUrls.JoinPage(origin, slug), MilsimPlanning.Api.Infrastructure.PublicUrls.JoinPage(origin, slug) + "/card.jpg");
     }
 
     http.Response.Headers.CacheControl = "no-cache";
@@ -279,15 +280,30 @@ app.MapGet("/join/{slug}", async (
 
 app.MapGet("/join/{slug}/card.png", async (
     string slug,
-    MilsimPlanning.Api.Share.ShareService share,
+    MilsimPlanning.Api.Share.SharePictureService pictures,
+    HttpContext http,
     CancellationToken ct) =>
 {
-    MilsimPlanning.Api.Share.ShareCard? card = await share.CardAsync(slug, ct);
-    if (card is null) return Results.NotFound();
+    /* The map card when the side has an AO, the flat card otherwise (#1149). */
+    byte[]? png = await pictures.PngAsync(slug, ct);
+    if (png is null) return Results.NotFound();
     /* Scrapers cache the picture hard, and the side colour rarely changes. An hour is long
      * enough to save the work and short enough that a colour change shows up the same day. */
-    return Results.File(
-        MilsimPlanning.Api.Share.PreviewImage.Png(card.SideColor), "image/png");
+    http.Response.Headers.CacheControl = "public, max-age=3600";
+    return Results.File(png, "image/png");
+}).AllowAnonymous();
+
+/* What og:image names since #1149: the same picture as a JPEG, small enough for WhatsApp. */
+app.MapGet("/join/{slug}/card.jpg", async (
+    string slug,
+    MilsimPlanning.Api.Share.SharePictureService pictures,
+    HttpContext http,
+    CancellationToken ct) =>
+{
+    byte[]? jpg = await pictures.JpegAsync(slug, ct);
+    if (jpg is null) return Results.NotFound();
+    http.Response.Headers.CacheControl = "public, max-age=3600";
+    return Results.File(jpg, "image/jpeg");
 }).AllowAnonymous();
 
 // Unknown API paths answer JSON 404; everything else under /plan is the single-page app.
