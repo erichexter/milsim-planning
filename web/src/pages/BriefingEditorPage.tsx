@@ -293,7 +293,9 @@ export function BriefingEditorPage() {
           </div>
         </Card>
       ) : (
-        <div className="mt-6 grid gap-4 lg:grid-cols-[300px_minmax(0,1fr)_320px]">
+        <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-[300px_minmax(0,1fr)_320px]">
+          {/* grid-cols-1 is minmax(0, 1fr). Without it the phone's one column grows to the widest card's
+              min-content, and the page scrolls sideways (#1375: 395 px at 390, 343 px at 320). */}
           {/* ── the list of sections ── */}
           <Card className="p-3" aria-label="Sections">
             <div className="flex items-center justify-between px-1 pb-2 pt-1">
@@ -349,7 +351,7 @@ export function BriefingEditorPage() {
                   onChange={(e) => setForm({ ...form, title: e.target.value })} />
               </Field>
 
-              <div className="mt-4 flex items-center gap-1 rounded-control border border-line bg-ink px-2 py-1.5" role="toolbar" aria-label="Formatting">
+              <div className="mt-4 flex flex-wrap items-center gap-1 rounded-control border border-line bg-ink px-2 py-1.5" role="toolbar" aria-label="Formatting">
                 {([['heading', Heading, 'Heading'], ['bold', Bold, 'Bold'], ['list', List, 'Bulleted list'], ['link', Link2, 'Link']] as const).map(([k, Icon, label]) => (
                   <button key={k} type="button" aria-label={label} title={label} disabled={disabled || mode === 'preview'} onClick={() => edit(k)} className="rounded-tag p-1.5 text-muted hover:text-fg disabled:opacity-40">
                     <Icon size={18} aria-hidden />

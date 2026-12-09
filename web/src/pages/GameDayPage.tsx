@@ -133,7 +133,7 @@ export function GameDayPage() {
             <Stat label="Squads with a tracker" n={null} text={`${v.coverage.covered} of ${v.coverage.total}`} cls={v.coverage.covered === v.coverage.total ? 'text-ok' : 'text-warn'} id="squads-covered" />
             <Stat label="Walk-ups by code" n={v.walkUps} cls="text-link" id="count-walk-ups" />
           </div>
-          <Card className="mt-4 overflow-x-auto p-0" data-testid="squad-list">
+          <Card className="mt-4 relative overflow-x-auto p-0" data-testid="squad-list">
             <ul className="m-0 list-none p-0">
               {v.coverage.squads.map((q) => (
                 <SquadLine key={q.squadId} q={q} busy={resend.isPending || mark.isPending}
@@ -187,7 +187,7 @@ export function GameDayPage() {
             ))}
           </div>
 
-          <Card className="mt-3 overflow-x-auto p-0" data-testid="game-day-list">
+          <Card className="mt-3 relative overflow-x-auto p-0" data-testid="game-day-list">
             <table className="w-full min-w-[640px] border-collapse text-left text-[14px]">
               <thead>
                 <tr className="text-[11px] font-bold uppercase tracking-wide text-muted">

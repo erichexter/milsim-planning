@@ -117,7 +117,7 @@ export function FactionSettingsPage() {
           <h2 className="text-[17px] font-semibold">{data.shortName}&rsquo;s leaders</h2>
         </div>
 
-        <Card className="overflow-x-auto p-0">
+        <Card className="relative overflow-x-auto p-0">
           <table className="w-full min-w-[560px] border-collapse text-left">
             <thead>
               <tr className="border-b border-line text-[11.5px] uppercase tracking-wider text-muted">
@@ -293,7 +293,7 @@ function PermissionsMatrix({ shortName }: { shortName: string }) {
   return (
     <section className="flex flex-col gap-3">
       <h2 className="text-[17px] font-semibold">What each role can do</h2>
-      <Card className="overflow-x-auto p-0">
+      <Card className="relative overflow-x-auto p-0">
         <table data-testid="permissions-matrix" className="w-full min-w-[640px] border-collapse text-left">
           <thead>
             <tr className="border-b border-line text-[11.5px] uppercase tracking-wider text-muted">

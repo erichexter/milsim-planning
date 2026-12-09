@@ -861,6 +861,80 @@ for (const width of [360, 320]) {
   })
 }
 
+/* #1375. Three staff pages scrolled sideways on a 390 px phone: Radio was 535 px wide, Faction settings
+ * 561 px and the Briefing editor 395 px. On Radio and Faction settings the "Edit" and "Actions" header
+ * text is sr-only, which is position:absolute, and it escaped the table's scroller. The table itself may
+ * scroll inside its card; the page must not. Measured at 390 and at 320, the narrowest phone we support. */
+for (const width of [390, 320]) {
+  test.describe(`staff pages fit a phone, ${width} wide`, () => {
+    test.use({ viewport: { width, height: 844 }, hasTouch: true, isMobile: true })
+
+    /** The document width against the window. `isMobile` matters: a phone zooms out to fit a page
+     * wider than the screen, so innerWidth alone would hide the fault on a real device. */
+    const widths = (page: Page) =>
+      page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }))
+
+    async function raven(page: Page): Promise<string> {
+      await signIn(page, BARON.email, BARON.password)
+      const id = await page.evaluate(async () => {
+        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}` } })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? null
+      })
+      expect(id, 'BARON leads Raven in the fixture').not.toBeNull()
+      return id!
+    }
+
+    test('CM2: Radio does not scroll sideways', async ({ page }) => {
+      const planId = await raven(page)
+      await page.goto(`/plan/plans/${planId}/radio`)
+      await expect(page.getByTestId('nets')).toBeVisible()
+      // The case that broke: a leader sees the sr-only "Edit" header. Without it this test proves nothing.
+      await expect(page.getByTestId('nets').locator('th .sr-only')).toHaveCount(1)
+      const w = await widths(page)
+      expect(w.win, 'the viewport is the phone width').toBe(width)
+      expect(w.doc, `Radio is ${w.doc} px wide at ${width}`).toBeLessThanOrEqual(w.win)
+    })
+
+    test('S03: Faction settings does not scroll sideways', async ({ page }) => {
+      const planId = await raven(page)
+      await page.goto(`/plan/plans/${planId}/settings`)
+      await expect(page.getByTestId('staff-rows')).toBeVisible()
+      await expect(page.getByTestId('faction-settings').locator('th .sr-only').first()).toBeAttached()
+      const w = await widths(page)
+      expect(w.win, 'the viewport is the phone width').toBe(width)
+      expect(w.doc, `Faction settings is ${w.doc} px wide at ${width}`).toBeLessThanOrEqual(w.win)
+    })
+
+    test('B01: the Briefing editor does not scroll sideways', async ({ page }) => {
+      const planId = await raven(page)
+      const api = (method: string, path: string, body?: unknown) =>
+        page.evaluate(async ({ method, url, body }) => {
+          const res = await fetch(url, {
+            method,
+            headers: { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}`, 'Content-Type': 'application/json' },
+            body: body === undefined ? undefined : JSON.stringify(body),
+          })
+          return { status: res.status, json: res.status === 204 ? null : ((await res.json().catch(() => null)) as { id?: string } | null) }
+        }, { method, url: `/plan/api/plans/${planId}/info-sections${path}`, body })
+
+      // The editor shows only with a section open. A unique one, removed after, so a rerun starts clean.
+      const made = await api('POST', '', { title: `E2E width ${Date.now()}`, bodyMarkdown: 'Hold **OBJ HAMMER**.', audience: 'everyone' })
+      expect(made.status).toBe(201)
+      try {
+        await page.goto(`/plan/plans/${planId}/briefing`)
+        await expect(page.getByTestId('briefing-editor')).toBeVisible()
+        await expect(page.getByRole('toolbar', { name: 'Formatting' })).toBeVisible()
+        const w = await widths(page)
+        expect(w.win, 'the viewport is the phone width').toBe(width)
+        expect(w.doc, `the Briefing editor is ${w.doc} px wide at ${width}`).toBeLessThanOrEqual(w.win)
+      } finally {
+        expect((await api('DELETE', `/${made.json!.id}`)).status).toBeLessThan(300)
+      }
+    })
+  })
+}
+
 /*
  * H01, the Units builder (#1020): a native drag moves a player between squads. The page uses HTML5
  * drag-and-drop; Playwright's dragTo does not drive HTML5 DnD reliably, so this dispatches the drag
