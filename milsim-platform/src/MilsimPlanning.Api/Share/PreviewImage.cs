@@ -14,8 +14,11 @@ namespace MilsimPlanning.Api.Share;
 ///
 /// <para>THERE IS NO TEXT IN THE IMAGE, and that is deliberate. Facebook, Messenger and iMessage
 /// all draw og:title and og:description beside the picture, so burning the words in would repeat
-/// them, and it would need a font rasteriser, which is the dependency this avoids. If a board
-/// later asks for the side name inside the image, that decision has to be reopened.</para>
+/// them, and it would need a font rasteriser, which is the dependency this avoids.</para>
+///
+/// <para>#1149 reopened that for a side with an AO: <see cref="MapCardImage"/> draws the C04 board's
+/// map card with words on it. This flat card stays as its fallback, for a side with no map yet and for
+/// any time the map cannot be drawn.</para>
 /// </summary>
 public static class PreviewImage
 {

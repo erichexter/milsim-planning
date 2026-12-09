@@ -123,7 +123,7 @@ public class ShareCardTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
 
         string image = m.Groups[1].Value;
         image.Should().StartWith("http", "a scraper cannot follow a relative path");
-        image.Should().EndWith("/card.png");
+        image.Should().EndWith("/card.jpg");
         Uri.TryCreate(image, UriKind.Absolute, out Uri? parsed).Should().BeTrue();
         parsed!.IsLoopback.Should().BeFalse("Facebook cannot reach your loopback address");
     }
