@@ -73,6 +73,16 @@ public class TrackingStatusTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
         j.GetProperty("sent").GetBoolean().Should().BeFalse();
         j.GetProperty("inTracking").ValueKind.Should().Be(JsonValueKind.Null);
         j.GetProperty("players").GetArrayLength().Should().Be(0);
+        j.GetProperty("trackingEventId").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task After_the_send_the_view_names_the_game_in_Tracking_so_Open_in_Tracking_opens_it()
+    {
+        // #1372: "Open in Tracking" opened the Games list. The page needs the game's id to link the game.
+        await SendAsync();
+        (JsonElement j, _) = await ReadAsync();
+        j.GetProperty("trackingEventId").GetGuid().Should().Be(_game.GameIds().Single());
     }
 
     [Fact]

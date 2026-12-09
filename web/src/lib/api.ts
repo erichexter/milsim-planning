@@ -767,6 +767,8 @@ export interface TrackingStatusView {
   coverage: TrackingCoverage | null
   /** True after a withdraw. The game has ended, so "Review and send" is hidden and the server refuses an update (M1d M1, #1289). */
   planEnded?: boolean
+  /** The game in Tracking, for "Open in Tracking" (#1372). Null before the send. */
+  trackingEventId?: string | null
 }
 
 export type TrackingRunnersSetting = 'everyPlayer' | 'onePerSquad' | 'leadersOnly'
@@ -828,6 +830,8 @@ export interface GameDayView {
   /** True only when Tracking's /meta lists members.gateScan. Then the page shows who passed the gate. */
   gateScan?: boolean
   throughGate?: number | null
+  /** The game in Tracking, for "Open in Tracking" (#1372). Null before the send. */
+  trackingEventId?: string | null
 }
 
 /** One line of G06's list (#1064). `sendable` is false for a change Tracking cannot take yet: shown greyed, not counted. */

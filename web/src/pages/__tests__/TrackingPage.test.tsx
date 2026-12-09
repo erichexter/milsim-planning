@@ -51,6 +51,17 @@ beforeEach(() => {
 })
 
 describe('G03: the side in Tracking (#1056)', () => {
+  it('"Open in Tracking" opens this side\'s game, not the Games list (#1372)', async () => {
+    show({ trackingEventId: '7b0c6f3e-1111-4222-8333-944455556666' })
+    const open = await screen.findByRole('link', { name: 'Open in Tracking' })
+    expect(open).toHaveAttribute('href', '/airsoft/events/7b0c6f3e-1111-4222-8333-944455556666')
+  })
+
+  it('"Open in Tracking" falls back to the Games list when the game id is not known', async () => {
+    show({ trackingEventId: null })
+    expect(await screen.findByRole('link', { name: 'Open in Tracking' })).toHaveAttribute('href', '/airsoft/')
+  })
+
   it('shows the roster Tracking holds, the mails sent and the unconfirmed emails', async () => {
     show()
     expect(await screen.findByRole('heading', { name: 'Raven in BLUFOR Tracking' })).toBeInTheDocument()
