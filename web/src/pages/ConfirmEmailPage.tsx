@@ -70,7 +70,6 @@ export function ConfirmEmailPage() {
     setInfo(null)
     try {
       const s = await post<ConfirmationState>('account/email-confirmation/verify', { code })
-      setState(s)
       await queryClient.invalidateQueries({ queryKey: ['account'] })
       await queryClient.invalidateQueries({ queryKey: ['plans'] })
 
@@ -101,6 +100,11 @@ export function ConfirmEmailPage() {
           await queryClient.invalidateQueries({ queryKey: ['plans'] })
         }
       }
+
+      /* "EMAIL CONFIRMED" ONLY AFTER THE JOIN AND THE SIGN-UP ARE DONE (#1363). Its Continue button opens the
+         next page, and that page reads the result once. Shown before the post answered, a fast tap opened the
+         sign-up form again for a player who was in fact signed up a moment later. */
+      setState(s)
     } catch (err) {
       setError(message(err))
     } finally {
