@@ -7,6 +7,7 @@ import { Button, Card, Note } from '@/components/ui'
 import { MailOffer, MarkTracker } from '@/components/MarkTracker'
 import { memberName } from '@/lib/trackers'
 import { ApiError, api, get, type TrackingStatusView } from '@/lib/api'
+import { trackingGameUrl } from '@/lib/trackingWeb'
 
 const KIND_WORD: Record<TrackingStatusView['pending'][number]['kind'], string> = {
   schedule: 'schedule',
@@ -87,8 +88,8 @@ export function TrackingPage() {
             <span className={`h-1.5 w-1.5 rounded-full ${live ? 'bg-warn' : 'bg-ok'}`} aria-hidden /> {s.stateWord}
           </span>
         </div>
-        {/* Same origin as Planning: Tracking web lives at /airsoft. */}
-        <a href="/airsoft/" className="inline-flex items-center gap-2 rounded-control bg-link px-4 py-2.5 text-[15px] font-semibold text-white no-underline">
+        {/* Same origin as Planning: Tracking web lives at /airsoft. It opens this side's game, not the Games list (#1372). */}
+        <a href={trackingGameUrl(s.trackingEventId)} className="inline-flex items-center gap-2 rounded-control bg-link px-4 py-2.5 text-[15px] font-semibold text-white no-underline">
           <ExternalLink size={16} aria-hidden /> Open in Tracking
         </a>
       </div>

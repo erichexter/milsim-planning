@@ -21,7 +21,7 @@ public sealed record GameDayView(
     string? GameState, string Read, string? ReadProblem,
     int? CheckedIn, int? NotCheckedIn, int? WalkUps, int? Total, IReadOnlyList<GameDayRow> Rows,
     string Runners = TrackingRunnersPolicy.PerSquad, TrackingCoverageView? Coverage = null,
-    bool GateScan = false, int? ThroughGate = null);
+    bool GateScan = false, int? ThroughGate = null, Guid? TrackingEventId = null);
 
 /// <summary>
 /// What a leader sees on game day: who checked in to BLUFOR Tracking and who did not (#1069, board G05).
@@ -55,6 +55,14 @@ public sealed class GameDayService(
         // than the game's owner, so the last job of any kind gave 0 walk-ups after one update (#1294).
         SendJob? job = await db.SendJobs.AsNoTracking().Where(j => j.FactionPlanId == planId && j.State == SendJobState.Done && j.Kind == SendJobKinds.Send)
             .OrderByDescending(j => j.FinishedAt).FirstOrDefaultAsync(ct);
+        GameDayView view = await ReadViewAsync(plan, side, job, ct);
+        // "Open in Tracking" opens this game, not the Games list (#1372). Known once the side is sent, read or not.
+        return view with { TrackingEventId = job?.TrackingEventId };
+    }
+
+    private async Task<GameDayView> ReadViewAsync(FactionPlan plan, string side, SendJob? job, CancellationToken ct)
+    {
+        Guid planId = plan.Id;
         if (job is null || job.TrackingEventId is null)
             return new GameDayView(false, false, side, plan.StartsOn, plan.GateOpensAtTime, plan.TimeZone, null, null, "ok", null, null, null, null, null, []);
 

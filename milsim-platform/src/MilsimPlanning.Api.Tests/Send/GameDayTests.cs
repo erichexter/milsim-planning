@@ -77,6 +77,17 @@ public class GameDayTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtur
         j.GetProperty("sent").GetBoolean().Should().BeFalse();
         j.GetProperty("rows").GetArrayLength().Should().Be(0);
         j.GetProperty("checkedIn").ValueKind.Should().Be(JsonValueKind.Null);
+        j.GetProperty("trackingEventId").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task The_view_names_the_game_in_Tracking_before_and_on_game_day_so_Open_in_Tracking_opens_it()
+    {
+        // #1372: the link was the Games list. Before game day nothing is read from Tracking, and the id is still there.
+        await SendAsync();
+        (await ReadAsync()).Json.GetProperty("trackingEventId").GetGuid().Should().Be(GameId);
+        _f.Clock.SetUtcNow(GameDay);
+        (await ReadAsync()).Json.GetProperty("trackingEventId").GetGuid().Should().Be(GameId);
     }
 
     [Fact]

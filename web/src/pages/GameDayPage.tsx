@@ -7,6 +7,7 @@ import { MailOffer, MarkTracker } from '@/components/MarkTracker'
 import { memberName } from '@/lib/trackers'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiError, api, get, type GameDayRow, type GameDayView, type SquadCoverageRow } from '@/lib/api'
+import { trackingGameUrl } from '@/lib/trackingWeb'
 
 type Tab = 'notCheckedIn' | 'checkedIn' | 'all'
 
@@ -231,8 +232,8 @@ export function GameDayPage() {
                                 Resend our email (Planning)
                               </button>
                             )}
-                            {/* Same origin as Planning: Tracking web lives at /airsoft. */}
-                            <a role="menuitem" href="/airsoft/" className="block rounded-chip px-3 py-2 text-[14px] text-fg no-underline hover:bg-bg">Open in Tracking</a>
+                            {/* Same origin as Planning: Tracking web lives at /airsoft. It opens this side's game (#1372). */}
+                            <a role="menuitem" href={trackingGameUrl(v.trackingEventId)} className="block rounded-chip px-3 py-2 text-[14px] text-fg no-underline hover:bg-bg">Open in Tracking</a>
                           </div>
                         )}
                       </td>
