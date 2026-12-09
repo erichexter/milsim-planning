@@ -384,6 +384,12 @@ namespace MilsimPlanning.Api.Data.Migrations
                         .HasColumnType("character varying(8)")
                         .HasDefaultValue("US");
 
+                    b.Property<DateTimeOffset?>("RetentionKeptAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("RetentionWarnedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("ShortName")
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");

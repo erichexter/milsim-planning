@@ -11,7 +11,10 @@ namespace MilsimPlanning.Api.Plans;
 /// <summary>What the Danger zone (S04) shows before anyone confirms: the facts, and what each button would do.</summary>
 public sealed record WithdrawView(
     string Side, string EventName, string State, int Players, int Emails, bool CanWithdraw, bool IsOwner,
-    bool CanDelete, string? DeleteBlockedReason, string Subject, string Message);
+    bool CanDelete, string? DeleteBlockedReason, string Subject, string Message, DateTimeOffset? DeletesAt = null, bool KeepOffered = false);
+
+/// <summary>The new date after Keep (#1128). Null for a plan with no dates, which the retention rule never deletes.</summary>
+public sealed record KeepResult(DateTimeOffset? DeletesAt);
 
 /// <summary><c>ConfirmName</c> is the side's name, typed by the person. <c>Message</c> replaces the default email text.</summary>
 public sealed record WithdrawRequest(string? ConfirmName, string? Message, bool? EmailPlayers);
@@ -50,7 +53,24 @@ public sealed class WithdrawService(
         bool hasGame = plan.Status == PlanStatus.InTracking || (plan.Status != PlanStatus.Ended && await GameOfAsync(planId, ct) is not null);
         if (role < PlanRole.Owner) (canDelete, why) = (false, "Only the faction leader can delete the plan.");
         return new WithdrawView(side, plan.EventName, hasGame ? "inTracking" : StateOf(plan), players, emails, hasGame, role == PlanRole.Owner,
-            canDelete, why, DefaultSubject(plan), DefaultMessage(plan));
+            canDelete, why, DefaultSubject(plan), DefaultMessage(plan), PlanRetention.DeletesAt(plan, clock.GetUtcNow()),
+            PlanRetention.KeepOffered(plan, clock.GetUtcNow()));
+    }
+
+    /// <summary>
+    /// Keep (#1128): the owner starts the 12 months again from now, and the warning is cleared so a new one goes before
+    /// the new date. Owner only, as for Delete: the owner is the person the warning went to. It deletes nothing, so an
+    /// assistant may call it too.
+    /// </summary>
+    public async Task<KeepResult> KeepAsync(Guid planId, CancellationToken ct)
+    {
+        await access.RequireAsync(planId, PlanRole.Owner, ct);
+        FactionPlan plan = await db.FactionPlans.FirstAsync(p => p.Id == planId, ct);
+        DateTimeOffset now = clock.GetUtcNow();
+        plan.RetentionKeptAt = now;
+        plan.RetentionWarnedAt = null;
+        await db.SaveChangesAsync(ct);
+        return new KeepResult(PlanRetention.DeletesAt(plan, now));
     }
 
     public static string SideOf(FactionPlan p) => p.ShortName ?? p.SideName;
@@ -178,23 +198,7 @@ public sealed class WithdrawService(
 
     // ── Delete ───────────────────────────────────────────────────────────────────────────────────
 
-    /// <summary>
-    /// May the owner delete the plan, with everything in it (#1126)? Two things stop it, and a roster is not one of them.
-    /// A side with a live game in Tracking must be withdrawn first: ending a game is a separate act that the leader
-    /// takes on purpose, and a delete must never end it as a side effect. A send in progress also stops it.
-    /// A withdrawn side (its game has ended) may be deleted. Its game stays in Tracking, which is a separate service.
-    /// </summary>
-    private async Task<(bool Can, string? Why)> DeleteStateAsync(FactionPlan plan, CancellationToken ct)
-    {
-        if (plan.Status == PlanStatus.InTracking)
-            return (false, "This side is in BLUFOR Tracking. Withdraw it first, then delete the plan.");
-        if (await db.SendJobs.AnyAsync(j => j.FactionPlanId == plan.Id && (j.State == SendJobState.Running || j.State == SendJobState.Queued), ct))
-            return (false, "A send is running. Wait until it is done.");
-        // A send that stopped after it made the game leaves a live game and a plan that is not InTracking (#1289).
-        if (plan.Status != PlanStatus.Ended && await db.SendJobs.AnyAsync(j => j.FactionPlanId == plan.Id && j.TrackingEventId != null, ct))
-            return (false, "A send made a game for this side in Tracking, and it did not finish. Withdraw the side to end that game, then delete the plan.");
-        return (true, null);
-    }
+    private Task<(bool Can, string? Why)> DeleteStateAsync(FactionPlan plan, CancellationToken ct) => PlanErasure.DeleteStateAsync(db, plan, ct);
 
     /// <summary>
     /// Owner only, session only, and the side's name typed. Removes the plan and everything in it: roster (people
@@ -218,14 +222,7 @@ public sealed class WithdrawService(
         if (await db.SenderTokens.AnyAsync(t => t.FactionPlanId == planId && t.RevokedAt == null && t.RevokeRequestedAt == null, ct))
             throw new ApiProblemException(409, "coLeaderAccessLive", "A co-leader still has Tracking access for this side. Ask them to remove it, then delete the plan.");
 
-        IReadOnlyList<string> held = await slots.KeysHeldByAsync(planId, ct);
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await PlanErasure.RemoveLooseRowsAsync(db, planId, ct);
-        db.FactionPlans.Remove(plan);
-        await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
-        // The rows cascade away; the files do not (#1252). After the commit, so a failed delete keeps its files.
-        await slots.DeletePlanFilesAsync(planId, held, ct);
+        await PlanErasure.EraseAsync(db, slots, plan, ct);
     }
 }
 
@@ -236,6 +233,41 @@ public sealed class WithdrawService(
 /// </summary>
 public static class PlanErasure
 {
+    /// <summary>
+    /// May the plan be deleted, with everything in it (#1126)? Two things stop it, and a roster is not one of them.
+    /// A side with a live game in Tracking must be withdrawn first: ending a game is a separate act that the leader
+    /// takes on purpose, and a delete must never end it as a side effect. A send in progress also stops it.
+    /// A withdrawn side (its game has ended) may be deleted. Its game stays in Tracking, which is a separate service.
+    /// The owner's Delete and the retention sweeper (#1128) both ask this, so the two cannot disagree.
+    /// </summary>
+    public static async Task<(bool Can, string? Why)> DeleteStateAsync(AppDbContext db, FactionPlan plan, CancellationToken ct)
+    {
+        if (plan.Status == PlanStatus.InTracking)
+            return (false, "This side is in BLUFOR Tracking. Withdraw it first, then delete the plan.");
+        if (await db.SendJobs.AnyAsync(j => j.FactionPlanId == plan.Id && (j.State == SendJobState.Running || j.State == SendJobState.Queued), ct))
+            return (false, "A send is running. Wait until it is done.");
+        // A send that stopped after it made the game leaves a live game and a plan that is not InTracking (#1289).
+        if (plan.Status != PlanStatus.Ended && await db.SendJobs.AnyAsync(j => j.FactionPlanId == plan.Id && j.TrackingEventId != null, ct))
+            return (false, "A send made a game for this side in Tracking, and it did not finish. Withdraw the side to end that game, then delete the plan.");
+        return (true, null);
+    }
+
+    /// <summary>
+    /// Removes the plan's rows in one transaction, then its files (#1252). The caller has checked
+    /// <see cref="DeleteStateAsync"/> and the sender tokens. The files go after the commit, so a failed delete keeps them.
+    /// </summary>
+    public static async Task EraseAsync(AppDbContext db, UploadSlotService slots, FactionPlan plan, CancellationToken ct)
+    {
+        Guid planId = plan.Id;
+        IReadOnlyList<string> held = await slots.KeysHeldByAsync(planId, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await RemoveLooseRowsAsync(db, planId, ct);
+        db.FactionPlans.Remove(plan);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        await slots.DeletePlanFilesAsync(planId, held, ct);
+    }
+
     public static async Task RemoveLooseRowsAsync(AppDbContext db, Guid planId, CancellationToken ct)
     {
         await db.McpToolCalls.Where(c => c.FactionPlanId == planId).ExecuteDeleteAsync(ct);

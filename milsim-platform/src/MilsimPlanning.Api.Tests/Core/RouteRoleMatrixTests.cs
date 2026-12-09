@@ -266,6 +266,8 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
          * have their own tests (WithdrawTests), because running them here would end or remove the seeded plan. */
         ["POST api/plans/{planId:guid}/withdraw"] = _ => new { confirmName = "Task Force Raven" },
         ["DELETE api/plans/{planId:guid}"] = _ => null,
+        // Keep an ended plan (#1128). No body. The owner's own Keep has its test in PlanRetentionTests.
+        ["POST api/plans/{planId:guid}/keep"] = _ => null,
         ["POST api/plans/{planId:guid}/send"] = _ => new { },
         ["POST api/plans/{planId:guid}/send/retry"] = _ => null,
         // G06 (#1065): an empty pick is a valid body; the access check runs before the "nothing ticked" answer.
