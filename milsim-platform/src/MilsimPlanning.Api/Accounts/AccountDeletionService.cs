@@ -128,9 +128,35 @@ public sealed class AccountDeletionService(AppDbContext db, ICurrentUser me, Upl
             db.FieldStaff.Remove(row);
         }
 
-        // Their claimed places become places to claim again, so no roster row points at a gone account.
+        /* Their roster rows on other leaders' plans stay, with the name the leader typed (Hex, 2026-12-08:
+         * unlink and keep the name). Everything that identifies the person goes: the account link and the
+         * email. A row with no email and no claim token cannot be claimed, so nobody can take the place by
+         * accident, and the leader still sees the name on the roster. Rows on sides deleted above are gone
+         * already, so this touches only sides that survive. */
         List<EventPlayer> claimed = await db.EventPlayers.Where(p => p.AccountId == accountId).ToListAsync(ct);
-        foreach (EventPlayer p in claimed) p.AccountId = null;
+        HashSet<string> erasedAddresses = claimed.Where(p => p.Email != null).Select(p => p.Email!).ToHashSet();
+        foreach (EventPlayer p in claimed)
+        {
+            p.AccountId = null;
+            p.Email = null;
+        }
+
+        // Where this person approved a join, keep the approval but drop the pointer to the account.
+        List<EventPlayer> approved = await db.EventPlayers.Where(p => p.ApprovedByAccountId == accountId).ToListAsync(ct);
+        foreach (EventPlayer p in approved) p.ApprovedByAccountId = null;
+
+        /* Mail records name the address, not the account, so match on the addresses just erased. The row
+         * stays (a leader's send report still counts it) but the address is replaced. */
+        if (erasedAddresses.Count > 0)
+        {
+            List<EmailDelivery> deliveries = await db.EmailDeliveries.Where(d => erasedAddresses.Contains(d.ToAddress)).ToListAsync(ct);
+            foreach (EmailDelivery d in deliveries) d.ToAddress = "(erased)";
+        }
+
+        /* The assistant's call records for this account, including calls made on plans somebody else owns.
+         * Deleting the plan removes the plan's own rows; this removes the rest. Pending confirmations go too. */
+        db.McpToolCalls.RemoveRange(await db.McpToolCalls.Where(c => c.AccountId == accountId).ToListAsync(ct));
+        db.McpConfirmations.RemoveRange(await db.McpConfirmations.Where(c => c.AccountId == accountId).ToListAsync(ct));
 
         /* Revoke every AI-assistant token (#1015). Planning cannot see an account Tracking deletes, so
          * this is the only place the tokens can be stopped. A call with one now finds no row and gets 401. */
