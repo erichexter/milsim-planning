@@ -36,12 +36,8 @@ public sealed class PlayerEmailService(
     public sealed record Links(string AppStore, string PlayStore);
 
     /// <summary>The two store links from configuration. Null when either is missing or is not an https address.</summary>
-    public Links? StoreLinks()
-    {
-        string? apple = config["Send:AppStoreUrl"], google = config["Send:PlayStoreUrl"];
-        static bool Ok(string? u) => Uri.TryCreate(u, UriKind.Absolute, out Uri? x) && x.Scheme == Uri.UriSchemeHttps;
-        return Ok(apple) && Ok(google) ? new Links(apple!, google!) : null;
-    }
+    public Links? StoreLinks() =>
+        Infrastructure.StoreLinks.Read(config) is { } l ? new Links(l.AppStore, l.PlayStore) : null;   // one rule (#1385)
 
     /// <summary>
     /// Keeps the players whose account has confirmed its email. Worked out in code, like the send check does,

@@ -1719,7 +1719,7 @@ test('K03: sign-up with no account, the field picks the side, and play with link
  * P01, not the email and no callsign (the acceptance run of #1070 found the confirm page sent `{}`). A fresh
  * owner and a fresh plan, so the seeded Raven roster and BARON's plan list stay as other tests expect.
  */
-test('P01 → P02b: a new player who joins by link keeps the name, callsign and team (#1382)', async ({ page, request }) => {
+test('P01 → P02b → P04: a new player who joins by link keeps the name, callsign and team (#1382), and gets the app links (#1385)', async ({ page, request }) => {
   const stamp = Date.now() % 1000000
   const owner = `owner.p01.${stamp}@example.com`
   await signIn(page, owner, 'plan-owner-password')
@@ -1763,6 +1763,17 @@ test('P01 → P02b: a new player who joins by link keeps the name, callsign and 
   await page.keyboard.insertText(code)
   await page.getByRole('button', { name: 'Confirm' }).click()
   await expect(page.getByRole('heading', { name: 'Email confirmed' })).toBeVisible()
+
+  // #1385: Continue opens P04 on the join page, with the store links from the server settings
+  // (Send__AppStoreUrl / Send__PlayStoreUrl in docker-compose.yml), not My plans.
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page).toHaveURL(new RegExp(`/plan/join/${made.slug}$`))
+  await expect(page.getByTestId('state-joined')).toBeVisible()
+  const tracking = page.getByTestId('get-tracking')
+  await expect(tracking).toContainText('Get BLUFOR Tracking')
+  await expect(tracking.getByRole('link', { name: 'App Store' })).toHaveAttribute('href', 'https://apps.example.invalid/blufor')
+  await expect(tracking.getByRole('link', { name: 'Google Play' })).toHaveAttribute('href', 'https://play.example.invalid/blufor')
+  await expect(page.getByTestId('open-my-page')).toHaveAttribute('href', `/plan/plans/${made.planId}/home`)
 
   // The leader's view: the row has what the player typed.
   await page.evaluate(() => { window.localStorage.clear(); window.sessionStorage.clear() })
