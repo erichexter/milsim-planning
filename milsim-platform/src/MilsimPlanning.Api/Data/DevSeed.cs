@@ -25,15 +25,45 @@ public static class DevSeed
     public static async Task SeedAsync(IServiceProvider services)
     {
         var db = services.GetRequiredService<AppDbContext>();
-        if (!await db.FactionPlans.AnyAsync(p => p.Id == RavenPlan)) await SeedPlansAsync(db);
+        TimeProvider clock = services.GetService<TimeProvider>() ?? TimeProvider.System;
+        if (!await db.FactionPlans.AnyAsync(p => p.Id == RavenPlan)) await SeedPlansAsync(db, clock.GetUtcNow());
         if (!await db.Platoons.AnyAsync(p => p.FactionPlanId == RavenPlan)) await SeedRavenUnitsAsync(db);
         if (!await db.SendJobs.AnyAsync(j => j.FactionPlanId == ColdSteelPlan)) await SeedStoppedSendAsync(db);
     }
 
-    private static async Task SeedPlansAsync(AppDbContext db)
-    {
+    /// <summary>The zone both seeded events are in. The seed works out "today" in this zone.</summary>
+    public const string SeedTimeZone = "America/Chicago";
 
-        DateTimeOffset now = DateTimeOffset.UtcNow;
+    /// <summary>
+    /// KESTREL RIDGE starts this many days after today. The join link closes at 23:59 two days before the
+    /// start (<see cref="Recruiting.RecruitingService.DefaultCloseFor"/>), so at 9 days the link stays open
+    /// for at least 7 more days, whatever the time of day.
+    /// </summary>
+    public const int RavenStartsInDays = 9;
+
+    /// <summary>
+    /// The seeded dates, counted from <paramref name="now"/> in <see cref="SeedTimeZone"/> (#1388).
+    ///
+    /// <para>WHY NOT FIXED DATES. The seed used to say Dec 12-13, 2026. On Dec 11 the join link closed, and
+    /// on Dec 13 every e2e test that opened the join page failed with "This link is closed". The dates
+    /// now move with the clock, so the event is always the same distance in the future. The gaps are
+    /// the old ones: a two-day event, and COLD STEEL 70 days after KESTREL RIDGE.</para>
+    ///
+    /// <para><paramref name="now"/> comes from the app's own <see cref="TimeProvider"/>, so a test that
+    /// sets the clock gets dates from that clock, and "today" is the day in Chicago, not in UTC.</para>
+    /// </summary>
+    public static (DateOnly RavenStart, DateOnly RavenEnd, DateOnly ColdSteelStart, DateOnly ColdSteelEnd) SeedDates(DateTimeOffset now)
+    {
+        TimeZoneInfo zone = TimeZoneInfo.FindSystemTimeZoneById(SeedTimeZone);
+        DateOnly today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
+        DateOnly raven = today.AddDays(RavenStartsInDays);
+        DateOnly coldSteel = raven.AddDays(70);
+        return (raven, raven.AddDays(1), coldSteel, coldSteel.AddDays(1));
+    }
+
+    private static async Task SeedPlansAsync(AppDbContext db, DateTimeOffset now)
+    {
+        var dates = SeedDates(now);
         RavenFixture.FixtureAccount baron = RavenFixture.Account("BARON");
         RavenFixture.FixtureAccount atlas = RavenFixture.Account("ATLAS");
         RavenFixture.FixtureAccount viper = RavenFixture.Account("VIPER");
@@ -53,9 +83,9 @@ public static class DevSeed
         {
             Id = RavenPlan,
             EventName = "OP: KESTREL RIDGE",
-            StartsOn = new DateOnly(2026, 12, 12),
-            EndsOn = new DateOnly(2026, 12, 13),
-            TimeZone = "America/Chicago",
+            StartsOn = dates.RavenStart,
+            EndsOn = dates.RavenEnd,
+            TimeZone = SeedTimeZone,
             FieldName = "Kestrel Ranch",
             SideName = ravenSide.SideName,
             ShortName = ravenSide.ShortName,
@@ -73,9 +103,9 @@ public static class DevSeed
         {
             Id = ColdSteelPlan,
             EventName = "OP: COLD STEEL",
-            StartsOn = new DateOnly(2027, 2, 20),
-            EndsOn = new DateOnly(2027, 2, 21),
-            TimeZone = "America/Chicago",
+            StartsOn = dates.ColdSteelStart,
+            EndsOn = dates.ColdSteelEnd,
+            TimeZone = SeedTimeZone,
             FieldName = "Cedar Hill Airsoft",
             SideName = ravenSide.SideName,
             ShortName = ravenSide.ShortName,
