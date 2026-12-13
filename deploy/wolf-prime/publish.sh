@@ -57,6 +57,14 @@ if [ "$rollback" = 0 ]; then
   "$HERE/check-send-settings.sh" "$ENV_FILE" || exit $?
 fi
 
+# ── The deleted-account feed needs its key (#1127) ─────────────────────────────────────────────────
+# Refused with exit 11 (nothing changed, like 8 and 10). Without the key, an account deleted in BLUFOR
+# Tracking keeps its Planning data, and the API says so only once, at start. See check-account-feed.sh.
+# A rollback is never blocked by it.
+if [ "$rollback" = 0 ]; then
+  "$HERE/check-account-feed.sh" "$ENV_FILE" || exit $?
+fi
+
 # ── Where uploads live, and who owns them (B2 narrowed, M4) ───────────────────────────────────────
 #
 # The directory is whatever compose will bind, which is PLANNING_FILES_DIR -- NOT the state folder.

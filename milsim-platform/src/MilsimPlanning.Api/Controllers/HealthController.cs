@@ -63,6 +63,11 @@ public sealed class HealthController(
         string keysState = tokenKeys.Probe();
         bool keysOk = keysState == "ok" || (keysState == "memory" && !tokenKeys.RequirePersistent);
 
+        // The deleted-account feed (#1127). Without its key, an account deleted in Tracking keeps its
+        // Planning data, and nothing else shows it. Reported here; publish.sh refuses a release without the
+        // key, so this does not fail the check (a dev server has no feed). Never shows the key itself.
+        string accountFeed = string.IsNullOrWhiteSpace(config[Accounts.TrackingDeletionFeed.KeyConfig]) ? "off" : "on";
+
         /* A release that cannot check a single sign-in is not healthy, whatever else works. */
         bool ok = database && filesState == "ok" && keysOk && !tracking.StartsWith("missing:", StringComparison.Ordinal);
         var body = new
@@ -72,6 +77,7 @@ public sealed class HealthController(
             files = filesState,
             keys = keysState,
             tracking,
+            account_feed = accountFeed,
             version = Version,
         };
         return ok ? Ok(body) : StatusCode(StatusCodes.Status503ServiceUnavailable, body);

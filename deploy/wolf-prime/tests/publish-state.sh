@@ -96,4 +96,25 @@ grep -qE '^\s+Send__Enabled: ' "$COMPOSE_FILE" || fail "compose.yml does not set
 grep -q 'PLANNING_KEYS_DIR' "$HERE/../backup.sh" || fail "backup.sh does not copy the key folder"
 pass "compose.yml binds the key folder, names it to the app and turns sending on; backup.sh copies it"
 
-echo "publish-state: 5 checks passed"
+# ── 6. The deleted-account feed key (#1127) ───────────────────────────────────────────────────
+#
+# Without Tracking__AccountFeedKey the poller turns itself off, and an account deleted in Tracking keeps
+# its Planning data with nothing showing it. The release must REFUSE without the key, accept it, never
+# print it, and never block a rollback.
+FEED="$HERE/../check-account-feed.sh"
+run_feed() { local f="$1"; set +e; bash "$FEED" "$f" >"$tmp/feed.out" 2>&1; local c=$?; set -e; echo "$c"; }
+printf 'Tracking__AccountFeedKey=feed-key-4b9e\n' > "$tmp/feed-good.env"
+[ "$(run_feed "$tmp/feed-good.env")" = 0 ] || fail "a set feed key was refused (the control failed): $(cat "$tmp/feed.out")"
+grep -q 'feed-key-4b9e' "$tmp/feed.out" && fail "check-account-feed.sh printed the key"
+printf 'OTHER=1\n' > "$tmp/feed-none.env"
+[ "$(run_feed "$tmp/feed-none.env")" = 11 ] || fail "an env file with no feed key was not refused"
+grep -q "Tracking__AccountFeedKey" "$tmp/feed.out" || fail "the refusal does not name the missing setting"
+printf 'Tracking__AccountFeedKey=   \n' > "$tmp/feed-blank.env"
+[ "$(run_feed "$tmp/feed-blank.env")" = 11 ] || fail "a blank feed key was accepted"
+[ "$(run_feed "$tmp/example.env")" = 11 ] || fail "the placeholder feed key from planning.env.example was accepted"
+grep -q 'check-account-feed.sh' "$SCRIPT" || fail "publish.sh does not run check-account-feed.sh; nothing enforces the key"
+awk '/check-account-feed.sh/ && prev ~ /rollback" = 0/ {ok=1} {prev=$0} END {exit !ok}' "$SCRIPT" \
+  || fail "publish.sh does not skip the feed check on --rollback"
+pass "a release is refused without the feed key (or with a placeholder), accepted with it, the key is never printed, and a rollback is not blocked"
+
+echo "publish-state: 6 checks passed"

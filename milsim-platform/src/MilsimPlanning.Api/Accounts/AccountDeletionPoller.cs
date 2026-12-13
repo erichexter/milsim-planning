@@ -103,6 +103,10 @@ public sealed class AccountDeletionPoller(
             return;
         }
 
+        // Said once, so an operator can SEE the poller is on. Silence used to be the only sign of "on",
+        // and silence is also what a stuck or missing poller looks like (#1127). Never names the key.
+        log.LogInformation("Account deletion poller is on: it reads the BLUFOR Tracking deleted-account feed every {Minutes} minute(s).", Every.TotalMinutes);
+
         using PeriodicTimer timer = new(Every, clock);
         try
         {

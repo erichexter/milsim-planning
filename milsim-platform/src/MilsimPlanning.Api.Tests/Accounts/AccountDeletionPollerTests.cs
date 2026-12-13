@@ -182,4 +182,63 @@ public class AccountDeletionPollerTests(PostgreSqlFixture pg) : IClassFixture<Po
         (await Client(none, null).ReadAsync(0, CancellationToken.None)).Should().BeNull();
         none.Seen.Should().BeNull("with no key configured the client does not call Tracking");
     }
+
+    // ── Loud, not silent (#1127 follow-up) ────────────────────────────────────────────────────────
+    // In production the only sign of "on" was the ABSENCE of the "off" line. These pin both lines, the
+    // health field, and that the key itself never appears.
+
+    private sealed class ListLogger<T> : Microsoft.Extensions.Logging.ILogger<T>
+    {
+        public List<string> Lines { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel level) => true;
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel level, Microsoft.Extensions.Logging.EventId id,
+            TState state, Exception? ex, Func<TState, Exception?, string> format) => Lines.Add($"{level}: {format(state, ex)}");
+    }
+
+    private async Task<List<string>> StartLinesAsync(string? key)
+    {
+        var log = new ListLogger<AccountDeletionPoller>();
+        var cfg = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [TrackingDeletionFeed.KeyConfig] = key }).Build();
+        var poller = new AccountDeletionPoller(_f.Services, new StubFeed { Off = true }, new FakeTimeProvider(), cfg, log);
+        await poller.StartAsync(CancellationToken.None);
+        await Task.Delay(200);
+        await poller.StopAsync(CancellationToken.None);
+        return log.Lines;
+    }
+
+    [Fact]
+    public async Task The_poller_says_once_that_it_is_on_and_never_logs_the_key()
+    {
+        List<string> on = await StartLinesAsync("secret-feed-key-7f3a");
+        on.Should().ContainSingle(l => l.StartsWith("Information: Account deletion poller is on"));
+        on.Should().NotContain(l => l.Contains("is off"));
+        on.Should().NotContain(l => l.Contains("secret-feed-key-7f3a"), "the key never goes to a log");
+
+        // Control: without the key it says off, and not on.
+        List<string> off = await StartLinesAsync(null);
+        off.Should().ContainSingle(l => l.Contains("Account deletion poller is off"));
+        off.Should().NotContain(l => l.Contains("is on"));
+    }
+
+    private static async Task<(HttpStatusCode Code, string Body)> HealthAsync(PlanningApiFactory f)
+    {
+        HttpResponseMessage res = await f.ClientWith(null).GetAsync("api/health");
+        return (res.StatusCode, await res.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Health_reports_the_account_feed_on_or_off_and_never_the_key()
+    {
+        (HttpStatusCode offCode, string offBody) = await HealthAsync(_f);
+        System.Text.Json.JsonDocument.Parse(offBody).RootElement.GetProperty("account_feed").GetString().Should().Be("off");
+
+        await using var keyed = new PlanningApiFactory(pg.ConnectionString,
+            new Dictionary<string, string?> { [TrackingDeletionFeed.KeyConfig] = "secret-feed-key-9c1d" });
+        (HttpStatusCode onCode, string onBody) = await HealthAsync(keyed);
+        System.Text.Json.JsonDocument.Parse(onBody).RootElement.GetProperty("account_feed").GetString().Should().Be("on");
+        onBody.Should().NotContain("secret-feed-key-9c1d");
+        onCode.Should().Be(offCode, "the feed is reported, it does not change the health result");
+    }
 }
