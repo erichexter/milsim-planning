@@ -28,6 +28,8 @@ export function ConfirmEmailPage() {
   /* P02b. Arriving here from a join link means the confirmation is the last thing between this
      person and a side, so the page says what happens next, BEFORE they type the code. */
   const joinSlug = params.get('join')
+  /* #1401: the side was full, so this join goes on the waitlist. The page says so, not "you are in". */
+  const waitlist = params.get('waitlist') === '1'
   /* After a join, Continue opens P04 on the join page: the outcome and the app links (#1385). Before this it
      opened My plans, and the player never saw "Get BLUFOR Tracking". An explicit next still wins. */
   const next = safeNext(params.get('next'), joinSlug ? `/join/${encodeURIComponent(joinSlug)}` : undefined)
@@ -168,6 +170,14 @@ export function ConfirmEmailPage() {
              Being told "waiting for approval" afterwards reads as a rejection. */
           <section className="mt-6" data-testid="join-outcomes">
             <h2 className="text-[15px] font-semibold text-fg">Then</h2>
+            {waitlist ? (
+            <div className="mt-2 rounded-control border border-line bg-raised p-4" data-testid="waitlist-outcome">
+              <p className="text-sm font-semibold text-warn">The side is full: you go on the waitlist</p>
+              <p className="mt-1 text-[13px] text-muted">
+                You are not on the side yet. We email you if a place opens. Your event ticket is not affected.
+              </p>
+            </div>
+            ) : (
             <div className="mt-2 flex flex-col gap-3">
               <div className="rounded-control border border-line bg-raised p-4">
                 <p className="text-sm font-semibold text-ok">On the list: you are in</p>
@@ -184,6 +194,7 @@ export function ConfirmEmailPage() {
                 </p>
               </div>
             </div>
+            )}
           </section>
         )}
 

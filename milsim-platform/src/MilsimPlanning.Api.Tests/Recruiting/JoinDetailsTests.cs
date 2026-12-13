@@ -103,4 +103,29 @@ public class JoinDetailsTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
         all.Should().Contain($"join.rowAdded plan={_planId} status=OnTheSide name=True callsign=True team=True");
         all.Should().NotContain("Quillon").And.NotContain("QVXZ").And.NotContain("Zyx Brigade").And.NotContain(p.Email);
     }
+
+    /// <summary>
+    /// #1401: the waitlist of a full side goes through the same join form. The row is Waitlisted, and it keeps the
+    /// name, callsign and team; the leader sees them, not the email.
+    /// </summary>
+    [Fact]
+    public async Task A_waitlist_join_keeps_the_name_callsign_and_team()
+    {
+        string slug = await OpenLinkAsync(approve: false);
+        (await _owner.Client.PatchAsJsonAsync($"api/plans/{_planId}/recruiting/settings", new { cap = 1, waitlistWhenFull = true }))
+            .EnsureSuccessStatusCode();
+        await _f.AddRosterRowAsync(_planId, "first.in@example.com", "First In", "FIRST");
+
+        Person p = await _f.PersonAsync();
+        await _f.ConfirmEmailAsync(p.Client, p.Email);
+        HttpResponseMessage res = await p.Client.PostAsJsonAsync($"api/join/{slug}",
+            new { name = "Wolf Foxtrot", callsign = "WFOX", team = "Foxtrot Rangers" });
+        res.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        JsonElement row = await LeaderRowAsync(p.Email);
+        row.GetProperty("status").GetString().Should().Be("Waitlisted");
+        row.GetProperty("name").GetString().Should().Be("Wolf Foxtrot");
+        row.GetProperty("callsign").GetString().Should().Be("WFOX");
+        row.GetProperty("team").GetString().Should().Be("Foxtrot Rangers");
+    }
 }

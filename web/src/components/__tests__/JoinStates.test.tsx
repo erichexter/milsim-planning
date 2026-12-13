@@ -19,7 +19,7 @@ const BASE: MyJoinState = {
   sentToTracking: false,
 }
 
-const show = (over: Partial<MyJoinState>, onAction?: (w: 'accept' | 'leave' | 'join') => void) =>
+const show = (over: Partial<MyJoinState>, onAction?: (w: 'accept' | 'leave') => void) =>
   render(<JoinStates state={{ ...BASE, ...over }} invitedBy="BARON" onAction={onAction} />)
 
 describe('Join states P03, P03b, P04 (#1006)', () => {
@@ -38,15 +38,12 @@ describe('Join states P03, P03b, P04 (#1006)', () => {
     expect(screen.getByText(/ticket is not affected/)).toBeInTheDocument()
   })
 
-  it('gives a full side a button to join the waitlist', () => {
-    /* THE CARD SAYS "JOIN THE WAITLIST", SO IT HAS TO HAVE A BUTTON. A state replaces the
-     * sign-up form, so on a full side there was nothing to press. */
-    const acted: string[] = []
-    show({ sideIsFull: true }, (w) => acted.push(w))
-    const join = screen.getByTestId('join-waitlist')
-    expect(join.tagName).toBe('BUTTON')
-    join.click()
-    expect(acted).toEqual(['join'])
+  it('sends a full side to the join form for the waitlist, with no bare join button (#1401)', () => {
+    /* A bare button joined with `{}`: no name, no callsign. The waitlist now goes through the join form,
+     * which the join page shows under this card. */
+    show({ sideIsFull: true })
+    expect(screen.getByTestId('state-full')).toHaveTextContent("Join Raven's waitlist with the form below")
+    expect(screen.queryByTestId('join-waitlist')).not.toBeInTheDocument()
   })
 
   it('offers no waitlist button when the side keeps no waitlist', () => {

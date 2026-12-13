@@ -59,18 +59,22 @@ export function JoinPage() {
      "Confirm my place", "No thanks", "Leave the waitlist" and "Join the waitlist" all rendered
      and did nothing. Every component test passed because each supplied its own spy; only
      pressing the button on the real page shows it. */
-  async function act(what: 'accept' | 'leave' | 'join') {
-    if (!mine) return
-    const path =
-      what === 'join' ? `/join/${slug}`
-      : what === 'accept' ? `/join/offers/${mine.planId}/accept`
-      : `/join/offers/${mine.planId}/leave`
-    if (what !== 'join' && !mine.planId) return
-    await post(path, what === 'join' ? {} : undefined)
+  async function act(what: 'accept' | 'leave') {
+    if (!mine?.planId) return
+    const path = what === 'accept' ? `/join/offers/${mine.planId}/accept` : `/join/offers/${mine.planId}/leave`
+    /* NO JOIN FROM HERE (#1401). Joining, the waitlist included, goes through the join form, which carries
+       the name, callsign and team. A join from a card sent `{}`, and the row got the email as the name. */
+    await post(path, undefined)
     /* ASK AGAIN rather than guess the next state. Declining an offer hands the place to the
        next person and puts this one back at a number; only the server knows which. */
     setMine(await get<MyJoinState>(`/join/${slug}/me`))
   }
+
+  /* A FULL SIDE WITH A WAITLIST (#1401): the same join form, worded as the waitlist. Signed in, the server
+     says the side is full; signed out, the public view does (no places left). */
+  const waitlistOnly = mine
+    ? mine.status === 'none' && mine.linkIsOpen && mine.sideIsFull && mine.waitlistWhenFull
+    : view.isOpen && view.placesLeft === 0 && view.waitlistWhenFull
 
   const states = mine
     ? <JoinStates state={mine} invitedBy={view.invitedBy} onAction={act} />
@@ -172,7 +176,7 @@ export function JoinPage() {
           {/* NO "JOIN RAVEN" HEADING OVER "YOU JOINED RAVEN". Somebody already on the side,
               or waiting, is not being asked to sign up, and a sign-up heading above their own
               state reads as though the join did not take. */}
-          {!states && <h2 className="text-lg font-semibold text-fg">Join {short}</h2>}
+          {!states && <h2 className="text-lg font-semibold text-fg">{waitlistOnly ? `Join ${short}'s waitlist` : `Join ${short}`}</h2>}
           {!states && view.isOpen && (
             <p className="mt-2 text-sm text-muted">
               One account for BLUFOR Planning and BLUFOR Tracking. New or returning: use the email
@@ -182,14 +186,14 @@ export function JoinPage() {
 
           {/* A STATE REPLACES THE FORM. Showing somebody who is already on the side a form to
               join it again is how a person ends up unsure whether their place is real. */}
-          {states ? (
-            states
-          ) : (
+          {states}
+          {(!states || waitlistOnly) && (
             <JoinForm
               slug={slug}
               sideName={short}
               isOpen={view.isOpen}
               invitedBy={view.invitedBy}
+              waitlist={waitlistOnly}
               onJoined={() => { void get<MyJoinState>(`/join/${slug}/me`).then(setMine).catch(() => { setMine(null) }) }}
             />
           )}
@@ -212,7 +216,7 @@ export function JoinPage() {
           {/* WHO SEES WHAT, said before anybody types anything. A player handing over a name and
               a callsign deserves to know where each one goes, while they can still decide.
               Not shown to somebody who has already decided. */}
-          {!states && (
+          {(!states || waitlistOnly) && (
           <p className="mt-5 text-xs text-muted" data-testid="who-sees-what">
             Players on {short} see your name, callsign, team and squad. {short}'s
             co-leaders and your unit leaders see your email. OPFOR sees nothing.
