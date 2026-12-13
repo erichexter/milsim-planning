@@ -8,6 +8,7 @@ import { useOnline } from '@/hooks/useOnline'
 import { ApiError, NetworkError, get, post, type ConfirmationState } from '@/lib/api'
 import { safeNext } from '@/lib/utils'
 import { eventIdParam, takeDetails } from '@/lib/signUp'
+import { takeJoinDetails } from '@/lib/joinDetails'
 
 function message(err: unknown): string {
   if (err instanceof ApiError || err instanceof NetworkError) return err.message
@@ -78,7 +79,9 @@ export function ConfirmEmailPage() {
          the side's decision, not another step for them. */
       if (joinSlug) {
         try {
-          await post(`/join/${joinSlug}`, {})
+          /* WITH WHAT THEY TYPED ON P01 (#1382). With none kept (another tab, or a reload that lost them)
+             the join still goes through, so a player on the imported list is bound to their row. */
+          await post(`/join/${joinSlug}`, takeJoinDetails(joinSlug) ?? {})
         } catch {
           /* Already on the side, or the link closed while they were confirming. Neither is
              something they can act on, and the plans page says which it was. */

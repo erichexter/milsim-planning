@@ -18,7 +18,8 @@ namespace MilsimPlanning.Api.Recruiting;
 /// </summary>
 public sealed class RecruitingService(
     AppDbContext db, IPlanAccess access, ConfirmedEmailGate gate, ICurrentUser me,
-    IActivityLog activity, TimeProvider clock, INotificationQueue notifications, IConfiguration config)
+    IActivityLog activity, TimeProvider clock, INotificationQueue notifications, IConfiguration config,
+    ILogger<RecruitingService> log)
 {
     /// <summary>
     /// How long a held place lasts. The board: "An offer lasts 48 hours, or until the link closes
@@ -243,9 +244,11 @@ public sealed class RecruitingService(
     /// <para>The #990 gate runs first: joining puts a real address on a roster a leader reads and
     /// sends mail to.</para>
     /// </summary>
-    public async Task<JoinOutcome> JoinAsync(string slug, string? name, string? callsign, CancellationToken ct)
+    public async Task<JoinOutcome> JoinAsync(string slug, string? name, string? callsign, string? team, CancellationToken ct)
     {
         Account account = await gate.RequireAsync(ct);
+        /* The same limit as K03's sign-up, checked before anything is written. */
+        string? teamClean = Problems.Optional(team, "team", 100);
 
         FactionPlan? plan = await db.FactionPlans.FirstOrDefaultAsync(p => p.JoinSlug == slug, ct);
         if (plan is null) throw new ApiProblemException(404, "noSuchLink", "That link does not work.");
@@ -309,6 +312,7 @@ public sealed class RecruitingService(
             Email = account.Email,
             Name = Clean(name) ?? account.Email,
             Callsign = Clean(callsign),
+            TeamAffiliation = teamClean,
             AccountId = account.Id,
             Status = status,
             JoinedByLinkAt = now,
@@ -316,6 +320,10 @@ public sealed class RecruitingService(
 
         db.EventPlayers.Add(row);
         await db.SaveChangesAsync(ct);
+        /* BUILT-IN DIAGNOSTICS (#1382). Codes and yes/no flags only, never the name, callsign, team or email.
+         * name=False is the signature of a join that lost the form: the row fell back to the email. */
+        log.LogInformation("join.rowAdded plan={Plan} status={Status} name={HasName} callsign={HasCallsign} team={HasTeam}",
+            plan.Id, status, Clean(name) is not null, row.Callsign is not null, row.TeamAffiliation is not null);
         return new JoinOutcome(plan.Id, status, AlreadyOnTheList: false);
     }
 

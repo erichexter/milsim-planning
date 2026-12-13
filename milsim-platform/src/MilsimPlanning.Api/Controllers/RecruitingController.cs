@@ -100,7 +100,7 @@ public sealed class JoinController(RecruitingService recruiting, ClaimService cl
     [HttpPost("{slug}")]
     [Authorize]
     public Task<JoinOutcome> Join(string slug, [FromBody] JoinRequest? body, CancellationToken ct) =>
-        recruiting.JoinAsync(slug, body?.Name, body?.Callsign, ct);
+        recruiting.JoinAsync(slug, body?.Name, body?.Callsign, body?.Team, ct);
 
     /// <summary>Take a place that is being held for you after a waitlist offer.</summary>
     /// <summary>"No thanks" on an offer, or "Leave the waitlist" (#1006).</summary>
@@ -118,6 +118,7 @@ public sealed class JoinController(RecruitingService recruiting, ClaimService cl
         recruiting.AcceptOfferAsync(planId, ct);
 }
 
-public sealed record JoinRequest(string? Name, string? Callsign);
+/// <summary>P01's form. Team is optional; the form always sent it, and the API dropped it until #1382.</summary>
+public sealed record JoinRequest(string? Name, string? Callsign, string? Team = null);
 
 public sealed record ClaimByNameRequest(string? Callsign);
