@@ -172,9 +172,11 @@ is worse than no backup — it is a reason not to worry. So:
   there fills the root disk and looks exactly like success until somebody goes looking on the NAS.
 - The uploads mirror carries the same risk on the **source** side. `rsync --delete` is right for
   write-once attachments, but it means anything that empties `/srv/blufor-planning/files` empties
-  the NAS copy the next night. So the source gets the same device check, the run refuses outright
-  if the source is empty while the NAS copy is not, and deletions go to a dated `files-removed/`
-  rather than nowhere.
+  the NAS copy the next night. So the source gets the same device check, and the run refuses
+  outright if the **database** lists uploads (attachments, map files, trace layers) and the disk
+  holds fewer than half as many files. It does not compare against the NAS copy: when every
+  upload is deleted on purpose, the database says 0 too, and the deletes are mirrored (#1387).
+  Deletions go to a dated `files-removed/` attic rather than nowhere, and nothing prunes the attic.
 
 The NAS on wolf-prime is the cifs mount at `/data/docker/volumes/hex-data/_data` — **not**
 `/mnt/hex-data`, which does not exist there. That is the scripts' default; `PLANNING_NAS_DIR`
