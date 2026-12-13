@@ -110,6 +110,8 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
                 step.FinishedAt = clock.GetUtcNow();
                 Log(job, $"{Title(step.Key)}: {result.Detail}");
                 await db.SaveChangesAsync(ct);
+                // Built-in diagnostics: each part's state change, with ids and codes only (no name, email or token).
+                log.LogInformation("Send job {JobId} part {Part}: Running -> {State} (attempt {Attempt})", job.Id, step.Key, step.State, step.Attempts);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -124,6 +126,7 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
                 if (ex is TrackingApiException { Status: 401 })
                     await SenderTokenService.QueueRevokeAsync(db, plan.Id, job.SenderAccountId, SenderTokenService.ReasonLost, clock.GetUtcNow(), ct);
                 await StopAsync(job, step, plan, Explain(ex), ct);
+                log.LogWarning("Send job {JobId} part {Part}: Running -> Failed (attempt {Attempt}, code {Code})", job.Id, step.Key, step.Attempts, FailureCode(ex));
                 return;
             }
         }
@@ -490,6 +493,8 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
                 if (result.Errors.Count > 0)
                     throw new StepFailure($"Tracking would not take {result.Errors.Count} co-leader(s): {result.Errors[0].Issue}");
             }
+            log.LogInformation("Send job {JobId} game: {Leaders} leader(s) to add, {Imported} imported, plan owner listed {OwnerListed}",
+                r.Job.Id, coLeaders.Count, merge.ToSend.Count, await OwnerListedAsync(r));
         }
 
         // Read it back.
@@ -528,6 +533,21 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
     {
         if (await PlanningLinkAsync(r) is { } link) await tracking.EditEventAsync(r.Token, r.EventId, new EditTrackingEvent(Link: link), r.Ct);
     }
+
+    /// <summary>For the log: true when the plan owner is not the sender, so the owner is in the leader list (#1383).</summary>
+    private Task<bool> OwnerListedAsync(Run r) =>
+        db.FactionStaff.AsNoTracking().AnyAsync(s => s.FactionPlanId == r.Plan.Id && s.Role == StaffRole.Owner && s.AccountId != r.Job.SenderAccountId, r.Ct);
+
+    /// <summary>A short code for a failed part, for the log: the kind and Tracking's status. Never the message, which can carry a name.</summary>
+    private static string FailureCode(Exception ex) => ex switch
+    {
+        TrackingApiException a => $"tracking.{a.Status}",
+        TrackingUnavailableException => "tracking.unavailable",
+        TrackingFeatureMissingException => "tracking.featureMissing",
+        TrackingCapException => "tracking.cap",
+        StepFailure => "step.failure",
+        _ => ex.GetType().Name,
+    };
 
     private async Task<List<(string Email, string Callsign)>> CoLeadersAsync(Run r)
     {
