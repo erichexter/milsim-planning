@@ -47,6 +47,35 @@ public class CoLeaderInviteTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
         return m.Groups[1].Value;
     }
 
+    /// <summary>
+    /// #1381: the email link had "/plan" twice (".../plan/plan/staff-invite/…"), so it did not open. The
+    /// production value of Planning:PublicBaseUrl ends in "/plan"; the link must have "/plan/" ONE time with
+    /// that value, with a trailing slash, and with a base that has no "/plan" at all. The old token regex
+    /// matched "/plan/staff-invite/" inside "/plan/plan/staff-invite/", so it never saw the fault.
+    /// </summary>
+    [Theory]
+    [InlineData("https://blufor.hexception.com/plan")]
+    [InlineData("https://blufor.hexception.com/plan/")]
+    [InlineData("https://blufor.hexception.com")]
+    [InlineData("https://blufor.hexception.com/")]
+    public async Task The_invite_email_link_has_the_plan_prefix_one_time(string publicBase)
+    {
+        await using var f = new PlanningApiFactory(pg.ConnectionString,
+            new Dictionary<string, string?> { ["Planning:PublicBaseUrl"] = publicBase });
+        (Person owner, Guid planId) = await f.NewPlanAsync(confirmOwner: true);
+
+        (await owner.Client.PostAsJsonAsync($"api/plans/{planId}/staff/invites", new { email = "jo.park@example.com" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        MilsimPlanning.Api.Email.OutgoingEmail mail = f.Email.Sent.Single(m => m.To == "jo.park@example.com");
+
+        string link = System.Text.RegularExpressions.Regex.Match(mail.Text, @"https?://\S+").Value;
+        link.Should().MatchRegex(@"^https://blufor\.hexception\.com/plan/staff-invite/[^/\s]+$");
+        System.Text.RegularExpressions.Regex.Matches(mail.Text, "/plan/").Count.Should().Be(1);
+        mail.Text.Should().NotContain("/plan/plan/");
+        // The HTML part carries the same link.
+        mail.Html.Should().Contain(link).And.NotContain("/plan/plan/");
+    }
+
     [Fact]
     public async Task The_invite_email_names_the_side_the_sender_and_the_expiry()
     {
@@ -72,6 +101,25 @@ public class CoLeaderInviteTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
             (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("emailSent").GetBoolean().Should().BeFalse();
         }
         finally { _f.Email.Fail = false; }
+    }
+
+    /// <summary>
+    /// Built-in diagnostics: the send and the failure each log a code with the plan id, and never the address
+    /// or the token (the token is the whole secret of the link).
+    /// </summary>
+    [Fact]
+    public async Task The_send_and_the_failure_log_codes_without_the_address_or_the_token()
+    {
+        string token = await InviteAsync("logged.ok@example.com");
+        _f.Email.Fail = true;
+        try { await _owner.Client.PostAsJsonAsync($"api/plans/{_planId}/staff/invites", new { email = "logged.lost@example.com" }); }
+        finally { _f.Email.Fail = false; }
+
+        string[] lines = _f.Logs.Lines.Where(l => l.Contains("staffInvite.")).ToArray();
+        lines.Should().Contain(l => l.Contains($"staffInvite.emailSent plan={_planId}"));
+        lines.Should().Contain(l => l.Contains($"staffInvite.emailFailed plan={_planId}"));
+        string all = string.Join("\n", _f.Logs.Lines);
+        all.Should().NotContain("logged.ok@example.com").And.NotContain("logged.lost@example.com").And.NotContain(token);
     }
 
     [Fact]

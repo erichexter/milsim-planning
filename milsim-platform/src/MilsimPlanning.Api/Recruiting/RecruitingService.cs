@@ -382,8 +382,8 @@ public sealed class RecruitingService(
     {
         if (string.IsNullOrWhiteSpace(row.Email)) return;
 
-        string? baseUrl = config["Planning:PublicBaseUrl"]?.TrimEnd('/');
-        string? url = string.IsNullOrWhiteSpace(baseUrl) || plan.JoinSlug is null
+        string baseUrl = PublicUrls.PlanBase(config);   // one "/plan", whatever shape the setting has (#1381)
+        string? url = baseUrl.Length == 0 || plan.JoinSlug is null
             ? null
             : PublicUrls.JoinPage(baseUrl, plan.JoinSlug);
 
