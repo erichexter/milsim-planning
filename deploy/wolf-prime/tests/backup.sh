@@ -67,7 +67,121 @@ CREATE TABLE "Squads" ("Id" int PRIMARY KEY);
 CREATE TABLE "EventPlayers" ("Id" int PRIMARY KEY);
 CREATE TABLE "__EFMigrationsHistory" ("MigrationId" text PRIMARY KEY, "ProductVersion" text);
 INSERT INTO "__EFMigrationsHistory" VALUES ('20261206072529_McpToolCallAudit','10.0.0');
+-- The tables whose rows are uploads (#1387). The uploads guard counts these, not the NAS mirror.
+CREATE TABLE "InfoSectionAttachments" ("Id" uuid PRIMARY KEY, "R2Key" text NOT NULL);
+CREATE TABLE "MapResources" ("Id" uuid PRIMARY KEY, "R2Key" text);
+CREATE TABLE "MapTraceLayers" ("Id" uuid PRIMARY KEY);
 SQL
+
+# set_rows ATTACHMENTS MAP_FILES TRACE_LAYERS MAP_LINKS: the uploads the database says exist. A map
+# link (no R2Key) is a row with no file and must not count.
+set_rows() {
+  docker exec -i "$PG" psql -U planning -d planning -q -v ON_ERROR_STOP=1 <<SQL
+TRUNCATE "InfoSectionAttachments", "MapResources", "MapTraceLayers";
+INSERT INTO "InfoSectionAttachments" SELECT gen_random_uuid(), 'a' || g FROM generate_series(1, $1) g;
+INSERT INTO "MapResources" SELECT gen_random_uuid(), 'm' || g FROM generate_series(1, $2) g;
+INSERT INTO "MapTraceLayers" SELECT gen_random_uuid() FROM generate_series(1, $3) g;
+INSERT INTO "MapResources" SELECT gen_random_uuid(), NULL FROM generate_series(1, $4) g;
+SQL
+}
+(
+# ── 8. The uploads guard asks the DATABASE, not the mirror (#1387) ─────────────────────────────
+#
+# 2026-12-09: the last upload was deleted on purpose. The disk had 0 files, the mirror had 1, and a
+# guard that compared the disk with the mirror refused every night from 12-10 to 12-13. Each case
+# below gets its own NAS and uploads folder, so no earlier case decides the result. They run FIRST,
+# in a subshell, so a planted defect fails HERE rather than in an older check that happens to overlap,
+# and so their folders and rows do not leak into the checks below.
+case_dirs() {
+  export PLANNING_NAS_DIR="$tmp/nas-$1" PLANNING_FILES_DIR="$tmp/files-$1"
+  mkdir -p "$PLANNING_NAS_DIR/files" "$PLANNING_FILES_DIR"
+}
+put() { mkdir -p "$(dirname "$1")"; echo "$2" > "$1"; }
+attic_count() { find "$PLANNING_NAS_DIR/files-removed" -type f 2>/dev/null | wc -l; }
+
+# 8a. The 12-09 case: DB 0, disk 0, mirror 1. The backup completes and the file goes to the attic.
+case_dirs a
+set_rows 0 0 0 3   # three map links: rows, but no files
+put "$PLANNING_FILES_DIR/.health/probe-x" 1   # the app's health probe is not an upload
+put "$PLANNING_NAS_DIR/files/plans/p1/s1/u1/acceptance-brief.pdf" "deleted on 12-09"
+# An attic from an earlier night. 8d checks that nothing ever empties it.
+put "$PLANNING_NAS_DIR/files-removed/20261201T000000Z/plans/p0/s0/u0/older.pdf" "removed 12-01"
+set +e
+PLANNING_PG_CONTAINER="$PG" bash "$BACKUP" >"$tmp/8a.log" 2>&1
+r=$?
+set -e
+[ "$r" = 0 ] || fail "8a: a legitimate delete of every upload must not stop the backup; exit $r: $(grep 'BACKUP FAILED' "$tmp/8a.log" | head -1)"
+grep -q "backup complete" "$tmp/8a.log" || fail "8a: no 'backup complete' line"
+grep -q "the database lists 0, the disk holds 0 files" "$tmp/8a.log" \
+  || fail "8a: the guard did not count 0 rows and 0 files: $(grep 'uploads:' "$tmp/8a.log")"
+[ -f "$PLANNING_NAS_DIR/files/plans/p1/s1/u1/acceptance-brief.pdf" ] && fail "8a: the deleted upload is still in the mirror"
+pass "8a: DB 0, disk 0, mirror 1 completes, and the deleted file leaves the mirror"
+
+# 8d. The file from 8a is in the attic, and the attic is never emptied: two more nights, and every
+# attic file is still there.
+found="$(find "$PLANNING_NAS_DIR/files-removed" -path '*/plans/p1/s1/u1/acceptance-brief.pdf' | wc -l)"
+[ "$found" = 1 ] || fail "8d: the deleted upload is not in the attic (found $found)"
+before="$(attic_count)"
+[ "$before" = 2 ] || fail "8d setup: expected 2 attic files, found $before"
+PLANNING_PG_CONTAINER="$PG" bash "$BACKUP" >"$tmp/8d-2.log" 2>&1 || fail "8d: the second night failed: $(grep 'BACKUP FAILED' "$tmp/8d-2.log" | head -1)"
+PLANNING_PG_CONTAINER="$PG" bash "$BACKUP" >"$tmp/8d-3.log" 2>&1 || fail "8d: the third night failed: $(grep 'BACKUP FAILED' "$tmp/8d-3.log" | head -1)"
+[ "$(attic_count)" = "$before" ] || fail "8d: the attic went from $before to $(attic_count) files"
+[ -f "$PLANNING_NAS_DIR/files-removed/20261201T000000Z/plans/p0/s0/u0/older.pdf" ] \
+  || fail "8d: an older attic file was deleted"
+grep -q "deleted on 12-09" "$(find "$PLANNING_NAS_DIR/files-removed" -name acceptance-brief.pdf | head -1)" \
+  || fail "8d: the attic copy lost its content"
+pass "8d: the deleted file is in the attic, and later backups keep every attic file ($before)"
+
+# 8b. The disaster control: DB 5 (2 attachments, 2 map files, 1 trace layer), disk 0, mirror 5.
+case_dirs b
+set_rows 2 2 1 1
+# Its own key ring, so this case can see whether the key step ran on a refused night.
+export PLANNING_KEYS_DIR="$tmp/keys-b" PLANNING_KEYS_NAS_DIR="$tmp/keys-nas-b"
+put "$PLANNING_KEYS_DIR/key-b.xml" '<key id="b"/>'
+for i in 1 2 3 4 5; do put "$PLANNING_NAS_DIR/files/plans/p/r$i/u/f$i.pdf" "$i"; done
+set +e
+PLANNING_PG_CONTAINER="$PG" bash "$BACKUP" >"$tmp/8b.log" 2>&1
+r=$?
+set -e
+[ "$r" = 5 ] || fail "8b: DB 5 and disk 0 must be refused with exit 5, got $r"
+grep -q "the database lists 5 uploads but $PLANNING_FILES_DIR holds only 0 files" "$tmp/8b.log" \
+  || fail "8b: the refusal does not say why: $(grep 'BACKUP FAILED' "$tmp/8b.log" | head -1)"
+[ "$(find "$PLANNING_NAS_DIR/files" -type f | wc -l)" = 5 ] || fail "8b: THE MIRROR LOST FILES on a refused night"
+[ -f "$tmp/keys-nas-b/key-b.xml" ] || fail "8b: a refused uploads step skipped the key ring copy (#1387)"
+pass "8b: DB 5 and disk 0 is refused with a clear message, the mirror keeps 5, and the key ring is still copied"
+
+# 8b2. Fail closed: when the count cannot be read, refuse. Without it a delete and a wipe look the same.
+docker exec "$PG" psql -U planning -d planning -q -c 'ALTER TABLE "MapTraceLayers" RENAME TO "MapTraceLayersX"'
+set +e
+PLANNING_PG_CONTAINER="$PG" bash "$BACKUP" >"$tmp/8b2.log" 2>&1
+r=$?
+set -e
+docker exec "$PG" psql -U planning -d planning -q -c 'ALTER TABLE "MapTraceLayersX" RENAME TO "MapTraceLayers"'
+[ "$r" = 5 ] || fail "8b2: an unreadable upload count must be refused with exit 5, got $r"
+grep -q "cannot read the count of uploads" "$tmp/8b2.log" || fail "8b2: wrong refusal: $(grep 'BACKUP FAILED' "$tmp/8b2.log" | head -1)"
+pass "8b2: an unreadable upload count is refused"
+
+# 8c. Normal: DB 3, disk 3, mirror 3. The backup completes and moves nothing to the attic.
+case_dirs c
+export PLANNING_KEYS_DIR="$tmp/keys" PLANNING_KEYS_NAS_DIR="$tmp/keys-nas-c"
+set_rows 1 1 1 2
+for i in 1 2 3; do
+  put "$PLANNING_FILES_DIR/plans/p/r$i/u/f$i.pdf" "$i"
+  put "$PLANNING_NAS_DIR/files/plans/p/r$i/u/f$i.pdf" "$i"
+done
+set +e
+PLANNING_PG_CONTAINER="$PG" bash "$BACKUP" >"$tmp/8c.log" 2>&1
+r=$?
+set -e
+[ "$r" = 0 ] || fail "8c: DB 3, disk 3, mirror 3 must complete; exit $r"
+grep -q "the database lists 3, the disk holds 3 files" "$tmp/8c.log" \
+  || fail "8c: wrong counts (a map link must not count): $(grep 'uploads:' "$tmp/8c.log")"
+[ "$(find "$PLANNING_NAS_DIR/files" -type f | wc -l)" = 3 ] || fail "8c: the mirror does not hold 3 files"
+[ "$(attic_count)" = 0 ] || fail "8c: a normal night moved files to the attic"
+pass "8c: DB 3, disk 3, mirror 3 completes"
+)
+
+set_rows 1 0 0 0   # brief.pdf
 
 # ── 1. The happy path, and it must produce something that restores ─────────────────────────────
 PLANNING_PG_CONTAINER="$PG" bash "$BACKUP" >/dev/null
@@ -128,8 +242,8 @@ set -e
 [ "$w" = 5 ] || fail "an empty source against a non-empty NAS copy should exit 5, got $w"
 # Which guard fired matters: both exit 5, and a device-guard refusal here would mean the
 # empty-source check was never reached and is untested.
-grep -q "is empty but the NAS copy is not" "$tmp/empty-src.log" \
-  || fail "exit 5 came from the wrong guard; expected the empty-source refusal, got: $(tail -1 "$tmp/empty-src.log")"
+grep -q "the uploads volume looks wiped or replaced" "$tmp/empty-src.log" \
+  || fail "exit 5 came from the wrong guard; expected the wiped-uploads refusal, got: $(tail -1 "$tmp/empty-src.log")"
 [ -f "$PLANNING_NAS_DIR/files/brief.pdf" ] || fail "THE BACKUP OF THE UPLOADS WAS DELETED by an empty source"
 pass "an empty uploads directory is refused instead of wiping the NAS copy"
 mv "$tmp/brief.held" "$PLANNING_FILES_DIR/brief.pdf"
@@ -194,4 +308,4 @@ set -e
 grep -q "kept apart from the database dumps" "$tmp/keys-inside.log" || fail "exit 5 came from the wrong guard: $(tail -1 "$tmp/keys-inside.log")"
 pass "a key backup folder inside the dump folder is refused"
 
-echo "backup: 13 checks passed"
+echo "backup: 19 checks passed"
