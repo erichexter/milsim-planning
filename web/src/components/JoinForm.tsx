@@ -11,12 +11,14 @@ type Props = {
   invitedBy: string | null
   /** A join that worked at once (an account that is already confirmed). The page shows P04 in place. */
   onJoined?: () => void
+  /** A full side with a waitlist (#1401): the same form, and the player is told it is the WAITLIST, not a place. */
+  waitlist?: boolean
 }
 
 /** P01 step 2. The password rule is Tracking's, and the form says it before it is broken. */
 const MIN_PASSWORD = 10
 
-export function JoinForm({ slug, sideName, isOpen, invitedBy, onJoined }: Props) {
+export function JoinForm({ slug, sideName, isOpen, invitedBy, onJoined, waitlist = false }: Props) {
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -61,7 +63,7 @@ export function JoinForm({ slug, sideName, isOpen, invitedBy, onJoined }: Props)
            join, so it needs what was typed here (#1382): without it the row got the email as the
            name and no callsign. */
         keepJoinDetails(slug, details)
-        navigate(`/confirm-email?join=${encodeURIComponent(slug)}`)
+        navigate(`/confirm-email?join=${encodeURIComponent(slug)}${waitlist ? '&waitlist=1' : ''}`)
         return
       }
     } catch (err: unknown) {
@@ -73,6 +75,11 @@ export function JoinForm({ slug, sideName, isOpen, invitedBy, onJoined }: Props)
 
   return (
     <form className="mt-4 flex flex-col gap-4" onSubmit={(e) => void submit(e)} data-testid="join-form-fields">
+      {waitlist && (
+        <p className="m-0 rounded-control border border-line border-l-4 border-l-warn bg-raised p-3 text-sm text-fg" data-testid="waitlist-note">
+          {sideName} is full. This puts you on {sideName}'s waitlist, not on the side. We email you if a place opens.
+        </p>
+      )}
       <fieldset className="flex min-w-0 flex-col gap-3" disabled={busy}>
         <legend className="text-xs font-semibold uppercase tracking-wide text-muted">
           1 Your BLUFOR account
@@ -137,7 +144,7 @@ export function JoinForm({ slug, sideName, isOpen, invitedBy, onJoined }: Props)
         type="submit" disabled={busy}
         className="rounded-chip bg-button px-4 py-2.5 text-sm font-medium text-ink disabled:opacity-50"
       >
-        {busy ? 'Working…' : 'Continue: confirm my email'}
+        {busy ? 'Working…' : waitlist ? 'Continue: join the waitlist' : 'Continue: confirm my email'}
       </button>
     </form>
   )

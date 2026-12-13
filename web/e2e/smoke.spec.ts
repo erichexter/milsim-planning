@@ -1791,3 +1791,69 @@ test('P01 → P02b → P04: a new player who joins by link keeps the name, calls
   await expect(page.getByText(callsign).first()).toBeVisible()
   await expect(page.getByText('Wolf Foxtrot').first()).toBeVisible()
 })
+
+/*
+ * #1401 on the real stack: a full side with a waitlist. The waitlist goes through the same join form, the details
+ * survive the email code, every page says WAITLIST, and the leader's roster has the name, callsign and team.
+ */
+test('P03 waitlist: a full side takes the waitlist through the join form and keeps the details (#1401)', async ({ page, request }) => {
+  const stamp = Date.now() % 1000000
+  const owner = `owner.p03.${stamp}@example.com`
+  await signIn(page, owner, 'plan-owner-password')
+  await expect(page.getByRole('heading', { name: 'Account made' })).toBeVisible()
+  await page.getByLabel('Name').fill('Rhea Stone')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page).not.toHaveURL(/welcome/)
+  const made = await page.evaluate(async (side) => {
+    const h = { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}`, 'Content-Type': 'application/json' }
+    const ok = async (r: Promise<Response>, what: string) => {
+      const x = await r
+      if (!x.ok) throw new Error(`${what}: ${x.status} ${await x.text()}`)
+      return x
+    }
+    const plan = (await (await ok(fetch('/plan/api/plans', { method: 'POST', headers: h, body: JSON.stringify({ eventName: 'OP: P03 CHECK', sideName: side }) }), 'plan')).json()) as { id: string }
+    const preview = await (await ok(fetch(`/plan/api/plans/${plan.id}/import/preview-text`, { method: 'POST', headers: h, body: JSON.stringify({ text: 'Name,Email\nFirst In,first.in@example.com\n' }) }), 'preview')).json()
+    await ok(fetch(`/plan/api/plans/${plan.id}/import/commit`, { method: 'POST', headers: h, body: JSON.stringify(preview) }), 'commit')
+    const link = (await (await ok(fetch(`/plan/api/plans/${plan.id}/recruiting/link`, { method: 'POST', headers: h }), 'link')).json()) as { slug: string }
+    await ok(fetch(`/plan/api/plans/${plan.id}/recruiting/settings`, { method: 'PATCH', headers: h, body: JSON.stringify({ cap: 1, waitlistWhenFull: true, approveOffListJoins: false }) }), 'settings')
+    return { planId: plan.id, slug: link.slug }
+  }, `Task Force Hotel ${stamp}`)
+
+  const player = `wait.hotel.${stamp}@example.com`
+  const callsign = `WAIT${stamp}`
+  await page.evaluate(() => { window.localStorage.clear(); window.sessionStorage.clear() })
+  await page.goto(`/plan/join/${made.slug}`)
+  await expect(page.getByRole('heading', { name: /waitlist/ })).toBeVisible()
+  await expect(page.getByTestId('waitlist-note')).toContainText('not on the side')
+  await page.getByLabel('Email').fill(player)
+  await page.getByLabel('Password', { exact: true }).fill('player-password-10')
+  await page.getByLabel(/^Name/).fill('Wait Hotel')
+  await page.getByLabel(/^Callsign/).fill(callsign)
+  await page.getByLabel(/^Team/).fill('Hotel Group')
+  await page.getByRole('button', { name: 'Continue: join the waitlist' }).click()
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+  await expect(page.getByTestId('waitlist-outcome')).toContainText('you go on the waitlist')
+  let code = ''
+  await expect(async () => {
+    const mails = await (await request.get(`/plan/api/dev/outbox?to=${encodeURIComponent(player)}`)).json()
+    code = (mails[0]?.text.match(/(\d{3}) (\d{3})/) ?? []).slice(1).join('')
+    expect(code).toHaveLength(6)
+  }).toPass()
+  await page.getByLabel('Digit 1').click()
+  await page.keyboard.insertText(code)
+  await page.getByRole('button', { name: 'Confirm' }).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByTestId('waitlist-position')).toContainText('#1')
+  await expect(page.getByTestId('state-joined')).toHaveCount(0)
+
+  await page.evaluate(() => { window.localStorage.clear(); window.sessionStorage.clear() })
+  await signIn(page, owner, 'plan-owner-password')
+  const row = await page.evaluate(async ({ id, email }) => {
+    const h = { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}` }
+    const r = (await (await fetch(`/plan/api/plans/${id}/roster?perPage=200`, { headers: h })).json()) as {
+      players: { email: string | null; name: string; callsign: string | null; team: string | null; status: string | null }[]
+    }
+    return r.players.find((p) => p.email === email) ?? null
+  }, { id: made.planId, email: player })
+  expect(row).toMatchObject({ name: 'Wait Hotel', callsign, team: 'Hotel Group', status: 'Waitlisted' })
+})
