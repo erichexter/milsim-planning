@@ -66,7 +66,7 @@ export function AccountSettingsPage() {
       <SettingsNav />
       <main className="w-full max-w-[720px] px-4 pb-16 pt-6 md:px-12 md:pt-9">
         <h1 className="m-0 text-[28px] font-bold">Account</h1>
-        <p className="mb-0 mt-2 text-[15px] text-muted">One BLUFOR account for Planning and Tracking. Changes here apply to both.</p>
+        <p className="mb-0 mt-2 text-[15px] text-muted">One BLUFOR sign-in for Planning and Tracking. Your name and the delete below apply to Planning only.</p>
 
         {account.isError && <LoadError error={account.error} onRetry={() => account.refetch()} what="Your account did not load" />}
         {account.isPending && <div className="skeleton mt-6 h-64 w-full rounded-card" aria-label="Loading your account" />}
