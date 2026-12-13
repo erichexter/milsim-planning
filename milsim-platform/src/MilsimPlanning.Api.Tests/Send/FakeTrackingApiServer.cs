@@ -9,6 +9,16 @@ using MilsimPlanning.Api.Send;
 
 namespace MilsimPlanning.Api.Tests.Send;
 
+/// <summary>
+/// A clock that stays at one instant: the fakes' "now" until a host hands them its test clock (#1392). Plain BCL
+/// <see cref="TimeProvider"/>, because these files are compiled into the contract test project too, which has no
+/// FakeTimeProvider package.
+/// </summary>
+public sealed class FixedClock(DateTimeOffset at) : TimeProvider
+{
+    public override DateTimeOffset GetUtcNow() => at;
+}
+
 /// <summary>One request the fake saw.</summary>
 public sealed record SeenRequest(string Method, string PathAndQuery, string? Authorization, string? Body, string? ContentType);
 
@@ -32,11 +42,43 @@ public sealed class FakeTrackingApiServer : HttpMessageHandler
     /// <summary>The next request throws, like a dropped connection (<see cref="HttpRequestException"/>).</summary>
     public bool Drop { get; set; }
 
+    /// <summary>The start of every test clock: <c>PlanningApiFactory.Clock</c> and a fake used on its own (#1392).</summary>
+    public static readonly DateTimeOffset TestEpoch = new(2026, 12, 5, 18, 0, 0, TimeSpan.Zero);
+
+    /// <summary>
+    /// The test clock, handed to <see cref="Tokens"/> and <see cref="Game"/> whenever either is set (#1392). Then a test that
+    /// moves the host's clock moves Tracking's "now" too, and nothing here reads the real date.
+    /// </summary>
+    public TimeProvider? Clock
+    {
+        get => _clock;
+        set { _clock = value; Wire(); }
+    }
+
     /// <summary>Tracking's <c>/auth/tokens</c>, with state (#1049). Off until a test turns it on.</summary>
-    public FakeTrackingTokens? Tokens { get; set; }
+    public FakeTrackingTokens? Tokens
+    {
+        get => _tokens;
+        set { _tokens = value; Wire(); }
+    }
 
     /// <summary>A Tracking game API with state (#1051). When set, it answers every <c>/events</c> route.</summary>
-    public FakeTrackingGame? Game { get; set; }
+    public FakeTrackingGame? Game
+    {
+        get => _game;
+        set { _game = value; Wire(); }
+    }
+
+    private TimeProvider? _clock;
+    private FakeTrackingTokens? _tokens;
+    private FakeTrackingGame? _game;
+
+    private void Wire()
+    {
+        if (_clock is null) return;
+        if (_tokens is not null) _tokens.Clock = _clock;
+        if (_game is not null) _game.Clock = _clock;
+    }
 
     public FakeTrackingApiServer On(string route, int status, string? json = null)
     {
@@ -116,6 +158,9 @@ public sealed class FakeTrackingTokens
 
     public int Limit { get; set; } = 50;
 
+    /// <summary>The fake's "now", for the made and revoked times (#1392). The server sets the host's test clock here.</summary>
+    public TimeProvider Clock { get; set; } = new FixedClock(FakeTrackingApiServer.TestEpoch);
+
     /// <summary>Tracking answers 401, as it would for a session that has run out.</summary>
     public bool SessionExpired { get; set; }
 
@@ -133,7 +178,7 @@ public sealed class FakeTrackingTokens
 
     private FakeMinted Add(string name, string scope)
     {
-        var t = new FakeMinted(Guid.NewGuid(), name, scope, "bft_" + Guid.NewGuid().ToString("N"), DateTimeOffset.UtcNow);
+        var t = new FakeMinted(Guid.NewGuid(), name, scope, "bft_" + Guid.NewGuid().ToString("N"), Clock.GetUtcNow());
         lock (_gate) _all.Add(t);
         return t;
     }
@@ -162,7 +207,7 @@ public sealed class FakeTrackingTokens
         {
             FakeMinted? t = All.FirstOrDefault(x => path.EndsWith(x.Id.ToString(), StringComparison.Ordinal));
             if (t is null) return new HttpResponseMessage(HttpStatusCode.NotFound);
-            t.RevokedAt ??= DateTimeOffset.UtcNow;
+            t.RevokedAt ??= Clock.GetUtcNow();
             return new HttpResponseMessage(HttpStatusCode.NoContent);
         }
         return new HttpResponseMessage(HttpStatusCode.NotFound);

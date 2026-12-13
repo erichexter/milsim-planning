@@ -34,11 +34,13 @@ public sealed class PlanningApiFactory(string connectionString, IDictionary<stri
     /// so an unplanned call is "Tracking unavailable", as an unreachable Tracking was before. Its token
     /// routes are on, so a test can make, list and revoke the sender's token.
     /// </summary>
-    public FakeTrackingApiServer TrackingApi { get; } = new() { Tokens = new FakeTrackingTokens() };
+    public FakeTrackingApiServer TrackingApi => _trackingApi ??= new() { Tokens = new FakeTrackingTokens(), Clock = Clock };
+    private FakeTrackingApiServer? _trackingApi;
 
     /// <summary>Everything the host logs, at every level, with each exception: tests read it for secrets (#1049).</summary>
     public CapturingLogs Logs { get; } = new();
-    public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 12, 5, 18, 0, 0, TimeSpan.Zero));
+    /// <summary>The host's "now", and fake Tracking's too (#1392): <see cref="TrackingApi"/> hands it to the fake game and tokens.</summary>
+    public FakeTimeProvider Clock { get; } = new(FakeTrackingApiServer.TestEpoch);
 
     /// <summary>Uploaded files go to a throwaway folder, never into the source tree (the content root).</summary>
     public string FilesRoot { get; } = Path.Combine(Path.GetTempPath(), "planning-test-files-" + Guid.NewGuid().ToString("N"));

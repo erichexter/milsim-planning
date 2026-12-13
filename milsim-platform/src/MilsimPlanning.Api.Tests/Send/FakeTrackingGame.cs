@@ -73,6 +73,13 @@ public sealed class FakeTrackingGame
     /// <summary>The address the token's owner has in Tracking. One sender in these tests.</summary>
     public string OwnerEmail { get; set; } = "sender@example.com";
 
+    /// <summary>
+    /// The fake's "now" (#1392). Never the real clock: the fixture dates are fixed, so a real "now" makes a test pass or fail
+    /// by the calendar day it runs on. <see cref="FakeTrackingApiServer"/> sets the host's test clock here, so the fake and
+    /// Planning share one "now". On its own the fake starts at the same instant as <c>PlanningApiFactory.Clock</c>.
+    /// </summary>
+    public TimeProvider Clock { get; set; } = new FixedClock(FakeTrackingApiServer.TestEpoch);
+
     public static readonly string[] Roles = ["Soldier", "SquadLeader", "PlatoonLeader", "FactionLeader", "Marshal"];
 
     /// <summary>Makes the <paramref name="afterCalls"/>+1-th call to <paramref name="route"/> ("POST pois") fail this way, <paramref name="times"/> times.</summary>
@@ -430,7 +437,7 @@ public sealed class FakeTrackingGame
             g.StartsAt = s.GetDateTimeOffset();
             // The real rule (EventLifecycleEndpoints.cs:61-72, JoinCodes.cs InviteExpiry): a live INVITE code runs to a day after the
             // new start, but never less than an hour from now. Gate codes keep their own clock. Found by the contract test (#1311).
-            DateTimeOffset now = DateTimeOffset.UtcNow, byGame = g.StartsAt.AddHours(24), floor = now.AddHours(1);
+            DateTimeOffset now = Clock.GetUtcNow(), byGame = g.StartsAt.AddHours(24), floor = now.AddHours(1);
             for (int i = 0; i < g.Codes.Count; i++)
                 if (string.Equals(g.Codes[i].Kind, "invite", StringComparison.OrdinalIgnoreCase) && g.Codes[i].ExpiresAt > now)
                     g.Codes[i] = (g.Codes[i].Id, g.Codes[i].Kind, g.Codes[i].MaxUses, byGame > floor ? byGame : floor);
@@ -624,7 +631,7 @@ public sealed class FakeTrackingGame
         if (m.Wire == 1) return Json(400, new { error = "You cannot remove the owner." });
         m.Revoked = true;
         string? reason = JsonDocument.Parse(body).RootElement.TryGetProperty("reason", out JsonElement r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null;
-        return Json(200, new { wireId = m.Wire, revokedAt = DateTimeOffset.UtcNow, reason });
+        return Json(200, new { wireId = m.Wire, revokedAt = Clock.GetUtcNow(), reason });
     }
 
     /// <summary>
@@ -683,7 +690,7 @@ public sealed class FakeTrackingGame
             name = r.TryGetProperty("name", out JsonElement n) && n.ValueKind == JsonValueKind.String ? n.GetString() : "Event map", tileUrl = r.GetProperty("tileUrl").GetString(),
             attribution = r.TryGetProperty("attribution", out JsonElement at) && at.ValueKind == JsonValueKind.String ? at.GetString() : "",
             minZoom = r.TryGetProperty("minZoom", out JsonElement lo) && lo.ValueKind == JsonValueKind.Number ? lo.GetInt32() : 0,
-            maxZoom = r.TryGetProperty("maxZoom", out JsonElement hi) && hi.ValueKind == JsonValueKind.Number ? hi.GetInt32() : 18, attestedAt = DateTimeOffset.UtcNow,
+            maxZoom = r.TryGetProperty("maxZoom", out JsonElement hi) && hi.ValueKind == JsonValueKind.Number ? hi.GetInt32() : 18, attestedAt = Clock.GetUtcNow(),
         });
         return Json(200, Ao(g));
     }
@@ -699,7 +706,7 @@ public sealed class FakeTrackingGame
         return Json(201, PoiJson(poi));
     }
 
-    private static object PoiJson(Poi p)
+    private object PoiJson(Poi p)
     {
         JsonElement b = p.Body;
         return new
@@ -709,7 +716,7 @@ public sealed class FakeTrackingGame
             affiliation = b.TryGetProperty("affiliation", out JsonElement a) && a.ValueKind == JsonValueKind.String ? a.GetString() : "Unknown",
             latE7 = b.GetProperty("latE7").GetInt32(), lonE7 = b.GetProperty("lonE7").GetInt32(), radiusM = b.GetProperty("radiusM").GetInt32(),
             audience = new { scope = p.Scope, unitWireId = p.UnitWire }, objective = b.GetProperty("objective").GetBoolean(),
-            expireT = 0L, retracted = false, authorWireId = b.GetProperty("authorWireId").GetInt32(), createdAt = DateTimeOffset.UtcNow,
+            expireT = 0L, retracted = false, authorWireId = b.GetProperty("authorWireId").GetInt32(), createdAt = Clock.GetUtcNow(),
         };
     }
 
@@ -737,7 +744,7 @@ public sealed class FakeTrackingGame
             id = Guid.NewGuid(), type = r.GetProperty("type").GetString(), polygon = r.GetProperty("polygon"),
             fillColorRgb = r.TryGetProperty("fillColorRgb", out JsonElement c) && c.ValueKind == JsonValueKind.Number ? c.GetInt32() : 0,
             fillOpacityPct = r.TryGetProperty("fillOpacityPct", out JsonElement o) && o.ValueKind == JsonValueKind.Number ? o.GetInt32() : 25,
-            label = r.TryGetProperty("label", out JsonElement l) && l.ValueKind == JsonValueKind.String ? l.GetString() : null, createdAt = DateTimeOffset.UtcNow,
+            label = r.TryGetProperty("label", out JsonElement l) && l.ValueKind == JsonValueKind.String ? l.GetString() : null, createdAt = Clock.GetUtcNow(),
         });
         g.Zones.Add(zone);   // no idempotency key, and no audience
         return Json(201, zone);
@@ -774,7 +781,7 @@ public sealed class FakeTrackingGame
         var order = JsonSerializer.SerializeToElement(new
         {
             wireId = g.Orders.Count + 1, poiWireId = (int?)null, text = r.GetProperty("text").GetString(), audience = new { scope = r.GetProperty("audienceScope").GetString(), unitWireId = (int?)null },
-            expireT = 0L, retracted = false, authorWireId = r.GetProperty("authorWireId").GetInt32(), createdAt = DateTimeOffset.UtcNow, myAck = (string?)null,
+            expireT = 0L, retracted = false, authorWireId = r.GetProperty("authorWireId").GetInt32(), createdAt = Clock.GetUtcNow(), myAck = (string?)null,
         });
         g.Orders[clientId ?? Guid.NewGuid().ToString()] = order;
         return Json(201, order);

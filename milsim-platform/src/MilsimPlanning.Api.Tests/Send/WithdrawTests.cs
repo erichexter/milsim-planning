@@ -98,7 +98,7 @@ public class WithdrawTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtu
         (await StatusAsync()).Should().Be(PlanStatus.Ended);
         FactionPlan plan = await _f.DbAsync(db => db.FactionPlans.AsNoTracking().SingleAsync(p => p.Id == _planId));
         plan.JoinLinkClosedAt.Should().NotBeNull();
-        RecruitingService.IsLinkOpen(plan, DateTimeOffset.UtcNow).Should().BeFalse();
+        RecruitingService.IsLinkOpen(plan, _f.Clock.GetUtcNow()).Should().BeFalse();
 
         // Token revocation is queued, for every token of the plan, with the reason that says why.
         List<SenderToken> tokens = await _f.DbAsync(db => db.SenderTokens.AsNoTracking().Where(t => t.FactionPlanId == _planId).ToListAsync());
