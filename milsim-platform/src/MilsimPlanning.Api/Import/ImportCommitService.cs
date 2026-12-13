@@ -263,28 +263,22 @@ public sealed class ImportCommitService(
         await notifications.EnqueueAsync(new ImportInviteJob(
             plan.ShortName ?? plan.SideName,
             plan.EventName,
-            PublicUrls.JoinPage(PublicBase(), plan.JoinSlug),
+            PublicUrls.JoinPage(PublicUrls.PlanBase(config, RequestOrigin()), plan.JoinSlug),
             addresses), ct);
 
         return addresses.Count;
     }
 
     /// <summary>
-    /// Where this Planning lives, for a link somebody opens from their inbox.
-    ///
-    /// <para>Configuration wins, because an email outlives the request that made it and a link built
-    /// from a proxied host header is a link to the proxy. The request is the fallback so a developer
-    /// running this on a laptop still gets a link that works.</para>
+    /// This request's own origin, the fallback when Planning:PublicBaseUrl is not set, so a developer running
+    /// this on a laptop still gets a link that works. Configuration wins, because an email outlives the request
+    /// that made it and a link built from a proxied host header is a link to the proxy.
+    /// <see cref="PublicUrls.PlanBase"/> owns the "/plan" prefix (#1381).
     /// </summary>
-    private string PublicBase()
+    private string? RequestOrigin()
     {
-        string? configured = config["Planning:PublicBaseUrl"];
-        if (!string.IsNullOrWhiteSpace(configured)) return configured.TrimEnd('/');
-
         HttpRequest? request = http.HttpContext?.Request;
-        return request is null
-            ? string.Empty
-            : $"{request.Scheme}://{request.Host}{request.PathBase}".TrimEnd('/');
+        return request is null ? null : $"{request.Scheme}://{request.Host}{request.PathBase}";
     }
 
     /// <summary>

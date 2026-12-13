@@ -55,13 +55,46 @@ public class PublicUrlsTests
         MilsimPlanning.Api.Send.TrackingSendPlan.FirstOrderText("").Should().Be("Download the event map before you drive out.");
     }
 
+    /// <summary>
+    /// #1381: every builder gives "/plan/" ONE time, whatever shape the base has. The web app's router has
+    /// basename "/plan" (web/src/main.tsx) on every host, so a base with no "/plan" still needs it once, and
+    /// a base that has it must not get it again. The site root is the same in all four cases.
+    /// </summary>
     [Theory]
-    [InlineData("https://blufor.hexception.com/plan/", "https://blufor.hexception.com/plan", "https://blufor.hexception.com")]
-    [InlineData("https://dev.example/", "https://dev.example", "https://dev.example")]
-    public void A_trailing_slash_is_dropped_and_a_base_without_plan_is_its_own_root(string cfg, string planBase, string root)
+    [InlineData("https://blufor.hexception.com/plan")]
+    [InlineData("https://blufor.hexception.com/plan/")]
+    [InlineData("https://blufor.hexception.com")]
+    [InlineData("https://blufor.hexception.com/")]
+    public void Every_link_has_the_plan_prefix_one_time_for_every_base_shape(string cfg)
     {
-        PublicUrls.PlanBase(Config(cfg)).Should().Be(planBase);
-        PublicUrls.SiteRoot(Config(cfg)).Should().Be(root);
+        string b = PublicUrls.PlanBase(Config(cfg));
+        b.Should().Be("https://blufor.hexception.com/plan");
+        PublicUrls.SiteRoot(Config(cfg)).Should().Be("https://blufor.hexception.com");
+
+        Guid id = Guid.Parse("0f0e0d0c-0b0a-0908-0706-050403020100");
+        string[] links =
+        [
+            PublicUrls.PlanPage(b, id),
+            PublicUrls.JoinPage(b, "raven-kestrel-ridge"),
+            PublicUrls.SignUpPage(b, id),
+            PublicUrls.StaffInvitePage(b, "tok_abc"),
+        ];
+        links.Should().Equal(
+            $"https://blufor.hexception.com/plan/plans/{id}",
+            "https://blufor.hexception.com/plan/join/raven-kestrel-ridge",
+            $"https://blufor.hexception.com/plan/events/{id}/sign-up",
+            "https://blufor.hexception.com/plan/staff-invite/tok_abc");
+        foreach (string l in links) System.Text.RegularExpressions.Regex.Matches(l, "/plan(/|$)").Count.Should().Be(1, l);
+    }
+
+    [Theory]
+    [InlineData("http://localhost:5000/plan")]
+    [InlineData("http://localhost:5000/plan/")]
+    [InlineData("http://localhost:5000")]
+    public void The_request_fallback_gets_the_same_one_prefix(string fallback)
+    {
+        PublicUrls.PlanBase(Config(null), fallback).Should().Be("http://localhost:5000/plan");
+        PublicUrls.PlanBase(Config("  "), fallback).Should().Be("http://localhost:5000/plan");
     }
 
     [Fact]

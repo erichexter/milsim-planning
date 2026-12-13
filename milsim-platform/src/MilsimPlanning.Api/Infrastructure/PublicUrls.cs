@@ -16,11 +16,20 @@ public static class PublicUrls
 {
     private const string Prefix = "/plan";
 
-    /// <summary>Planning's base, no trailing slash. The configured value, else <paramref name="fallback"/> (the request's origin), else empty.</summary>
+    /// <summary>
+    /// Planning's base: ends in "/plan" exactly one time, no trailing slash. The configured value, else
+    /// <paramref name="fallback"/> (the request's origin), else empty.
+    ///
+    /// <para>#1381: a base with or without "/plan", and with or without a trailing slash, gives the same
+    /// value. The web app's router has basename "/plan" on every host, so the prefix is always needed and
+    /// always needed once. A caller adds only the page path after it, never "/plan" again.</para>
+    /// </summary>
     public static string PlanBase(IConfiguration config, string? fallback = null)
     {
         string? configured = config["Planning:PublicBaseUrl"];
-        return (string.IsNullOrWhiteSpace(configured) ? fallback ?? string.Empty : configured).TrimEnd('/');
+        string b = (string.IsNullOrWhiteSpace(configured) ? fallback ?? string.Empty : configured).Trim().TrimEnd('/');
+        if (b.Length == 0) return b;
+        return b.EndsWith(Prefix, StringComparison.Ordinal) ? b : b + Prefix;
     }
 
     /// <summary>The site root, where Tracking's pages live: <see cref="PlanBase"/> without its "/plan" suffix.</summary>
@@ -45,4 +54,6 @@ public static class PublicUrls
     public static string JoinPage(string planBase, string slug) => $"{planBase}/join/{slug}";
     /// <summary>A field event's public sign-up page, K03 (#1090).</summary>
     public static string SignUpPage(string planBase, Guid eventId) => $"{planBase}/events/{eventId:D}/sign-up";
+    /// <summary>A co-leader invitation's accept page, A05 (#1010). The token is the whole secret.</summary>
+    public static string StaffInvitePage(string planBase, string token) => $"{planBase}/staff-invite/{token}";
 }

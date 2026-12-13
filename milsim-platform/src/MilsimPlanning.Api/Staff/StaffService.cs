@@ -143,23 +143,26 @@ public sealed class StaffService(
         try
         {
             await email.SendAsync(NotificationWorker.BuildCoLeaderInvite(
-                new CoLeaderInviteJob(to, side, by, expiresAt, $"{PublicBase()}/plan/staff-invite/{token}")), ct);
+                new CoLeaderInviteJob(to, side, by, expiresAt, PublicUrls.StaffInvitePage(PublicUrls.PlanBase(config, RequestOrigin()), token))), ct);
+            // Codes only: the plan id, never the address or the token.
+            log.LogInformation("staffInvite.emailSent plan={Plan}", planId);
             return true;
         }
         catch (EmailSendException ex)
         {
-            log.LogWarning(ex, "Co-leader invitation to plan {Plan} was not sent", planId);
+            log.LogWarning("staffInvite.emailFailed plan={Plan} error={Error}", planId, ex.GetType().Name);
             return false;
         }
     }
 
-    /// <summary>Where this Planning lives, for a link somebody opens from their inbox. Configuration wins over the request host.</summary>
-    private string PublicBase()
+    /// <summary>
+    /// This request's own origin, the fallback when Planning:PublicBaseUrl is not set (a developer's laptop).
+    /// <see cref="PublicUrls.PlanBase"/> owns the "/plan" prefix, so this adds nothing to it (#1381).
+    /// </summary>
+    private string? RequestOrigin()
     {
-        string? configured = config["Planning:PublicBaseUrl"];
-        if (!string.IsNullOrWhiteSpace(configured)) return configured.TrimEnd('/');
         HttpRequest? request = http.HttpContext?.Request;
-        return request is null ? string.Empty : $"{request.Scheme}://{request.Host}{request.PathBase}".TrimEnd('/');
+        return request is null ? null : $"{request.Scheme}://{request.Host}{request.PathBase}";
     }
 
     /// <summary>Take an invitation back before it is answered.</summary>
