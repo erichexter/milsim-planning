@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { useParams } from 'react-router'
+import { Link, useParams } from 'react-router'
 import { get, post, publicGet, type JoinPageView, type MyJoinState } from '../lib/api'
 import { JoinForm } from '../components/JoinForm'
+import { GetTrackingCard } from '../components/GetTrackingCard'
 import { JoinStates } from '../components/JoinStates'
 import { BluforMark } from '../components/ui'
 
@@ -189,7 +190,23 @@ export function JoinPage() {
               sideName={short}
               isOpen={view.isOpen}
               invitedBy={view.invitedBy}
+              onJoined={() => { void get<MyJoinState>(`/join/${slug}/me`).then(setMine).catch(() => { setMine(null) }) }}
             />
+          )}
+
+          {/* P04 (#1385): a player on the side gets their page and the app, as the board draws it. Not for
+              somebody waiting or on the waitlist: they are not on the side yet, and the app would be empty. */}
+          {mine?.status === 'OnTheSide' && mine.planId && (
+            <>
+              <Link
+                to={`/plans/${mine.planId}/home`}
+                className="mt-4 block rounded-chip bg-button px-4 py-2.5 text-center text-sm font-medium text-ink no-underline"
+                data-testid="open-my-page"
+              >
+                Open my {short} page
+              </Link>
+              <GetTrackingCard side={short} leader={view.invitedBy ?? 'a leader'} sent={mine.sentToTracking} />
+            </>
           )}
 
           {/* WHO SEES WHAT, said before anybody types anything. A player handing over a name and

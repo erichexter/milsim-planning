@@ -25,10 +25,12 @@ export function ConfirmEmailPage() {
   const queryClient = useQueryClient()
   const online = useOnline()
   const [params] = useSearchParams()
-  const next = safeNext(params.get('next'))
   /* P02b. Arriving here from a join link means the confirmation is the last thing between this
      person and a side, so the page says what happens next, BEFORE they type the code. */
   const joinSlug = params.get('join')
+  /* After a join, Continue opens P04 on the join page: the outcome and the app links (#1385). Before this it
+     opened My plans, and the player never saw "Get BLUFOR Tracking". An explicit next still wins. */
+  const next = safeNext(params.get('next'), joinSlug ? `/join/${encodeURIComponent(joinSlug)}` : undefined)
   /* K03 (#1090): arriving from a field event's sign-up page. The details the player typed wait in this tab. */
   const signUpEvent = eventIdParam(params.get('signup'))
   const [state, setState] = useState<ConfirmationState | null>(null)

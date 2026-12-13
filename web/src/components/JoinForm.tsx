@@ -9,12 +9,14 @@ type Props = {
   sideName: string
   isOpen: boolean
   invitedBy: string | null
+  /** A join that worked at once (an account that is already confirmed). The page shows P04 in place. */
+  onJoined?: () => void
 }
 
 /** P01 step 2. The password rule is Tracking's, and the form says it before it is broken. */
 const MIN_PASSWORD = 10
 
-export function JoinForm({ slug, sideName, isOpen, invitedBy }: Props) {
+export function JoinForm({ slug, sideName, isOpen, invitedBy, onJoined }: Props) {
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -49,7 +51,9 @@ export function JoinForm({ slug, sideName, isOpen, invitedBy }: Props) {
       const details = { name: name.trim(), callsign: callsign.trim(), team: team.trim() }
       try {
         await post(`/join/${slug}`, details)
-        navigate(`/plans`)
+        /* P04 on this page, with the app links (#1385), not My plans. */
+        if (onJoined) onJoined()
+        else navigate(`/join/${encodeURIComponent(slug)}`)
         return
       } catch {
         /* Not an error a player should read. The usual reason is an address that is not

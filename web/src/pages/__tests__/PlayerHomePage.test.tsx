@@ -86,3 +86,14 @@ describe('P05/P06: My assignment (#1037)', () => {
     expect(await screen.findByText('You do not have a place on this side.')).toBeInTheDocument()
   })
 })
+
+describe('P05: the player page carries the app links too (#1385)', () => {
+  it('shows "Get BLUFOR Tracking" with the server links', async () => {
+    ;(await import('@/lib/storeLinks')).resetStoreLinks()
+    mount(HOME, { 'GET /plan/api/store-links': () => json({ appStore: 'https://apps.apple.com/app/x', playStore: 'https://play.google.com/store/apps/details?id=x' }) })
+    const card = await screen.findByTestId('get-tracking')
+    expect(within(card).getByRole('link', { name: 'App Store' })).toHaveAttribute('href', 'https://apps.apple.com/app/x')
+    expect(within(card).getByRole('link', { name: 'Google Play' })).toHaveAttribute('href', 'https://play.google.com/store/apps/details?id=x')
+    expect(card).toHaveTextContent('when BARON sends Raven')
+  })
+})

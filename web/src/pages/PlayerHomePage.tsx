@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ArrowLeftRight, Shield } from 'lucide-react'
 import { Button, Card, Chip, Note } from '@/components/ui'
 import { useOnline } from '@/hooks/useOnline'
+import { GetTrackingCard } from '@/components/GetTrackingCard'
 import { ApiError, NetworkError, get, post, type PlayerHome } from '@/lib/api'
 import { formatDates } from '@/lib/utils'
 
@@ -208,6 +209,9 @@ export function PlayerHomePage() {
           When {leader} sends {data.shortName} to BLUFOR Tracking, your assignment and nets go to your phone too.
         </p>
       )}
+
+      {/* The app is where the squad lives on game day, so the player page carries the store links too (#1385). */}
+      <GetTrackingCard side={data.shortName} leader={leader} sent={data.status === 'InTracking'} />
 
       {/* The phone keeps both actions at the foot of the page, as P05 draws them. */}
       <div className="mt-6 flex flex-col gap-3 md:hidden">
