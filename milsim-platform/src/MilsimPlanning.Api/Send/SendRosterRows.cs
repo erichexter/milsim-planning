@@ -40,14 +40,19 @@ public static class SendRosterRows
     }
 
     /// <summary>
-    /// The co-leaders a send puts in Tracking as Faction leaders, in ONE place: the first send writes them, and G06's
-    /// "co-leader added / removed" rows compare the same list (#1292, review M7). Only a CONFIRMED email counts (Q18),
-    /// and the sender is the owner, so never listed. <c>Name</c> is for the list; <c>Callsign</c> is what Tracking gets.
+    /// The leaders a send puts in Tracking as Faction leaders, in ONE place: the first send writes them, and G06's
+    /// "co-leader added / removed" rows compare the same list (#1292, review M7). Only a CONFIRMED email counts (Q18).
+    /// The sender owns the game in Tracking already, so is never listed. <c>Name</c> is for the list; <c>Callsign</c> is what Tracking gets.
+    ///
+    /// <para><b>EVERY LEADER BUT THE SENDER, THE PLAN OWNER TOO (#1383).</b> A co-leader can make the first send. This list
+    /// was read as <c>Role == CoLeader</c>, so after a co-leader's send the plan owner was in no list: not in the game, not
+    /// offered on G06, and locked out of Tracking and of updates. The owner leads the side, so the owner is a Faction
+    /// leader in the game the same as a co-leader.</para>
     /// </summary>
     public static async Task<List<SentCoLeader>> CoLeadersAsync(AppDbContext db, Guid planId, Guid? senderAccountId, string? senderEmail, CancellationToken ct)
     {
         List<Guid> staff = await db.FactionStaff.AsNoTracking()
-            .Where(s => s.FactionPlanId == planId && s.Role == StaffRole.CoLeader && s.AccountId != senderAccountId)
+            .Where(s => s.FactionPlanId == planId && (s.Role == StaffRole.CoLeader || s.Role == StaffRole.Owner) && s.AccountId != senderAccountId)
             .Select(s => s.AccountId).ToListAsync(ct);
         if (staff.Count == 0) return [];
         List<Account> accounts = await db.Accounts.AsNoTracking().Where(a => staff.Contains(a.Id)).ToListAsync(ct);

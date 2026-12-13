@@ -73,6 +73,12 @@ public sealed class SendUpdateService(
             SentState now = await SentState.BuildAsync(db, plan, then.SenderEmail, ct);
             return new UpdateReview(true, null, SendUpdatePlan.FindConflicts(then, now, roster, last.SenderWireId is { } w ? (uint)w : null));
         }
+        // A 403 is an answer: Tracking knows the reader and says they are not a leader in the game (#1383). Saying "did not
+        // answer" sent the reader to wait for Tracking, when the fix is a "co-leader added" change from the sender.
+        catch (TrackingApiException refused) when (refused.Status == 403 && !ct.IsCancellationRequested)
+        {
+            return new UpdateReview(false, $"You are not a Faction leader in {plan.ShortName ?? plan.SideName}'s game in Tracking yet, so field moves cannot be checked. Ask the leader who sent it to send the \"co-leader added\" change first.", []);
+        }
         // A refusal (TrackingApiException) and a 5xx, a timeout or a dropped line (TrackingUnavailableException) both mean
         // Tracking could not be read. Catching only the first left the dialog with every move ticked and no note (#1290, M10).
         catch (Exception ex) when (ex is TrackingApiException or TrackingUnavailableException && !ct.IsCancellationRequested)
