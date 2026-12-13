@@ -43,7 +43,7 @@ public class ContractTests(Runs runs) : IClassFixture<Runs>
     [
         "meta", "game create", "unit create platoon", "unit create squad", "roster send", "unit rename",
         "map boundary", "map grid", "map base layer", "roster read", "points send", "zones send", "first order",
-        "walk-up join link", "briefing file", "briefing put", "read briefing", "move start", "read game after move", "read join codes after move", "read mine (G03)", "read game (G03)", "read roster (G05)", "read join codes (G05)",
+        "walk-up join link", "briefing file", "briefing put", "read briefing", "move start", "read game after move", "read join codes after move", "owned game create", "owned game set times", "read owned game", "read mine (G03)", "read game (G03)", "read roster (G05)", "read join codes (G05)",
         "read units (G06)", "read map (G03)", "read points (G03)", "read zones (G03)",
         "member revoke", "read roster after revoke", "member unrevoke", "member unrevoke again", "read roster after unrevoke",
         "field move", "read roster after field move", "role re-import", "read roster after role re-import",
@@ -100,6 +100,21 @@ public class ContractTests(Runs runs) : IClassFixture<Runs>
             if (kind != "null" && realShape[path] != "null") realShape[path].Should().Be(kind, $"{fake.Route}: '{path}' has another JSON type in the fake");
         }
         // And the reverse for the fields Planning reads: covered by the Missing() check on both sides above.
+    }
+
+    [Fact]
+    public void A_game_with_no_end_and_no_zone_takes_the_start_end_and_zone_from_one_edit_on_both_servers()
+    {
+        // #1384: the send into an owned game. The game was made with none of the three; one PUT sets them all.
+        foreach ((string who, List<Seen> run) in new[] { ("real", runs.Real), ("fake", runs.Fake) })
+        {
+            JsonElement made = run.Single(s => s.Name == "owned game create").Body!.Value;
+            made.GetProperty("startsAt").GetDateTimeOffset().Should().Be(Scenario.OwnedStart, $"{who}: control, the game's own start");
+            JsonElement g = run.Single(s => s.Name == "read owned game").Body!.Value;
+            g.GetProperty("startsAt").GetDateTimeOffset().Should().Be(Scenario.MovedStart, $"{who}: the plan's start");
+            g.GetProperty("endsAt").GetDateTimeOffset().Should().Be(Scenario.MovedEnd, $"{who}: the plan's end");
+            g.GetProperty("timeZone").GetString().Should().Be(Scenario.Zone, $"{who}: the plan's zone");
+        }
     }
 
     [Fact]

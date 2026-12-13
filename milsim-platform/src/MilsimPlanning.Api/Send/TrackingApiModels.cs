@@ -81,8 +81,10 @@ public sealed record TrackingMember(uint WireId, string? Email, bool EmailHidden
     DateTimeOffset? KeyIssuedAt, DateTimeOffset? InvitedAt,
     DateTimeOffset? GateScannedAt = null);
 
+/// <summary><c>EndsAt</c> and <c>TimeZone</c> are T2 (airsoft-app Program.cs:838-839): null when never sent, or on an older Tracking.</summary>
 public sealed record TrackingEventDetail(Guid Id, uint WireId, string Name, string? Location, DateTimeOffset StartsAt, string State,
-    TrackingSession Session, IReadOnlyList<TrackingMember> Members, JsonElement? Boundary, TrackingGridAnswer Grid, TrackingBasemapAnswer? Basemap);
+    TrackingSession Session, IReadOnlyList<TrackingMember> Members, JsonElement? Boundary, TrackingGridAnswer Grid, TrackingBasemapAnswer? Basemap,
+    DateTimeOffset? EndsAt = null, string? TimeZone = null);
 
 public sealed record TrackingUnit(uint WireId, string Name, string Kind, uint? ParentUnitWireId);
 

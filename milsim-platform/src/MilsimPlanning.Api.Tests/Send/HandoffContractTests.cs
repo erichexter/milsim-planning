@@ -53,7 +53,8 @@ public class HandoffContractTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         (18, "Link back to the plan", nameof(Row18_the_game_holds_the_link_back_to_the_plan_when_Tracking_lists_the_feature) + " and " + nameof(Row18_an_older_Tracking_holds_no_link_back)),
         (19, "Withdraw", nameof(Row19_withdraw_ends_the_game_and_Tracking_reads_it_back_as_Ended)),
         (20, "Scheduled sends", nameof(Row20_the_send_runs_with_the_senders_own_token_and_never_the_session)),
-        (21, "Send into a game you own", nameof(Row21_sending_into_an_owned_game_reads_back_as_the_same_game_and_a_foreign_game_is_refused)),
+        (21, "Send into a game you own", nameof(Row21_sending_into_an_owned_game_reads_back_as_the_same_game_and_a_foreign_game_is_refused)
+            + " and " + nameof(Row21_an_owned_game_takes_the_plans_start_end_and_zone) + " and " + nameof(Row21_an_owned_game_on_an_older_Tracking_takes_the_start_and_no_end)),
     ];
 
     private const string PlanningBase = "https://blufor.hexception.com/plan";
@@ -442,6 +443,57 @@ public class HandoffContractTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         RosterRead(mine).Single(m => m.Email == _owner.Email.ToLowerInvariant()).Role.Should().Be("FactionLeader");
         RosterRead(mine).Should().HaveCountGreaterThan(1, "control: the side's roster did go into that game");
     }
+
+    /// <summary>
+    /// #1384. A send into a game the sender owns (Q23) kept the game's own start, and wrote no end and no zone. Row 1 says
+    /// "start time from the event facts" for every send, so an owned game takes the plan's start, end and zone, the same
+    /// as a new game. The plan's dates are a day and a time in the plan's zone: the second case ends on the day that
+    /// Chicago moves its clocks (Sun Mar 14 2027), so the start is UTC-6 and the end is UTC-5.
+    /// </summary>
+    [Theory]
+    [InlineData("2027-03-06", "09:00", "2027-03-06", "17:00", "2027-03-06T15:00:00Z", "2027-03-06T23:00:00Z")]
+    [InlineData("2027-03-13", "09:00", "2027-03-14", "17:00", "2027-03-13T15:00:00Z", "2027-03-14T22:00:00Z")]
+    public async Task Row21_an_owned_game_takes_the_plans_start_end_and_zone(string startsOn, string startsAt, string endsOn, string endsAt, string startUtc, string endUtc)
+    {
+        await PlanTimesAsync(startsOn, startsAt, endsOn, endsAt);
+        TrackingLists(TrackingFeatures.EndsAtTimeZone);
+        var gameStart = new DateTimeOffset(2027, 4, 10, 12, 0, 0, TimeSpan.Zero);
+        Guid mine = _game.AddOwnedGame("Raven ahead of time", gameStart);
+        Get($"/events/{mine}").GetProperty("startsAt").GetDateTimeOffset().Should().Be(gameStart, "control: the game has its own start before the send");
+        Get($"/events/{mine}").GetProperty("endsAt").ValueKind.Should().Be(JsonValueKind.Null, "control: and no end");
+
+        await SendAndWaitAsync(new { into = mine.ToString() });
+
+        _game.GameIds().Should().ContainSingle().Which.Should().Be(mine, "no second game was made");
+        JsonElement g = Get($"/events/{mine}");
+        g.GetProperty("startsAt").GetDateTimeOffset().Should().Be(DateTimeOffset.Parse(startUtc));
+        g.GetProperty("endsAt").GetDateTimeOffset().Should().Be(DateTimeOffset.Parse(endUtc));
+        g.GetProperty("timeZone").GetString().Should().Be("America/Chicago");
+    }
+
+    [Fact]
+    public async Task Row21_an_owned_game_on_an_older_Tracking_takes_the_start_and_no_end()
+    {
+        // The control for the test above: a Tracking whose /meta lacks T2 gets the start only, as a new game does.
+        await PlanTimesAsync("2027-03-06", "09:00", "2027-03-06", "17:00");
+        TrackingLists();
+        Guid mine = _game.AddOwnedGame("Raven ahead of time", new DateTimeOffset(2027, 4, 10, 12, 0, 0, TimeSpan.Zero));
+
+        await SendAndWaitAsync(new { into = mine.ToString() });
+
+        JsonElement g = Get($"/events/{mine}");
+        g.GetProperty("startsAt").GetDateTimeOffset().Should().Be(new DateTimeOffset(2027, 3, 6, 15, 0, 0, TimeSpan.Zero));
+        g.GetProperty("endsAt").ValueKind.Should().Be(JsonValueKind.Null);
+        g.GetProperty("timeZone").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    private Task PlanTimesAsync(string startsOn, string startsAt, string endsOn, string endsAt) => _f.DbAsync(async db =>
+    {
+        FactionPlan p = await db.FactionPlans.SingleAsync(x => x.Id == _planId);
+        (p.StartsOn, p.StartsAtTime, p.EndsOn, p.EndsAtTime) = (DateOnly.Parse(startsOn), TimeOnly.Parse(startsAt), DateOnly.Parse(endsOn), TimeOnly.Parse(endsAt));
+        p.TimeZone = "America/Chicago";
+        return await db.SaveChangesAsync();
+    });
 
     [Fact]
     public async Task Row08_a_briefing_version_holds_what_a_player_may_read_and_never_a_co_leaders_section()

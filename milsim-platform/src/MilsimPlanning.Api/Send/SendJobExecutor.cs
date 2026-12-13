@@ -436,11 +436,16 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
             IReadOnlyList<TrackingMine> mine = await tracking.GetMineAsync(r.Token, false, r.Ct);
             if (r.Job.TargetGameId is { } target)
             {
+                // The plan's start first: a plan with no start is refused before Planning takes the game.
+                DateTimeOffset start = TrackingSendPlan.StartUtc(r.Plan.StartsOn, r.Plan.StartsAtTime, r.Plan.TimeZone)
+                    ?? throw new StepFailure("The start date, time and time zone are not all set.");
                 TrackingMine g = mine.FirstOrDefault(x => x.Id == target && x.OwnerIsMe && x.State != "Ended")
                     ?? throw new StepFailure("That Tracking game is not yours, or it has ended. Choose another game or send into a new one.");
                 r.Job.TrackingEventId = g.Id;
                 r.Job.SenderWireId = (int)g.MyWireId;
+                log.LogInformation("Send job {JobId} game: owned game adopted", r.Job.Id);
                 await SetLinkAsync(r);
+                await OwnedGameTimesAsync(r, start);
             }
             else
             {
@@ -521,6 +526,39 @@ public sealed class SendJobExecutor(AppDbContext db, ITrackingApi tracking, Trac
          * has no field event and keeps its own id. The URL stays the side's own plan page, which that side can open. */
         return new TrackingPlanningLink(r.Plan.FieldEventId ?? r.Plan.Id, url,
             side[..Math.Min(side.Length, TrackingCaps.PlanningSideMax)], eventName[..Math.Min(eventName.Length, TrackingCaps.PlanningEventNameMax)]);
+    }
+
+    /// <summary>
+    /// A game the sender owns already (Q23) takes the plan's start, end and zone, the same as a new game (#1384, G09 row 1).
+    /// It kept its own start before, and no end and no zone, so Tracking and Planning showed different days. The write is
+    /// the start-move update's own route (<c>PUT /events/{id}</c>), and the answer is read back. A retry finds the times
+    /// set and writes nothing. The end and the zone go only when Tracking's /meta lists them, as for a new game.
+    /// </summary>
+    private async Task OwnedGameTimesAsync(Run r, DateTimeOffset start)
+    {
+        (DateTimeOffset? end, string? zone) = await EndAndZoneAsync(r, start);
+        TrackingEventDetail now = await tracking.GetEventAsync(r.Token, r.EventId, r.Ct);
+        bool same = now.StartsAt.UtcDateTime == start.UtcDateTime
+            && (end is null || now.EndsAt?.UtcDateTime == end.Value.UtcDateTime)
+            && (zone is null || now.TimeZone == zone);
+        if (same)
+        {
+            log.LogInformation("Send job {JobId} game: owned game times already match", r.Job.Id);
+            return;
+        }
+        var times = new EditTrackingEvent(StartsAt: start, EndsAt: end, TimeZone: zone);
+        await tracking.EditEventAsync(r.Token, r.EventId, times, r.Ct);
+        TrackingEventDetail after = await tracking.GetEventAsync(r.Token, r.EventId, r.Ct);
+        string? wrong = after.StartsAt.UtcDateTime != start.UtcDateTime ? "start"
+            : end is { } e && after.EndsAt?.UtcDateTime != e.UtcDateTime ? "end"
+            : zone is not null && after.TimeZone != zone ? "zone"
+            : null;
+        if (wrong is not null)
+        {
+            log.LogWarning("Send job {JobId} game: owned game times did not read back (code ownedTimes.{Field})", r.Job.Id, wrong);
+            throw new StepFailure($"Tracking does not show the plan's {(wrong == "zone" ? "time zone" : wrong + " time")} on the game. Retry the failed part.");
+        }
+        log.LogInformation("Send job {JobId} game: owned game times set (start, end {EndSent}, zone {ZoneSent})", r.Job.Id, end is not null, zone is not null);
     }
 
     /// <summary>A game that already exists (chosen, or made by an earlier try of this send) gets the link by one edit.</summary>

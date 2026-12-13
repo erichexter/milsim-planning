@@ -47,6 +47,9 @@ public static class Scenario
     public static readonly DateTimeOffset MovedEnd = MovedStart.AddHours(30);
     public const string Zone = "America/Chicago";
 
+    /// <summary>#1384: the start of a game made in Tracking before the send, with no end and no zone.</summary>
+    public static readonly DateTimeOffset OwnedStart = new(2027, 7, 10, 12, 0, 0, TimeSpan.Zero);
+
     /// <summary>T3: the link back to the plan. The URL has the one prefix Tracking accepts.</summary>
     public static readonly TrackingPlanningLink Link = new(Guid.Parse("7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f"),
         "https://blufor.hexception.com/plan/plans/7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f", "Task Force Raven", "OP: CONTRACT NIGHT");
@@ -126,6 +129,13 @@ public static class Scenario
         await Call("move start", () => client.EditEventAsync(t, id, new EditTrackingEvent(StartsAt: MovedStart, EndsAt: MovedEnd, TimeZone: Zone), ct));
         await Call("read game after move", () => client.GetEventAsync(t, id, ct));
         await Call("read join codes after move", () => client.ListJoinCodesAsync(t, id, ct));
+
+        // #1384: a game the sender made in Tracking itself, with no end and no zone, then a send into it (Q23). The send
+        // sets the plan's start, end and zone with the same PUT as a moved start, and reads them back with the typed client.
+        var owned = await Call("owned game create", () => client.CreateEventAsync(t,
+            new CreateTrackingEvent("Contract Owned", "Test field", OwnedStart, 1, 300000000, -970000000, "BARON"), ct));
+        await Call("owned game set times", () => client.EditEventAsync(t, owned.Id, new EditTrackingEvent(StartsAt: MovedStart, EndsAt: MovedEnd, TimeZone: Zone), ct));
+        await Call("read owned game", () => client.GetEventAsync(t, owned.Id, ct));
 
         // Reads. G03 = the send check (mine, detail), G05 = game day (roster, codes), G06 = units.
         await Call("read mine (G03)", () => client.GetMineAsync(t, false, ct));
