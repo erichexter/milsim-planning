@@ -1712,3 +1712,71 @@ test('K03: sign-up with no account, the field picks the side, and play with link
   }, made.eventId)
   expect(groups).toBe(1)
 })
+
+/*
+ * #1382, P01 → P02b on the real stack. A new player joins by link signed out, is sent to confirm the email,
+ * types the code, and the join finishes there. The roster row must have the name, callsign and team typed on
+ * P01, not the email and no callsign (the acceptance run of #1070 found the confirm page sent `{}`). A fresh
+ * owner and a fresh plan, so the seeded Raven roster and BARON's plan list stay as other tests expect.
+ */
+test('P01 → P02b: a new player who joins by link keeps the name, callsign and team (#1382)', async ({ page, request }) => {
+  const stamp = Date.now() % 1000000
+  const owner = `owner.p01.${stamp}@example.com`
+  await signIn(page, owner, 'plan-owner-password')
+  await expect(page.getByRole('heading', { name: 'Account made' })).toBeVisible()
+  await page.getByLabel('Name').fill('Rhea Stone')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page).not.toHaveURL(/welcome/)
+  const made = await page.evaluate(async (side) => {
+    const h = { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}`, 'Content-Type': 'application/json' }
+    const ok = async (r: Promise<Response>, what: string) => {
+      const x = await r
+      if (!x.ok) throw new Error(`${what}: ${x.status} ${await x.text()}`)
+      return x
+    }
+    const plan = (await (await ok(fetch('/plan/api/plans', { method: 'POST', headers: h, body: JSON.stringify({ eventName: 'OP: P01 CHECK', sideName: side }) }), 'plan')).json()) as { id: string }
+    const link = (await (await ok(fetch(`/plan/api/plans/${plan.id}/recruiting/link`, { method: 'POST', headers: h }), 'link')).json()) as { slug: string }
+    await ok(fetch(`/plan/api/plans/${plan.id}/recruiting/settings`, { method: 'PATCH', headers: h, body: JSON.stringify({ approveOffListJoins: false }) }), 'settings')
+    return { planId: plan.id, slug: link.slug }
+  }, `Task Force Foxtrot ${stamp}`)
+
+  // The player: signed out, a new email, the P01 form, then the code.
+  const player = `wolf.foxtrot.${stamp}@example.com`
+  const callsign = `WFOX${stamp}`
+  await page.evaluate(() => { window.localStorage.clear(); window.sessionStorage.clear() })
+  await page.goto(`/plan/join/${made.slug}`)
+  await expect(page.getByTestId('join-form-fields')).toBeVisible()
+  await page.getByLabel('Email').fill(player)
+  await page.getByLabel('Password', { exact: true }).fill('player-password-10')
+  await page.getByLabel(/^Name/).fill('Wolf Foxtrot')
+  await page.getByLabel(/^Callsign/).fill(callsign)
+  await page.getByLabel(/^Team/).fill('Foxtrot Rangers')
+  await page.getByRole('button', { name: 'Continue: confirm my email' }).click()
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+  let code = ''
+  await expect(async () => {
+    const mails = await (await request.get(`/plan/api/dev/outbox?to=${encodeURIComponent(player)}`)).json()
+    code = (mails[0]?.text.match(/(\d{3}) (\d{3})/) ?? []).slice(1).join('')
+    expect(code).toHaveLength(6)
+  }).toPass()
+  await page.getByLabel('Digit 1').click()
+  await page.keyboard.insertText(code)
+  await page.getByRole('button', { name: 'Confirm' }).click()
+  await expect(page.getByRole('heading', { name: 'Email confirmed' })).toBeVisible()
+
+  // The leader's view: the row has what the player typed.
+  await page.evaluate(() => { window.localStorage.clear(); window.sessionStorage.clear() })
+  await signIn(page, owner, 'plan-owner-password')
+  const row = await page.evaluate(async ({ id, email }) => {
+    const h = { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}` }
+    const r = (await (await fetch(`/plan/api/plans/${id}/roster?perPage=200`, { headers: h })).json()) as {
+      players: { email: string | null; name: string; callsign: string | null; team: string | null }[]
+    }
+    return r.players.find((p) => p.email === email) ?? null
+  }, { id: made.planId, email: player })
+  expect(row, 'the player is on the roster').not.toBeNull()
+  expect(row).toMatchObject({ name: 'Wolf Foxtrot', callsign, team: 'Foxtrot Rangers' })
+  await page.goto(`/plan/plans/${made.planId}/roster`)
+  await expect(page.getByText(callsign).first()).toBeVisible()
+  await expect(page.getByText('Wolf Foxtrot').first()).toBeVisible()
+})

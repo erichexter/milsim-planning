@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { enter } from '../lib/tracking'
 import { post } from '../lib/api'
+import { keepJoinDetails } from '../lib/joinDetails'
 
 type Props = {
   slug: string
@@ -45,13 +46,17 @@ export function JoinForm({ slug, sideName, isOpen, invitedBy }: Props) {
       /* The join is attempted straight away, so a returning player who is already confirmed
          lands on their side without a second screen. An unconfirmed account is refused here
          by the #990 gate, which is what sends them to confirm their email. */
+      const details = { name: name.trim(), callsign: callsign.trim(), team: team.trim() }
       try {
-        await post(`/join/${slug}`, { name: name.trim(), callsign: callsign.trim(), team: team.trim() })
+        await post(`/join/${slug}`, details)
         navigate(`/plans`)
         return
       } catch {
         /* Not an error a player should read. The usual reason is an address that is not
-           confirmed yet, and the next screen is the one that fixes it. */
+           confirmed yet, and the next screen is the one that fixes it. That screen finishes the
+           join, so it needs what was typed here (#1382): without it the row got the email as the
+           name and no callsign. */
+        keepJoinDetails(slug, details)
         navigate(`/confirm-email?join=${encodeURIComponent(slug)}`)
         return
       }
