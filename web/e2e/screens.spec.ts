@@ -290,10 +290,13 @@ async function giveRavenACheck(page: Page): Promise<string | null> {
       await fetch(`${base}/map/tile-test`, { method: 'POST', headers: h })
     }
     const plan = (await (await fetch(base, { headers: h })).json()) as Record<string, unknown>
+    /* No fixed fallback date (#1388): a fixed day passes, and then the shot shows an event that is over.
+     * The seed puts the event 9 days out, so a missing date gets the same distance. */
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
     if (!plan.startsAtTime || !plan.endsAtTime || !plan.timeZone)
       await fetch(base, {
         method: 'PUT', headers: h,
-        body: JSON.stringify({ ...plan, startsOn: plan.startsOn ?? '2026-12-12', endsOn: plan.endsOn ?? '2026-12-13', startsAtTime: '09:00', endsAtTime: '13:00', timeZone: 'America/Chicago' }),
+        body: JSON.stringify({ ...plan, startsOn: plan.startsOn ?? day(9), endsOn: plan.endsOn ?? day(10), startsAtTime: '09:00', endsAtTime: '13:00', timeZone: 'America/Chicago' }),
       })
     return id
   })
