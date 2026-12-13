@@ -2,7 +2,6 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Microsoft.Extensions.Time.Testing;
 
 namespace MilsimPlanning.Api.Tests.Send;
 
@@ -79,7 +78,7 @@ public sealed class FakeTrackingGame
     /// by the calendar day it runs on. <see cref="FakeTrackingApiServer"/> sets the host's test clock here, so the fake and
     /// Planning share one "now". On its own the fake starts at the same instant as <c>PlanningApiFactory.Clock</c>.
     /// </summary>
-    public TimeProvider Clock { get; set; } = new FakeTimeProvider(FakeTrackingApiServer.TestEpoch);
+    public TimeProvider Clock { get; set; } = new FixedClock(FakeTrackingApiServer.TestEpoch);
 
     public static readonly string[] Roles = ["Soldier", "SquadLeader", "PlatoonLeader", "FactionLeader", "Marshal"];
 

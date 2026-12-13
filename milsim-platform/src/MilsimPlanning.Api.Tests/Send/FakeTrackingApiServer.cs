@@ -4,11 +4,20 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Time.Testing;
 using MilsimPlanning.Api.Auth;
 using MilsimPlanning.Api.Send;
 
 namespace MilsimPlanning.Api.Tests.Send;
+
+/// <summary>
+/// A clock that stays at one instant: the fakes' "now" until a host hands them its test clock (#1392). Plain BCL
+/// <see cref="TimeProvider"/>, because these files are compiled into the contract test project too, which has no
+/// FakeTimeProvider package.
+/// </summary>
+public sealed class FixedClock(DateTimeOffset at) : TimeProvider
+{
+    public override DateTimeOffset GetUtcNow() => at;
+}
 
 /// <summary>One request the fake saw.</summary>
 public sealed record SeenRequest(string Method, string PathAndQuery, string? Authorization, string? Body, string? ContentType);
@@ -150,7 +159,7 @@ public sealed class FakeTrackingTokens
     public int Limit { get; set; } = 50;
 
     /// <summary>The fake's "now", for the made and revoked times (#1392). The server sets the host's test clock here.</summary>
-    public TimeProvider Clock { get; set; } = new FakeTimeProvider(FakeTrackingApiServer.TestEpoch);
+    public TimeProvider Clock { get; set; } = new FixedClock(FakeTrackingApiServer.TestEpoch);
 
     /// <summary>Tracking answers 401, as it would for a session that has run out.</summary>
     public bool SessionExpired { get; set; }
