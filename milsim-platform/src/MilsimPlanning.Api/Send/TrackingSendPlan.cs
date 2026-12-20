@@ -9,7 +9,16 @@ namespace MilsimPlanning.Api.Send;
 /// </summary>
 public static class TrackingSendPlan
 {
-    public const string FirstOrderText = "Download the event map before you drive out.";
+    public const string FirstOrderLead = "Download the event map before you drive out.";
+
+    /// <summary>
+    /// The first order (#1060, T7): the lead line, then the help page that shows how to download the map.
+    /// An order is plain text in Tracking, so the link is the full URL, after a space: one line, as every
+    /// other order is, so a phone that shows one line per order still shows the address. With no help URL
+    /// (no public base configured) the order is the lead line alone, as before. At most 1000 characters.
+    /// </summary>
+    public static string FirstOrderText(string helpUrl) =>
+        string.IsNullOrEmpty(helpUrl) ? FirstOrderLead : $"{FirstOrderLead} Help page: {helpUrl}";
 
     /// <summary>"OP: KESTREL RIDGE · Raven": the game's name in Tracking, the same words as G01's preview. At most 120 characters.</summary>
     public static string GameName(string eventName, string shortName)
@@ -38,6 +47,17 @@ public static class TrackingSendPlan
             return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(local, zone), TimeSpan.Zero);
         }
         catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException) { return null; }
+    }
+
+    /// <summary>
+    /// The end as Tracking wants it (T2), by the same rule as <see cref="StartUtc"/>. Null when the end is not
+    /// set, the zone is unknown, or it is not after <paramref name="start"/>: Tracking answers 400
+    /// <c>endsBeforeStart</c> for that, and a wrong end time must never stop a send that works without one.
+    /// </summary>
+    public static DateTimeOffset? EndUtc(DateOnly? endsOn, TimeOnly? at, string? ianaZone, DateTimeOffset? start)
+    {
+        DateTimeOffset? end = StartUtc(endsOn, at, ianaZone);
+        return end is { } e && start is { } s && e > s ? e : null;
     }
 
     /// <summary>A person's Planning role as the role Tracking gives them. Above Soldier only for a confirmed email (Q18).</summary>
@@ -110,7 +130,11 @@ public static class TrackingSendPlan
     public sealed record RosterMerge(IReadOnlyList<TrackingRosterRow> ToSend, IReadOnlyList<TrackingRosterRow> All,
         int Added, int Updated, int Unchanged, int OwnerSkipped, int KeptHigherRole, int OnlyInTracking, int RevokedSkipped = 0);
 
-    public static RosterMerge MergeRoster(IReadOnlyList<TrackingRosterRow> rows, IReadOnlyList<TrackingMember> members, uint? ownerWireId)
+    /// <summary>True for Faction leader and above: the role a co-leader must have in Tracking.</summary>
+    public static bool AtLeastFactionLeader(string role) => Rank(role) >= Rank("FactionLeader");
+
+    public static RosterMerge MergeRoster(IReadOnlyList<TrackingRosterRow> rows, IReadOnlyList<TrackingMember> members, uint? ownerWireId,
+        bool keepNameAndUnitOnHigherRole = false)
     {
         Dictionary<string, TrackingMember> byEmail = members.Where(m => !string.IsNullOrEmpty(m.Email))
             .GroupBy(m => m.Email!.Trim().ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First());
@@ -125,7 +149,11 @@ public static class TrackingSendPlan
             if (!byEmail.TryGetValue(key, out TrackingMember? m)) { toSend.Add(row); all.Add(row); added++; continue; }
             if (ownerWireId is { } o && m.WireId == o) { owner++; continue; }
             if (m.Revoked) { revoked++; continue; }   // never un-revoke: the import would put them back
-            TrackingRosterRow final = Rank(m.Role) > Rank(row.Role) ? row with { Role = m.Role } : row;
+            // A co-leader is not a roster row: a higher role in Tracking comes with its own callsign and unit, which stay too (#1269).
+            bool higher = keepNameAndUnitOnHigherRole ? Rank(m.Role) >= Rank(row.Role) : Rank(m.Role) > Rank(row.Role);
+            TrackingRosterRow final = higher
+                ? (keepNameAndUnitOnHigherRole ? row with { Role = m.Role, Callsign = m.Callsign, Unit = m.Unit } : row with { Role = m.Role })
+                : row;
             if (!string.Equals(final.Role, row.Role, StringComparison.OrdinalIgnoreCase)) kept++;
             all.Add(final);
             bool same1 = string.Equals(m.Callsign, final.Callsign, StringComparison.OrdinalIgnoreCase)

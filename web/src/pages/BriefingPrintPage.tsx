@@ -13,7 +13,9 @@ import { Markdown } from '@/lib/markdown'
  *
  * <b>Who sees what.</b> It reads the same two endpoints as the player view, and those endpoints filter by
  * role (the leaders' annex goes only to a squad leader or above). This page has no second filter and no
- * "print everything" mode, so a PDF made by a player never holds a leaders-only section. Only PUBLISHED
+ * "print everything" mode, so a PDF made by a player never holds a leaders-only section. A staff reader gets
+ * every published section from that endpoint, so the page itself prints only the sections for "everyone":
+ * the sheet goes to the whole side, and a co-leaders' annex on it would go with it (#1248). Only PUBLISHED
  * text is printed, and it asks for `?view=published`: the plain list gives STAFF their draft text and draft
  * audience, so a leader who printed from it would hand out unpublished text.
  *
@@ -60,8 +62,12 @@ export function BriefingPrintPage() {
   }
   if (!sections.data || radio.isPending || me.isPending) return frame(<div className="h-40" aria-busy="true" />)
 
-  // A draft is not the briefing: print what the readers have.
-  const list = sections.data.filter((s) => s.publishedAt !== null)
+  // A draft is not the briefing: print what the readers have. And only the sections meant for the whole
+  // side: the sheet is the announcement attachment, so a leaders' or co-leaders' section on it would go to
+  // every player (M2, #1248). Staff are given those sections by the reader view, so the filter is here.
+  const published = sections.data.filter((s) => s.publishedAt !== null)
+  const list = published.filter((s) => s.audience === 'everyone')
+  const leftOut = published.length - list.length
   const nets = radio.data?.nets ?? []
   const assignment = me.data
   const printed = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
@@ -95,6 +101,12 @@ export function BriefingPrintPage() {
         <p className="brief-for">
           Briefing for {f.sideName} (BLUFOR){unit ? ` · ${unit}` : ''}
         </p>
+
+        {leftOut > 0 && (
+          <p className="brief-warn" data-print-hide data-testid="brief-left-out">
+            {leftOut === 1 ? '1 section is' : `${leftOut} sections are`} for leaders only, so this sheet leaves {leftOut === 1 ? 'it' : 'them'} out. Read {leftOut === 1 ? 'it' : 'them'} in the briefing.
+          </p>
+        )}
 
         {list.length === 0 && <p className="brief-warn" data-testid="brief-empty">Your leaders have not published the briefing yet. Nothing prints until they do.</p>}
 

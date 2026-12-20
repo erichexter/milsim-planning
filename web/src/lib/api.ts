@@ -357,7 +357,10 @@ export interface UnitPlayer {
   name: string
   callsign: string | null
   teamAffiliation: string | null
+  /** The free-text label ("XO", "Medic"). It gives no rights. */
   role: string | null
+  /** The real unit role (#1247). It is what gives leader rights, so the badges read this and not the label. */
+  unitRole?: 'Player' | 'SquadLeader' | 'PlatoonLeader'
 }
 export interface UnitSquad {
   id: string
@@ -503,7 +506,7 @@ export interface MyJoinState {
   sideName: string
   shortName: string | null
   eventName: string
-  status: 'none' | 'OnTheSide' | 'WaitingForApproval' | 'Waitlisted' | 'Offered' | 'Lapsed'
+  status: 'none' | 'OnTheSide' | 'WaitingForApproval' | 'Waitlisted' | 'Offered' | 'Lapsed' | 'Declined'
   linkIsOpen: boolean
   linkClosedAt: string | null
   sideIsFull: boolean
@@ -532,6 +535,8 @@ export interface RecruitingView {
      a day, and "we are recruiting" tells nobody which game. */
   eventName: string | null
   startsOn: string | null
+  /** True when the close time comes from the event dates, so it moves when they move. */
+  closesFollowsEvent?: boolean
 }
 
 // ── Faction overview (E01/E02, #1009) ──────────────────────────────────────────
@@ -565,7 +570,8 @@ export interface OverviewCounts {
 }
 
 export interface OverviewLeader {
-  accountId: string
+  /** Absent in the player shell (#1245): a plain player does not get account ids. */
+  accountId?: string
   name: string
   callsign: string | null
   roleLabel: string
@@ -720,12 +726,18 @@ export interface SendJobView {
   /** The caller started it. Only the sender may retry: the send runs as them. */
   mine: boolean
   canRetry: boolean
+  /** 'send' is the first send; 'update' is "Send changes" after it (#1290). The words differ: an update has no invite or first order waiting. */
+  kind: 'send' | 'update'
+  /** A stopped update the caller (its sender or the faction leader) may drop. */
+  canDrop: boolean
   senderName: string
   error: string | null
   steps: SendStepView[]
   log: { at: string; text: string }[]
   createdAt: string
   finishedAt: string | null
+  /** Players who have their email. The last part can stop after some mails went out (#1274). */
+  emailed: number
 }
 
 /** G03 (#1056): the side in Tracking. Only counts Tracking really has; `gameDay` is null before game day. */
@@ -746,13 +758,17 @@ export interface TrackingStatusView {
   notConfirmed: number
   gameDay: { checkedIn: number; total: number } | null
   /** The code itself is never here: Tracking lists only a hint. */
-  walkUp: { hint: string | null; maxUses: number; uses: number; expiresAt: string; usable: boolean } | null
+  walkUp: { hint: string | null; joinUrl: string | null; maxUses: number; uses: number; expiresAt: string; usable: boolean } | null
   pending: { kind: 'schedule' | 'roster' | 'units' | 'map' | 'briefing'; count: number }[]
   players: { playerId: string; name: string; callsign: string | null; email: 'sent' | 'failed'; emailedAt: string | null }[]
   /** Who runs Tracking on this side (#1207). */
   runners: TrackingRunnersSetting
   /** Squads with a tracker. Null when every player runs Tracking: those sides keep the per-player counts. */
   coverage: TrackingCoverage | null
+  /** True after a withdraw. The game has ended, so "Review and send" is hidden and the server refuses an update (M1d M1, #1289). */
+  planEnded?: boolean
+  /** The game in Tracking, for "Open in Tracking" (#1372). Null before the send. */
+  trackingEventId?: string | null
 }
 
 export type TrackingRunnersSetting = 'everyPlayer' | 'onePerSquad' | 'leadersOnly'
@@ -777,6 +793,8 @@ export interface TrackingCoverage {
 export interface TrackingRunnersView {
   setting: TrackingRunnersSetting
   marked: { playerId: string; name: string; callsign: string | null; squad: string | null }[]
+  /** Squads and the confirmed people a leader can mark in each (G01 "mark a tracker"). Null when every player runs Tracking. */
+  coverage: TrackingCoverage | null
 }
 
 /** G05 (#1069). Before game day `gameDay` is false and there are no rows and no counts (null, not zero). */
@@ -787,6 +805,8 @@ export interface GameDayRow {
   callsign: string
   unit: string | null
   state: 'noAccount' | 'notCheckedIn' | 'checkedIn'
+  /** T4 (path B): when a marshal marked the player at the gate. Null unless Tracking's /meta lists members.gateScan. */
+  gateScannedAt?: string | null
 }
 export interface GameDayView {
   sent: boolean
@@ -807,6 +827,11 @@ export interface GameDayView {
   runners: TrackingRunnersSetting
   /** Squads with a tracker in the game. Null when every player runs Tracking (then `rows` is the list). */
   coverage: TrackingCoverage | null
+  /** True only when Tracking's /meta lists members.gateScan. Then the page shows who passed the gate. */
+  gateScan?: boolean
+  throughGate?: number | null
+  /** The game in Tracking, for "Open in Tracking" (#1372). Null before the send. */
+  trackingEventId?: string | null
 }
 
 /** One line of G06's list (#1064). `sendable` is false for a change Tracking cannot take yet: shown greyed, not counted. */
@@ -899,6 +924,15 @@ export interface WithdrawView {
   deleteBlockedReason: string | null
   subject: string
   message: string
+  /** When Planning deletes this ended plan (#1128): 12 months after its end date, or after the last Keep. Null with no dates. */
+  deletesAt?: string | null
+  /** The server offers Keep from the warning on (#1128). */
+  keepOffered?: boolean
+}
+
+/** `POST /plans/:id/keep` (#1128): the new deletion date. */
+export interface KeepResult {
+  deletesAt: string | null
 }
 
 export interface WithdrawResult {
@@ -909,3 +943,80 @@ export interface WithdrawResult {
   emailProblem: string | null
   tokensQueued: number
 }
+
+/** The field page, K00 (#1087). */
+export type FieldRole = 'owner' | 'staff'
+export interface MyField { id: string; name: string; location: string | null; role: FieldRole }
+export interface FieldStaffRow { accountId: string; name: string; role: FieldRole }
+export interface FieldEvent {
+  planId: string
+  eventName: string
+  startsOn: string | null
+  status: 'draft' | 'signUpOpen' | 'inTracking' | 'ended'
+  players: number
+  cap: number | null
+  canOpen: boolean
+  /** The field event of two sides (#1088). The line opens its event page, K02 (#1089). */
+  eventId?: string | null
+}
+export interface FieldView {
+  id: string
+  name: string
+  location: string | null
+  role: FieldRole
+  map: { boundary: { coordinates: [number, number][][] }; points: number; basemap: string } | null
+  fpsLimits: string | null
+  eyeProtection: string | null
+  waiverUrl: string | null
+  staff: FieldStaffRow[]
+  events: FieldEvent[]
+}
+
+/** K01 (#1088): last year's event, as "Copy last year's event" lists it. Times are "HH:mm:ss". */
+export interface FieldEventSource {
+  id: string
+  name: string
+  startsOn: string
+  startsAtTime: string | null
+  endsAtTime: string | null
+  timeZone: string | null
+  players: number
+  sides: { name: string; cap: number | null }[]
+  questions: string[]
+  suggestedName: string
+}
+export interface FieldEventMade { id: string; name: string; planIds: string[]; emailPastPlayersOnPublish: boolean }
+
+/** K02, the event page (#1089). Counts only: each side's own pages hold the text. */
+export type SideSendState = 'notSent' | 'scheduled' | 'sending' | 'stopped' | 'inTracking'
+export interface EventSide {
+  planId: string
+  name: string
+  color: string | null
+  cap: number | null
+  players: number
+  notInSquad: number
+  send: SideSendState
+  squads: { id: string; name: string; players: number }[]
+}
+export interface FieldEventPage {
+  id: string
+  fieldId: string | null
+  fieldName: string | null
+  name: string
+  startsOn: string
+  startsAtTime: string | null
+  endsAtTime: string | null
+  timeZone: string | null
+  copiedFrom: string | null
+  imported: number
+  walkUpsLastYear: number | null
+  friendGroups: number
+  sides: EventSide[]
+  briefing: { sections: number; published: number; copied: boolean }
+  map: { hasAo: boolean; points: number }
+  radioNets: number
+  /** When the organizer published sign-up (K03), or null: the sign-up page is a 404 until then. */
+  signUpPublishedAt: string | null
+}
+export interface BalanceDone { event: FieldEventPage; groups: number; moved: number; pairs: boolean }

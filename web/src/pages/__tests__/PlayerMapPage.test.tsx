@@ -62,8 +62,10 @@ describe('MP3: the player map view (#1030)', () => {
   it('tells a player to open Safari or Chrome only inside an in-app browser', async () => {
     stub()
     renderAt('/plans/p1/map/player', { overview: { ...DEFAULT_OVERVIEW, myRole: 'player' } })
-    expect(await screen.findByTestId('files-note')).toHaveTextContent('Files for Tracking also open offline there.')
+    expect(await screen.findByTestId('files-note')).toHaveTextContent('Tap a file to save it to this device.')
     expect(screen.getByTestId('files-note')).not.toHaveTextContent('Safari')
+    // The send never reads map files, so the page must not promise them offline in Tracking (M7, #1248).
+    expect(screen.getByTestId('player-map')).not.toHaveTextContent(/open offline there/i)
   })
 
   it('shows the Safari or Chrome hint in Facebook’s browser', async () => {
@@ -71,6 +73,14 @@ describe('MP3: the player map view (#1030)', () => {
     stub()
     renderAt('/plans/p1/map/player', { overview: { ...DEFAULT_OVERVIEW, myRole: 'player' } })
     expect(await screen.findByTestId('files-note')).toHaveTextContent('In Facebook’s browser, tap ⋯ › Open in Safari or Chrome to save one.')
+  })
+
+  it('marks a leaders-only file for the squad leader who can see it (#1248)', async () => {
+    // The API sends these to squad leaders and up only; MapResourceTests proves a plain player never gets one.
+    stub([{ ...FILES[0], leadersOnly: true }, FILES[1]])
+    renderAt('/plans/p1/map/player', { overview: { ...DEFAULT_OVERVIEW, myRole: 'squadLeader' } })
+    expect(await screen.findByText('PDF · Leaders only')).toBeInTheDocument()
+    expect(screen.getByText('KMZ · for Google Earth')).toBeInTheDocument()
   })
 
   it('says the side is in Tracking once it is sent', async () => {

@@ -46,7 +46,15 @@ public class PostgreSqlFixture : IAsyncLifetime
             if (_server is null)
             {
                 // Never a fixed port: this runs on a box that shares itself with live services.
-                PostgreSqlContainer created = new PostgreSqlBuilder("postgres:17-alpine").Build();
+                // Data in RAM (tmpfs), not a Docker volume: the box's Docker volumes live on a slow RAID shared with
+                // live services, and every killed CI job left one orphaned volume behind (1,576 in 5 days, 2026-12-08).
+                // max_connections 300: every test class has its own connection pool on this one shared server, and on
+                // a 24-core box xUnit runs enough classes at once to pass Postgres's default 100 ("53300: sorry, too
+                // many clients already", 2026-12-08 Alienware pilot: 6-17 failures per run; 0 with 300).
+                PostgreSqlContainer created = new PostgreSqlBuilder("postgres:17-alpine")
+                    .WithTmpfsMount("/var/lib/postgresql/data")
+                    .WithCommand("-c", "max_connections=300")
+                    .Build();
                 await created.StartAsync();
                 _server = created;
             }
@@ -77,6 +85,10 @@ public class PostgreSqlFixture : IAsyncLifetime
         ConnectionString = new NpgsqlConnectionStringBuilder(server.GetConnectionString())
         {
             Database = _database,
+            // 60 s, not Npgsql's 15 s. The CI runners share wolf-prime with airsoft-app's Android Gradle builds;
+            // at load ~21 on 20 cores (2026-12-07) whole runs failed with hundreds of NpgsqlTimeout opens and
+            // passed on a re-run with no change. A slow open is not a bug this suite tests for.
+            Timeout = 60,
         }.ConnectionString;
     }
 

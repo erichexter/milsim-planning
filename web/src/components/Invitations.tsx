@@ -78,7 +78,7 @@ export function Invitations() {
             <li key={invite.eventPlayerId}>
               <Card className="flex flex-col gap-4 p-4 md:flex-row md:items-center md:p-5">
                 <span
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] bg-invite-bg text-invite-fg"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-note bg-invite-bg text-invite-fg"
                   aria-hidden
                 >
                   <Mail size={18} />

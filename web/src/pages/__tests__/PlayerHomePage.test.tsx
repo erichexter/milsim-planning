@@ -53,7 +53,7 @@ describe('P05/P06: My assignment (#1037)', () => {
     const squad = screen.getByTestId('squad')
     expect(within(squad).getAllByRole('listitem')).toHaveLength(2)
     expect(within(squad).getByText('asked to move')).toBeInTheDocument()
-    expect(within(screen.getByTestId('nets')).getAllByRole('row')).toHaveLength(2)
+    expect(within(screen.getByTestId('nets')).getAllByRole('listitem')).toHaveLength(2)
     expect(screen.getByText('Gate moves to 06:30 Saturday')).toBeInTheDocument()
     expect(screen.getByText(/When BARON sends Raven to BLUFOR Tracking/)).toBeInTheDocument()
   })
@@ -84,5 +84,16 @@ describe('P05/P06: My assignment (#1037)', () => {
   it('says so to somebody with no place on the side', async () => {
     mount(HOME, { [`GET ${API}/my-home`]: () => json({ error: 'x', reason: 'notOnRoster' }, 404) })
     expect(await screen.findByText('You do not have a place on this side.')).toBeInTheDocument()
+  })
+})
+
+describe('P05: the player page carries the app links too (#1385)', () => {
+  it('shows "Get BLUFOR Tracking" with the server links', async () => {
+    ;(await import('@/lib/storeLinks')).resetStoreLinks()
+    mount(HOME, { 'GET /plan/api/store-links': () => json({ appStore: 'https://apps.apple.com/app/x', playStore: 'https://play.google.com/store/apps/details?id=x' }) })
+    const card = await screen.findByTestId('get-tracking')
+    expect(within(card).getByRole('link', { name: 'App Store' })).toHaveAttribute('href', 'https://apps.apple.com/app/x')
+    expect(within(card).getByRole('link', { name: 'Google Play' })).toHaveAttribute('href', 'https://play.google.com/store/apps/details?id=x')
+    expect(card).toHaveTextContent('when BARON sends Raven')
   })
 })

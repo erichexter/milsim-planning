@@ -23,6 +23,29 @@ public static class TrackingUnitLabels
     public static string Label(string platoon, string? squad) =>
         string.IsNullOrWhiteSpace(squad) ? platoon.Trim() : $"{platoon.Trim()}{Separator}{squad.Trim()}";
 
+    /// <summary>
+    /// THE UNIT A MEMBER IS IN NOW (#1287). Tracking's field-move route sets only the unit id. The <c>unit</c> text stays
+    /// as the last roster import wrote it, so it is stale after a move. Build the label from the id and the unit list
+    /// (parent name and own name, as <see cref="Label"/> does). A member with no id, or an id not in the list, keeps the text.
+    /// </summary>
+    public static IReadOnlyList<TrackingMember> Resolve(IReadOnlyList<TrackingMember> roster, IReadOnlyList<TrackingUnit> units)
+    {
+        Dictionary<uint, TrackingUnit> byWire = units.GroupBy(u => u.WireId).ToDictionary(g => g.Key, g => g.First());
+        string? LabelOf(uint wire)
+        {
+            if (!byWire.TryGetValue(wire, out TrackingUnit? u)) return null;
+            return u.ParentUnitWireId is { } pw && byWire.TryGetValue(pw, out TrackingUnit? parent) ? Label(parent.Name, u.Name) : Label(u.Name, null);
+        }
+        return [.. roster.Select(m => m.UnitWireId is { } w && LabelOf(w) is { } label ? m with { Unit = label } : m)];
+    }
+
+    /// <summary>Tracking's roster with each member's unit built from the unit id (see <see cref="Resolve"/>).</summary>
+    public static async Task<IReadOnlyList<TrackingMember>> ReadRosterAsync(ITrackingApi tracking, TrackingToken token, Guid eventId, CancellationToken ct)
+    {
+        IReadOnlyList<TrackingMember> roster = await tracking.GetRosterAsync(token, eventId, ct);
+        return Resolve(roster, await tracking.ListUnitsAsync(token, eventId, ct));
+    }
+
     /// <summary>Every label of the side that Tracking would fail on, or merge, in the order given.</summary>
     public static IReadOnlyList<UnitLabelProblem> Problems(IEnumerable<(string Platoon, IReadOnlyList<string> Squads)> platoons)
     {

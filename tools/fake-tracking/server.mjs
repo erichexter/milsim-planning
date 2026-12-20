@@ -11,6 +11,7 @@
 import { createServer } from 'node:http'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { gameMembers } from './game.mjs'
 
 const PORT = Number(process.env.PORT ?? 7199)
 const ACCESS_SECONDS = Number(process.env.ACCESS_SECONDS ?? 3600)
@@ -162,22 +163,23 @@ createServer(async (req, res) => {
   const GAME = 'e5e5e5e5-0000-4000-8000-00000000a105'
   if (req.method === 'GET' && path === `/events/${GAME}`) {
     if (!caller(req)) return json(res, 401, {})
-    const m = (wireId, email, callsign, checkedIn) => ({
-      wireId, email, emailHidden: false, callsign, unit: null, kind: 'Player', unitWireId: null, role: 'Player', platoonColor: null,
-      keyed: true, revoked: false, canSign: true, signedUp: true, checkedIn, keyIssuedAt: null, invitedAt: null,
-    })
     return json(res, 200, {
       id: GAME, wireId: 1, name: 'OP: DEV GAME DAY', location: null, startsAt: new Date().toISOString(), state: 'Live',
       session: { index: 0, count: 1, clockRunning: false },
-      members: [
-        m(10, 'dana.ruiz@example.com', 'VIPER', true), m(11, 'ed.cole@example.com', 'SHADE', true),
-        m(12, 'mia.cruz@example.com', 'JUNO', true), m(13, 'ray.wu@example.com', 'ORCA', false),
-      ],
+      members: gameMembers(),
       boundary: null,
       grid: { mode: 'Off', cellMeters: 1000, originLatE7: null, originLonE7: null, labelPlacement: 'Center', labelSize: 'Medium', lineWidthPx: 1, lineOpacityPct: 50, lineColor: '#ffffff' },
       basemap: null,
     })
   }
+  /* The field-move read (#1219): Planning's send review asks Tracking who is in which unit now. Without this route
+   * the read answered 404, the review had nothing to compare, and G06 could not show its amber row. */
+  if (req.method === 'GET' && path === `/events/${GAME}/roster`) return caller(req) ? json(res, 200, gameMembers()) : json(res, 401, {})
+  /* The unit list (#1309). Planning builds each member's unit label from the unit id and this list before it compares
+   * (TrackingUnitLabels.ReadRosterAsync). Without the route that read answered 404, the review said "Tracking did not
+   * answer", and G06 lost its amber row again. The fake's members carry their unit as text and no unit id, so an empty
+   * list leaves that text as it is. */
+  if (req.method === 'GET' && path === `/events/${GAME}/units`) return caller(req) ? json(res, 200, []) : json(res, 401, {})
   if (req.method === 'GET' && path === `/events/${GAME}/join-codes`) return caller(req) ? json(res, 200, []) : json(res, 401, {})
 
   json(res, 404, { error: 'Not found' })

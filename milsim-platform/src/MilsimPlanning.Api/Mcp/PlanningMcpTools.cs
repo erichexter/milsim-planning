@@ -241,7 +241,12 @@ public sealed partial class PlanningMcpTools(IHttpContextAccessor accessor)
                     preview = summary,
                     message = $"Nothing is stored yet. Confirming adds {s.NewPlayers} new players, updates " +
                               $"{s.UpdatesAndMergedRepeats}, and makes {s.PlacesToClaim} places to claim; {s.CallsignsToFix} " +
-                              "callsigns are marked to fix. Nobody is emailed. Show this to the person, then call import_roster " +
+                              "callsigns are marked to fix. " +
+                              (preview.AlreadyOnList.Count > 0
+                                  ? $"{preview.AlreadyOnList.Count} names are already on the list as open places and are skipped: " +
+                                    string.Join(", ", preview.AlreadyOnList) + ". To add them anyway, paste them on the web and choose Add them anyway. "
+                                  : string.Empty) +
+                              "Nobody is emailed. Show this to the person, then call import_roster " +
                               "again with the same arguments, apply=true and this confirmToken.",
                 };
             }
@@ -251,13 +256,16 @@ public sealed partial class PlanningMcpTools(IHttpContextAccessor accessor)
              * on a leader's behalf; it does not get to mail a few hundred strangers because a
              * default changed under it. */
             Import.ImportResult result = await Service<Import.ImportCommitService>()
-                .CommitAsync(planId, preview, emailInvites: false, ct: ct);
+                .CommitAsync(planId, preview, emailInvites: false, addAlreadyListed: false, ct: ct);
             return new
             {
                 status = "imported",
                 added = result.Added,
                 updated = result.Updated,
                 placesToClaim = result.PlacesToClaim,
+                /* NEVER SKIPPED SILENTLY (#1147). The assistant has no "Add them anyway" choice, so
+                 * it must say which names it left out, and the person can add them on the web. */
+                alreadyOnListSkipped = result.Skipped,
                 emailed = 0,
                 message = "Imported. Nobody was emailed. People claim the places to claim by name through the side's join " +
                           "link, from the Recruiting page.",
@@ -301,6 +309,9 @@ public sealed partial class PlanningMcpTools(IHttpContextAccessor accessor)
         newPlayers = p.Summary.NewPlayers,
         updates = p.Summary.UpdatesAndMergedRepeats,
         placesToClaim = p.Summary.PlacesToClaim,
+        /* Open places already on the side with these names (#1147). The commit skips them, and
+         * the person should see which ones before they confirm. */
+        alreadyOnList = p.AlreadyOnList,
         callsignsToFix = p.Summary.CallsignsToFix,
         errors = p.Summary.Errors,
         rowsRead = p.Summary.SourceRowCount,

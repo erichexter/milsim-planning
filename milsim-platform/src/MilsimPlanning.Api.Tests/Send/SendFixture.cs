@@ -19,6 +19,41 @@ public static class SendFixture
 {
     public const string Square = """{"type":"Polygon","coordinates":[[[-97.753,30.247],[-97.744,30.2462],[-97.7448,30.253],[-97.753,30.247]]]}""";
 
+    /// <summary>
+    /// Waits until no send job is Queued or Running, and throws if one never settles. A test that ends
+    /// with a live job leaves it for the next host on the same database to run (#1282).
+    /// </summary>
+    public static async Task SettleAsync(PlanningApiFactory f, TimeSpan limit)
+    {
+        DateTime until = DateTime.UtcNow + limit;
+        while (true)
+        {
+            int live = await f.DbAsync(db => db.SendJobs.CountAsync(j => j.State == SendJobState.Queued || j.State == SendJobState.Running));
+            if (live == 0) return;
+            if (DateTime.UtcNow > until) throw new TimeoutException($"{live} send job(s) were still live at the end of the test");
+            await Task.Delay(50);
+        }
+    }
+
+    /// <summary>
+    /// Settles every send, then disposes the host, and disposes it even when a send never settles. Every test
+    /// class that starts a send ends with this and not with a bare DisposeAsync (#1312), so no class can
+    /// leak a live job into the next host. <see cref="SendDrainGuardTests"/> fails a class that forgets.
+    /// </summary>
+    public static async Task DisposeSettledAsync(PlanningApiFactory f)
+    {
+        try { await SettleAsync(f, TimeSpan.FromSeconds(60)); }
+        finally { await f.DisposeAsync(); }
+    }
+
+    /// <summary>For <c>await using var cleanup = SendFixture.Drained(f);</c>: the same drain-then-dispose at the end of a test body.</summary>
+    public static IAsyncDisposable Drained(PlanningApiFactory f) => new DrainOnDispose(f);
+
+    private sealed class DrainOnDispose(PlanningApiFactory f) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => new(DisposeSettledAsync(f));
+    }
+
     public static async Task<ReadySide> ReadyAsync(PlanningApiFactory f, Person owner, Guid planId)
     {
         await f.DbAsync(async db =>
@@ -86,5 +121,23 @@ public static class SendFixture
         await Zone("Leaders zone", new { scope = "Leaders" });
 
         return new ReadySide(p1, viper, cobra, p2, p3, atlas, dana);
+    }
+
+    /// <summary>
+    /// Makes a roster row's email confirmed: an account that confirmed this address, bound to the row. The ready side leaves
+    /// Sam, Kai and Larry unconfirmed, as an import does. Tests about the player mail confirm them, because we mail
+    /// confirmed players only (M1c review M7).
+    /// </summary>
+    public static async Task ConfirmRowAsync(PlanningApiFactory f, Guid planId, string email)
+    {
+        await f.DbAsync(async db =>
+        {
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            var a = new Account { Id = Guid.NewGuid(), Email = email.ToLowerInvariant(), EmailConfirmedAt = now, EmailConfirmedFor = email.ToLowerInvariant(), CreatedAt = now, LastSeenAt = now };
+            db.Accounts.Add(a);
+            (await db.EventPlayers.SingleAsync(p => p.FactionPlanId == planId && p.Email == email.ToLowerInvariant())).AccountId = a.Id;
+            await db.SaveChangesAsync();
+            return 0;
+        });
     }
 }

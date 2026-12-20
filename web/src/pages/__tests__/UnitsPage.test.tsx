@@ -14,7 +14,7 @@ const ROUTE = '/plans/p1/units'
 const UNITS = 'GET /plan/api/plans/p1/units'
 
 const player = (id: string, callsign: string, name: string, team: string | null = null, role: string | null = null) =>
-  ({ id, callsign, name, teamAffiliation: team, role })
+  ({ id, callsign, name, teamAffiliation: team, role, unitRole: role === 'Squad leader' ? 'SquadLeader' : role === 'Platoon leader' ? 'PlatoonLeader' : 'Player' })
 
 const full = Array.from({ length: 10 }, (_, i) => player(`sab${i}`, `S${i}`, `Saber ${i}`))
 
@@ -60,7 +60,7 @@ type Call = { key: string; body: unknown }
  * and returns 204 for it. `overrides` replaces a handler by `METHOD /path` key, for a refusal response.
  * `calls` lets a test assert the move or edit reached the right endpoint with the right body.
  */
-function mount(overrides: Record<string, (init?: RequestInit) => Response> = {}) {
+function mount(overrides: Record<string, (init?: RequestInit) => Response> = {}, tree: unknown = TREE) {
   const calls: Call[] = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
     const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
@@ -71,7 +71,7 @@ function mount(overrides: Record<string, (init?: RequestInit) => Response> = {})
     if (method !== 'GET') calls.push({ key, body })
     if (overrides[key]) return overrides[key](init)
     if (key === 'GET /plan/api/account') return json(ACCOUNT)
-    if (key === UNITS) return json(TREE)
+    if (key === UNITS) return json(tree)
     if (method !== 'GET') return noContent()
     throw new Error(`Unexpected fetch: ${key}`)
   })
@@ -112,6 +112,32 @@ describe('Units builder H01 (#1020)', () => {
 
     const put = calls.find((c) => c.key === `PUT ${B}/players/bishop/squad`)
     expect(put?.body).toEqual({ squadId: 'viper' })
+  })
+
+  it('sets the real unit role from the row menu, and shows SL from it (#1247)', async () => {
+    const user = userEvent.setup()
+    const { calls } = mount()
+    await screen.findByTestId('units-page')
+
+    // DUKE is a squad leader by unitRole, so the badge shows it. The free-text label alone gives no badge.
+    expect(within(screen.getByTestId('player-duke')).getByText('SL')).toBeInTheDocument()
+    // m17: the row itself holds no select, so the name keeps its width. The select is in the row menu.
+    expect(screen.queryByTestId('unit-role-duke')).not.toBeInTheDocument()
+    await user.click(within(screen.getByTestId('player-duke')).getByTestId('move-duke'))
+    expect(within(screen.getByTestId('move-menu')).getByTestId('unit-role-duke')).toHaveValue('squadLeader')
+
+    await user.selectOptions(screen.getByTestId('unit-role-duke'), 'platoonLeader')
+    expect(calls.find((c) => c.key === `PATCH ${B}/players/duke/unit-role`)?.body).toEqual({ unitRole: 'platoonLeader' })
+  })
+
+  it('offers no unit role in the menu of a player who is not in a unit (#1247)', async () => {
+    const user = userEvent.setup()
+    mount()
+    await screen.findByTestId('units-page')
+    // A leader needs a unit. Control: the menu opens, and holds the move targets but no role select.
+    await user.click(within(screen.getByTestId('player-bishop')).getByTestId('move-bishop'))
+    expect(await screen.findByRole('menuitem', { name: '1-1 Viper' })).toBeInTheDocument()
+    expect(screen.queryByTestId('unit-role-bishop')).not.toBeInTheDocument()
   })
 
   it('refuses a full squad as a move target (disabled in the menu)', async () => {
@@ -205,6 +231,15 @@ describe('Units builder H01 (#1020)', () => {
       expect(sheet).toHaveTextContent('Kai Lund · not assigned · Bravo-6')
     })
 
+    it('sets the unit role from the sheet, because the row select is desktop only (#1247)', async () => {
+      const user = userEvent.setup()
+      const { calls } = mount()
+      const sheet = await openSheet(user, 'duke')
+      expect(within(sheet).getByTestId('sheet-unit-role')).toHaveValue('squadLeader')
+      await user.selectOptions(within(sheet).getByTestId('sheet-unit-role'), 'platoonLeader')
+      expect(calls.find((c) => c.key === `PATCH ${B}/players/duke/unit-role`)?.body).toEqual({ unitRole: 'platoonLeader' })
+    })
+
     it('shows each squad count, the club-mates it holds, and the word "full"', async () => {
       const user = userEvent.setup()
       mount()
@@ -262,6 +297,86 @@ describe('Units builder H01 (#1020)', () => {
       await user.click(within(sheet).getByRole('radio', { name: /Not assigned/ }))
       await user.click(within(sheet).getByTestId('sheet-confirm'))
       expect(calls.find((c) => c.key === `PUT ${B}/players/kite/platoon`)?.body).toEqual({ platoonId: null })
+    })
+  })
+
+  /* #1081, Review 2 Minor 24: a 300-player side has about 10 platoons. A full squad collapses to its
+   * header, and from three platoons a picker shows one platoon at a time. */
+  describe('a big side: full squads collapse, and a picker for 10 platoons (#1081)', () => {
+    it('collapses a full squad to its header, and one button shows its rows', async () => {
+      const user = userEvent.setup()
+      mount()
+      await screen.findByTestId('units-page')
+      // Control: a squad with places left shows its rows and has no toggle.
+      expect(screen.getByTestId('player-duke')).toBeInTheDocument()
+      expect(screen.queryByTestId('squad-toggle-viper')).not.toBeInTheDocument()
+
+      const toggle = screen.getByTestId('squad-toggle-saber')
+      expect(toggle).toHaveTextContent('Show 10 players')
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      expect(screen.queryByTestId('player-sab0')).not.toBeInTheDocument()
+      // The header still says "full" in words while the rows are hidden.
+      expect(screen.getByTestId('squad-full-saber')).toHaveTextContent('full')
+
+      await user.click(toggle)
+      expect(toggle).toHaveAttribute('aria-expanded', 'true')
+      expect(toggle).toHaveTextContent('Hide players')
+      for (let i = 0; i < 10; i++) expect(screen.getByTestId(`player-sab${i}`)).toBeInTheDocument()
+    })
+
+    it('shows no picker for two platoons, which fit side by side', async () => {
+      mount()
+      await screen.findByTestId('units-page')
+      expect(screen.getByTestId('platoon-plt1')).toBeInTheDocument()
+      expect(screen.queryByTestId('platoon-picker')).not.toBeInTheDocument()
+    })
+
+    const TEN = {
+      platoons: [
+        TREE.platoons[0],
+        ...Array.from({ length: 10 }, (_, i) => ({
+          id: `p${i}`,
+          name: `Platoon ${i + 1}`,
+          isCommandElement: false,
+          hqPlayers: [],
+          squads: [{ id: `p${i}s`, name: `${i + 1}-1`, players: i === 3 ? full : [] }],
+        })),
+      ],
+      unassignedPlayers: [],
+    }
+
+    it('lists all 10 platoons with their counts, and shows the one picked', async () => {
+      const user = userEvent.setup()
+      mount({}, TEN)
+      await screen.findByTestId('units-page')
+      const picker = screen.getByTestId('platoon-picker')
+      expect(within(picker).getByTestId('platoon-pick-all')).toHaveAttribute('aria-pressed', 'true')
+      expect(within(picker).getByTestId('platoon-pick-all')).toHaveTextContent('All platoons 10')
+      expect(within(picker).getByTestId('platoon-pick-p3')).toHaveTextContent('Platoon 4 10/10')
+      // "All platoons" shows each of the 10. A completeness guard: count them.
+      expect(screen.getAllByTestId(/^platoon-p\d$/)).toHaveLength(10)
+
+      await user.click(within(picker).getByTestId('platoon-pick-p7'))
+      expect(within(picker).getByTestId('platoon-pick-p7')).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getAllByTestId(/^platoon-p\d$/).map((e) => e.dataset.testid)).toEqual(['platoon-p7'])
+      // The command element stays in view: it is not a platoon to pick.
+      expect(screen.getByTestId('platoon-cmd')).toBeInTheDocument()
+
+      // The phone select drives the same choice.
+      await user.selectOptions(within(picker).getByTestId('platoon-pick-select'), 'p2')
+      expect(screen.getAllByTestId(/^platoon-p\d$/).map((e) => e.dataset.testid)).toEqual(['platoon-p2'])
+      await user.selectOptions(within(picker).getByTestId('platoon-pick-select'), 'all')
+      expect(screen.getAllByTestId(/^platoon-p\d$/)).toHaveLength(10)
+    })
+
+    it('keeps every squad reachable from Move to while one platoon is shown', async () => {
+      const user = userEvent.setup()
+      mount({}, { ...TEN, unassignedPlayers: [player('bishop', 'BISHOP', 'Kai Lund')] })
+      await screen.findByTestId('units-page')
+      await user.click(screen.getByTestId('platoon-pick-p0'))
+      await user.click(within(screen.getByTestId('player-bishop')).getByTestId('move-bishop'))
+      // 10-1 is in a platoon the page does not show now; the menu still offers it.
+      expect(await screen.findByRole('menuitem', { name: '10-1' })).toBeEnabled()
     })
   })
 

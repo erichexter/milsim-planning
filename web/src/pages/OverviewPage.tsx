@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
+import { useQuery } from '@tanstack/react-query'
 import {
   Activity,
   AlertTriangle,
@@ -17,8 +18,9 @@ import {
 } from 'lucide-react'
 import { Card } from '@/components/ui'
 import { usePlan } from '@/hooks/usePlan'
-import type { OverviewActivity, OverviewView, ReadinessRow } from '@/lib/api'
+import { get, type OverviewActivity, type OverviewView, type ReadinessRow, type SendJobView } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { HoldBanner, ScheduledSendCard } from './SendPage'
 
 /**
  * The faction overview (E01/E02, #1009): the facts banner, the four counts, the readiness panel, the
@@ -29,13 +31,24 @@ export function OverviewPage() {
   const view = usePlan()
   const f = view.facts
   const isStaff = view.myRole === 'owner' || view.myRole === 'coLeader'
+  // G02b (#1369): a scheduled or held send shows here too, not only on /send. Same query as the send page,
+  // so a change made in either place shows in both. Only staff can read the send.
+  const job = useQuery({
+    queryKey: ['send-job', view.planId],
+    queryFn: () => get<SendJobView | undefined>(`/plans/${view.planId}/send`).then((j) => j ?? null),
+    enabled: isStaff,
+    refetchInterval: (q) => (q.state.data?.state === 'scheduled' ? 30000 : false),
+  })
+  const scheduled = job.data?.state === 'scheduled' && job.data.schedule ? { job: job.data, schedule: job.data.schedule } : null
 
   return (
     <main data-testid="overview" className="mx-auto w-full max-w-[1120px] px-4 pb-16 pt-6 md:px-8 md:pt-8">
+      {scheduled && <HoldBanner planId={view.planId} schedule={scheduled.schedule} className="mb-5" />}
       <Header view={view} isStaff={isStaff} />
+      {scheduled && <ScheduledSendCard planId={view.planId} job={scheduled.job} schedule={scheduled.schedule} side={f.shortName} />}
       {isStaff && <FactsBanner view={view} />}
 
-      <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="mt-4 grid grid-cols-1 gap-3 min-[400px]:grid-cols-2 lg:grid-cols-4">
         <Stat label={`Signed up for ${f.shortName}`} value={view.counts.signedUp}
           foot={view.counts.cap !== null ? `of ${view.counts.cap} ${f.shortName} places (your cap)` : 'no cap set'}
           bar={view.counts.cap !== null ? view.counts.signedUp / view.counts.cap : null} testid="stat-signed-up" />
@@ -44,20 +57,21 @@ export function OverviewPage() {
           bar={view.counts.signedUp > 0 ? view.counts.inASquad / view.counts.signedUp : null} />
         <Stat label="Change requests" value={view.counts.changeRequestsWaiting}
           foot={view.counts.changeRequestsWaiting > 0 ? 'waiting for you' : 'none waiting'}
+          to={`/plans/${view.planId}/change-requests`}
           footTone={view.counts.changeRequestsWaiting > 0 ? 'warn' : undefined} />
         <Stat label="Days to the event" value={view.counts.daysToEvent ?? '—'}
           foot={eventFoot(f)} />
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_340px]">
-        <Readiness view={view} />
+      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[1fr_340px] [&>*]:min-w-0">
+        <Readiness view={view} isStaff={isStaff} scheduled={scheduled !== null} />
         <div className="flex flex-col gap-4">
           <Leaders view={view} isStaff={isStaff} />
           <RecentActivity items={view.activity} />
         </div>
       </div>
 
-      <p className="mt-4 flex items-start gap-2 rounded-[10px] border border-info-line bg-info-bg px-3.5 py-2.5 text-[13px] text-fg lg:hidden">
+      <p className="mt-4 flex items-start gap-2 rounded-note border border-info-line bg-info-bg px-3.5 py-2.5 text-[13px] text-fg lg:hidden">
         <Activity size={15} aria-hidden className="mt-px shrink-0 text-link" />
         Sending and the map editor need a computer; you can move players here.
       </p>
@@ -76,11 +90,11 @@ function Header({ view, isStaff }: { view: OverviewView; isStaff: boolean }) {
         <p className="mt-1 text-[13px] text-muted">{subtitle(f)}</p>
       </div>
       {isStaff && (
-        <div className="flex shrink-0 flex-wrap gap-2">
+        <div className="flex max-w-full flex-wrap gap-2">
           {f.joinSlug && <CopyLink slug={f.joinSlug} shortName={f.shortName} />}
           <Link
             to={`/plans/${view.planId}/roster`}
-            className="inline-flex h-9 items-center gap-2 rounded-[8px] border border-control px-4 text-[14px] font-semibold text-fg no-underline hover:bg-raised"
+            className="inline-flex h-9 items-center gap-2 rounded-control border border-control px-4 text-[14px] font-semibold text-fg no-underline hover:bg-raised"
           >
             <Eye size={15} aria-hidden /> Player view
           </Link>
@@ -105,7 +119,7 @@ function CopyLink({ slug, shortName }: { slug: string; shortName: string }) {
     <button
       type="button"
       onClick={copy}
-      className="inline-flex h-9 items-center gap-2 rounded-[8px] border border-control px-4 text-[14px] font-semibold text-fg hover:bg-raised"
+      className="inline-flex h-9 items-center gap-2 rounded-control border border-control px-4 text-[14px] font-semibold text-fg hover:bg-raised"
     >
       {copied ? <Check size={15} aria-hidden /> : <Link2 size={15} aria-hidden />} Copy {shortName} link
     </button>
@@ -116,7 +130,7 @@ function FactsBanner({ view }: { view: OverviewView }) {
   const f = view.facts
   const bits = [f.eventName, f.fieldName, datesLine(f)].filter(Boolean)
   return (
-    <div className="mt-4 flex items-center gap-3 rounded-[10px] border border-line bg-raised/40 px-4 py-2.5">
+    <div className="mt-4 flex items-center gap-3 rounded-note border border-line bg-raised/40 px-4 py-2.5">
       <Flag size={15} aria-hidden className="shrink-0 text-muted" />
       <p className="min-w-0 flex-1 truncate text-[13px] text-muted">
         <span className="text-fg/80">Event facts you typed in:</span> {bits.join(' · ')}. Tickets are the event's.
@@ -135,6 +149,7 @@ function Stat({
   footTone,
   bar,
   testid,
+  to,
 }: {
   label: string
   value: number | string
@@ -142,10 +157,14 @@ function Stat({
   footTone?: 'warn'
   bar?: number | null
   testid?: string
+  /** R05 (#1246): the count is a link to the list it counts. */
+  to?: string
 }) {
   return (
-    <Card className="flex flex-col gap-1 p-4" data-testid={testid}>
-      <span className="text-[11px] font-bold uppercase tracking-wide text-muted">{label}</span>
+    <Card className={cn('flex flex-col gap-1 p-4', to && 'relative')} data-testid={testid}>
+      <span className="text-[11px] font-bold uppercase tracking-wide text-muted">
+        {to ? <Link to={to} className="text-muted no-underline after:absolute after:inset-0 after:content-[''] hover:text-fg">{label}</Link> : label}
+      </span>
       <span className="font-mono text-[30px] leading-none tracking-tight">{value}</span>
       {bar !== null && bar !== undefined && (
         <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-raised" role="presentation">
@@ -167,14 +186,17 @@ const READINESS_ICON: Record<string, LucideIcon> = {
   radio: Mail,
 }
 
-function Readiness({ view }: { view: OverviewView }) {
+function Readiness({ view, isStaff, scheduled }: { view: OverviewView; isStaff: boolean; scheduled: boolean }) {
   const f = view.facts
   const todo = view.readiness.filter((r) => r.state !== 'ok').length
   return (
     <Card className="flex flex-col p-5" data-testid="readiness">
-      <h2 className="text-[16px] font-semibold">Ready to send {f.shortName} to Tracking?</h2>
+      {/* A scheduled send is already on its way (#1369): no "ready to send?" question, and no second way to start one. */}
+      <h2 className="text-[16px] font-semibold">{scheduled ? `${f.shortName} readiness` : `Ready to send ${f.shortName} to Tracking?`}</h2>
       <p className="mt-1 text-[13px] text-muted">
-        Sending creates {f.shortName}'s game in BLUFOR Tracking. Only {f.shortName} is sent.
+        {scheduled
+          ? `The scheduled send reads the plan when it runs, so ${f.shortName}'s edits until then go in.`
+          : `Sending creates ${f.shortName}'s game in BLUFOR Tracking. Only ${f.shortName} is sent.`}
       </p>
 
       <ul className="mt-4 flex flex-col divide-y divide-line">
@@ -183,12 +205,21 @@ function Readiness({ view }: { view: OverviewView }) {
         ))}
       </ul>
 
-      {/* Send to Tracking is a later milestone (#1009): show the summary, not a button that does nothing. */}
-      <div className="mt-4 flex items-center gap-2 rounded-[10px] border border-line bg-raised/50 px-3.5 py-2.5 text-[13px] text-muted">
+      {/* The send is built (G01, #1050), so this line points at it (M2 review M4). The old copy said "Send to
+       * Tracking opens in a later update", which was false, and the landing page shows this card. Only staff
+       * can send (routes.tsx: RequireStaff on send), so a unit leader gets text, not a link they cannot use. */}
+      <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-note border border-line bg-raised/50 px-3.5 py-2.5 text-[13px] text-muted" data-testid="readiness-send">
         <AlertTriangle size={15} aria-hidden className="shrink-0 text-muted" />
-        {todo === 0
-          ? 'Every item is ready. Send to Tracking opens in a later update.'
-          : `${todo} item${todo === 1 ? '' : 's'} still to do. Send to Tracking opens in a later update.`}
+        <span>{todo === 0 ? 'Every item is ready.' : `${todo} item${todo === 1 ? '' : 's'} still to do.`}</span>
+        {scheduled ? (
+          <span>The send is scheduled. Change or cancel it in the card above.</span>
+        ) : isStaff ? (
+          <Link to={`/plans/${view.planId}/send`} className="font-semibold text-link hover:underline">
+            Check and send {f.shortName} to Tracking
+          </Link>
+        ) : (
+          <span>The faction leader sends {f.shortName} to Tracking.</span>
+        )}
       </div>
     </Card>
   )

@@ -1,14 +1,43 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace MilsimPlanning.Api.Send;
 
 // ── Requests: what Planning sends. Names and shapes are Tracking's (airsoft-app 10db35a). ─────────
 
 public sealed record CreateTrackingEvent(string Name, string? Location, DateTimeOffset StartsAt, int SessionCount = 1,
-    int? CenterLatE7 = null, int? CenterLonE7 = null, string? Callsign = null);
+    int? CenterLatE7 = null, int? CenterLonE7 = null, string? Callsign = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? EndsAt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TimeZone = null,
+    TrackingPlanningLink? Link = null)
+{
+    // Flat on the wire (T3): four optional fields. Absent, not null, when there is no link, so a Tracking
+    // without events.planningLink sees the same body as before. EndsAt and TimeZone (T2) are left out the same way.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Guid? PlanningEventId => Link?.EventId;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? PlanningUrl => Link?.Url;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? PlanningSide => Link?.Side;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? PlanningEventName => Link?.EventName;
+    [JsonIgnore] public TrackingPlanningLink? Link { get; init; } = Link;
+}
 
-/// <summary>Every field optional: Tracking's edit is a patch (absent = unchanged).</summary>
-public sealed record EditTrackingEvent(string? Name = null, string? Location = null, DateTimeOffset? StartsAt = null, int? SessionCount = null);
+/// <summary>T3: where a game was planned. <c>Url</c> must start with <see cref="TrackingCaps.PlanningUrlPrefix"/>; Tracking refuses any other.</summary>
+public sealed record TrackingPlanningLink(Guid EventId, string Url, string Side, string EventName);
+
+/// <summary>
+/// Every field optional: Tracking's edit is a patch (absent = unchanged). <c>EndsAt</c> and <c>TimeZone</c> (T2) are
+/// left out of the body when null, not written as null, so a Tracking that does not know them never sees the names.
+/// </summary>
+public sealed record EditTrackingEvent(string? Name = null, string? Location = null, DateTimeOffset? StartsAt = null, int? SessionCount = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? EndsAt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TimeZone = null,
+    TrackingPlanningLink? Link = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Guid? PlanningEventId => Link?.EventId;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? PlanningUrl => Link?.Url;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? PlanningSide => Link?.Side;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? PlanningEventName => Link?.EventName;
+    [JsonIgnore] public TrackingPlanningLink? Link { get; init; } = Link;
+}
 
 public sealed record TrackingRosterRow(string Email, string Callsign, string? Unit, string Role, int? PlatoonColor = null);
 
@@ -49,10 +78,13 @@ public sealed record TrackingMine(Guid Id, uint WireId, string Name, string? Loc
 
 public sealed record TrackingMember(uint WireId, string? Email, bool EmailHidden, string Callsign, string? Unit, string Kind,
     uint? UnitWireId, string Role, int? PlatoonColor, bool Keyed, bool Revoked, bool CanSign, bool SignedUp, bool CheckedIn,
-    DateTimeOffset? KeyIssuedAt, DateTimeOffset? InvitedAt);
+    DateTimeOffset? KeyIssuedAt, DateTimeOffset? InvitedAt,
+    DateTimeOffset? GateScannedAt = null);
 
+/// <summary><c>EndsAt</c> and <c>TimeZone</c> are T2 (airsoft-app Program.cs:838-839): null when never sent, or on an older Tracking.</summary>
 public sealed record TrackingEventDetail(Guid Id, uint WireId, string Name, string? Location, DateTimeOffset StartsAt, string State,
-    TrackingSession Session, IReadOnlyList<TrackingMember> Members, JsonElement? Boundary, TrackingGridAnswer Grid, TrackingBasemapAnswer? Basemap);
+    TrackingSession Session, IReadOnlyList<TrackingMember> Members, JsonElement? Boundary, TrackingGridAnswer Grid, TrackingBasemapAnswer? Basemap,
+    DateTimeOffset? EndsAt = null, string? TimeZone = null);
 
 public sealed record TrackingUnit(uint WireId, string Name, string Kind, uint? ParentUnitWireId);
 
@@ -116,6 +148,24 @@ public static class TrackingFeatures
     /// <summary>T1 (BUILD-PLAN section 4). Tracking master does not have it, so every briefing call asks /meta first.</summary>
     public const string Briefing = "events.briefing";
 
+    /// <summary>T3 (BUILD-PLAN section 4): the four <c>planning*</c> fields on a game. Until /meta lists it, the send leaves the link out.</summary>
+    public const string PlanningLink = "events.planningLink";
+
     /// <summary>T5 (BUILD-PLAN section 4): <c>PUT /events/{id}/units/{wire}</c>. Until /meta lists it, G06 greys out a unit rename.</summary>
     public const string UnitsRename = "units.rename";
+
+    /// <summary>T2 (BUILD-PLAN section 4): <c>EndsAt</c> and <c>TimeZone</c> on create and edit. Without it Planning keeps the end time to itself.</summary>
+    public const string EndsAtTimeZone = "events.endsAtTimeZone";
+
+    /// <summary>
+    /// T11 (BUILD-PLAN section 4, optional): <c>PUT /events/{id}/members/{wire}/role</c>, which changes ONLY the role.
+    /// Without it a role change goes by roster import with the unit and callsign Tracking has now, so it still works.
+    /// </summary>
+    public const string MembersRole = "members.role";
+
+    /// <summary>
+    /// T4 (BUILD-PLAN section 4, airsoft-app #60): a marshal marks a player at the gate, and each member carries
+    /// <c>gateScannedAt</c>. A Tracking without it has no such field, so G05 shows no gate data at all.
+    /// </summary>
+    public const string MembersGateScan = "members.gateScan";
 }

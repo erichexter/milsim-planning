@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using MilsimPlanning.Api.Auth;
 using MilsimPlanning.Api.Data;
 using MilsimPlanning.Api.Data.Entities;
+using MilsimPlanning.Api.Email;
 using MilsimPlanning.Api.Infrastructure;
 using MilsimPlanning.Api.Notifications;
 using MilsimPlanning.Api.Plans;
@@ -14,7 +15,8 @@ namespace MilsimPlanning.Api.Staff;
 /// </summary>
 public sealed class StaffService(
     AppDbContext db, IPlanAccess access, ConfirmedEmailGate gate, ICurrentUser me,
-    IActivityLog activity, INotificationQueue notifications, TimeProvider clock)
+    IActivityLog activity, INotificationQueue notifications, TimeProvider clock,
+    IEmailService email, IConfiguration config, IHttpContextAccessor http, ILogger<StaffService> log)
 {
     // ── The leader's side ─────────────────────────────────────────────────────────────────────
 
@@ -58,7 +60,8 @@ public sealed class StaffService(
     }
 
     /// <summary>
-    /// Ask somebody to co-lead. Returns the token ONCE, for the link in the email.
+    /// Ask somebody to co-lead. The token goes into the email and nowhere else (#1225).
+    /// It is not in the reply: the caller is the leader, and the leader must not hold the invitee's key.
     /// </summary>
     public async Task<InviteMade> InviteAsync(Guid planId, string? email, CancellationToken ct)
     {
@@ -96,7 +99,8 @@ public sealed class StaffService(
             open.ExpiresAt = now + StaffInvite.Lifetime;
             open.InvitedByAccountId = me.AccountId;
             await db.SaveChangesAsync(ct);
-            return new InviteMade(open.Id, address, token, open.ExpiresAt, Resent: true);
+            return new InviteMade(open.Id, address, open.ExpiresAt, Resent: true,
+                EmailSent: await SendInviteAsync(planId, address, token, open.ExpiresAt, ct));
         }
 
         if (open is not null)
@@ -120,7 +124,45 @@ public sealed class StaffService(
         activity.Record(planId, "staff.invite", address);
         await db.SaveChangesAsync(ct);
 
-        return new InviteMade(invite.Id, address, token, invite.ExpiresAt, Resent: false);
+        return new InviteMade(invite.Id, address, invite.ExpiresAt, Resent: false,
+            EmailSent: await SendInviteAsync(planId, address, token, invite.ExpiresAt, ct));
+    }
+
+    /// <summary>
+    /// Mail the link. Sent here, not queued, so the reply can say whether it left: a queued job that fails
+    /// is only a log line, and the screen used to say "Invitation sent" with nothing sent (#1225). A failure
+    /// does not undo the invitation. The leader sends it again, which replaces the link.
+    /// </summary>
+    private async Task<bool> SendInviteAsync(Guid planId, string to, string token, DateTimeOffset expiresAt, CancellationToken ct)
+    {
+        string side = await db.FactionPlans.Where(p => p.Id == planId)
+            .Select(p => p.ShortName ?? p.SideName).FirstAsync(ct);
+        string by = await db.Accounts.Where(a => a.Id == me.AccountId)
+            .Select(a => a.DisplayName ?? a.Email).FirstAsync(ct);
+
+        try
+        {
+            await email.SendAsync(NotificationWorker.BuildCoLeaderInvite(
+                new CoLeaderInviteJob(to, side, by, expiresAt, PublicUrls.StaffInvitePage(PublicUrls.PlanBase(config, RequestOrigin()), token))), ct);
+            // Codes only: the plan id, never the address or the token.
+            log.LogInformation("staffInvite.emailSent plan={Plan}", planId);
+            return true;
+        }
+        catch (EmailSendException ex)
+        {
+            log.LogWarning("staffInvite.emailFailed plan={Plan} error={Error}", planId, ex.GetType().Name);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// This request's own origin, the fallback when Planning:PublicBaseUrl is not set (a developer's laptop).
+    /// <see cref="PublicUrls.PlanBase"/> owns the "/plan" prefix, so this adds nothing to it (#1381).
+    /// </summary>
+    private string? RequestOrigin()
+    {
+        HttpRequest? request = http.HttpContext?.Request;
+        return request is null ? null : $"{request.Scheme}://{request.Host}{request.PathBase}";
     }
 
     /// <summary>Take an invitation back before it is answered.</summary>
@@ -470,8 +512,8 @@ public sealed record PendingInvite(Guid Id, string Email, DateTimeOffset Created
 
 public sealed record StaffView(string ShortName, IReadOnlyList<StaffMember> Staff, IReadOnlyList<PendingInvite> Invites);
 
-/// <summary>The token appears here and nowhere else.</summary>
-public sealed record InviteMade(Guid Id, string Email, string Token, DateTimeOffset ExpiresAt, bool Resent);
+/// <summary>No token here (#1225). <see cref="EmailSent"/> says whether the mail left.</summary>
+public sealed record InviteMade(Guid Id, string Email, DateTimeOffset ExpiresAt, bool Resent, bool EmailSent);
 
 public sealed record InvitePageView(
     string InvitedBy, string SideName, string ShortName, string EventName,

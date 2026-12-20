@@ -20,7 +20,7 @@ const VIEW: TrackingStatusView = {
   emailed: 141,
   notConfirmed: 23,
   gameDay: null,
-  walkUp: { hint: '…2RQX', maxUses: 181, uses: 22, expiresAt: '2026-12-13T15:00:00Z', usable: true },
+  walkUp: { hint: '…2RQX', joinUrl: 'https://tracking.example/join?c=K7MP-2RQX', maxUses: 181, uses: 22, expiresAt: '2026-12-13T15:00:00Z', usable: true },
   pending: [{ kind: 'roster', count: 2 }, { kind: 'map', count: 1 }],
   runners: 'everyPlayer',
   coverage: null,
@@ -36,6 +36,8 @@ function show(view: Partial<TrackingStatusView> = {}, status = 200) {
     routeFetch({
       'GET /plan/api/account': () => json(ACCOUNT),
       'GET /plan/api/plans/p1/send/tracking': () => json({ ...VIEW, ...view }, status),
+      'PUT /plan/api/plans/p1/send/trackers/kai': () => { calls.push('mark kai'); return json({ setting: 'onePerSquad', marked: [] }) },
+      'POST /plan/api/plans/p1/send/emails/kai/resend': () => { calls.push('resend kai'); return json({ playerId: 'kai', state: 'sent' }) },
       'POST /plan/api/plans/p1/send/emails/pl1/resend': () => { calls.push('resend pl1'); return json({ playerId: 'pl1', state: 'sent' }) },
     }),
   )
@@ -49,6 +51,17 @@ beforeEach(() => {
 })
 
 describe('G03: the side in Tracking (#1056)', () => {
+  it('"Open in Tracking" opens this side\'s game, not the Games list (#1372)', async () => {
+    show({ trackingEventId: '7b0c6f3e-1111-4222-8333-944455556666' })
+    const open = await screen.findByRole('link', { name: 'Open in Tracking' })
+    expect(open).toHaveAttribute('href', '/airsoft/events/7b0c6f3e-1111-4222-8333-944455556666')
+  })
+
+  it('"Open in Tracking" falls back to the Games list when the game id is not known', async () => {
+    show({ trackingEventId: null })
+    expect(await screen.findByRole('link', { name: 'Open in Tracking' })).toHaveAttribute('href', '/airsoft/')
+  })
+
   it('shows the roster Tracking holds, the mails sent and the unconfirmed emails', async () => {
     show()
     expect(await screen.findByRole('heading', { name: 'Raven in BLUFOR Tracking' })).toBeInTheDocument()
@@ -88,12 +101,26 @@ describe('G03: the side in Tracking (#1056)', () => {
     expect(await screen.findByTestId('state-word')).toHaveTextContent(new RegExp(`^${word}$`))
   })
 
-  it('shows the code’s uses and expiry and says the code itself is not kept', async () => {
+  it('shows the code’s uses and expiry and the join link, and does not claim Planning cannot show it', async () => {
     show()
     const code = await screen.findByTestId('walk-up-code')
     expect(code).toHaveTextContent('22 of 181 uses')
     expect(code).toHaveTextContent('Until')
-    expect(screen.getByTestId('walk-up')).toHaveTextContent('Tracking shows the code once')
+    expect(screen.getByTestId('walk-up-link')).toHaveTextContent('https://tracking.example/join?c=K7MP-2RQX')
+    expect(screen.getByTestId('walk-up')).not.toHaveTextContent('Planning cannot show it again')
+  })
+
+  it('says so when the link was not kept (a code made before #1271)', async () => {
+    show({ walkUp: { ...VIEW.walkUp!, joinUrl: null } })
+    await screen.findByTestId('walk-up-code')
+    expect(screen.queryByTestId('walk-up-link')).toBeNull()
+    expect(screen.getByTestId('walk-up')).toHaveTextContent('made before Planning kept the link')
+  })
+
+  it('hides "Review and send" for a withdrawn side', async () => {
+    show({ planEnded: true })
+    await screen.findByTestId('tracking-page')
+    expect(screen.queryByTestId('pending')).toBeNull()
   })
 
   it('counts the changes not in Tracking yet and opens the list with "Review and send"', async () => {
@@ -168,5 +195,52 @@ describe('G03: the side in Tracking (#1056)', () => {
     show()
     await screen.findByTestId('players')
     expect(screen.queryByTestId('squads')).not.toBeInTheDocument()
+  })
+
+  it('marks a tracker in a squad with none, on G03 as on G05 (#1219)', async () => {
+    const calls = show({
+      runners: 'onePerSquad',
+      coverage: {
+        setting: 'onePerSquad', basis: 'tracking', covered: 1, total: 3,
+        squads: [
+          { squadId: 's1', squad: '1-1 Viper', platoon: '1st Platoon', covered: true, trackers: 1, leader: 'VIPER', leaderPlayerId: null,
+            members: [{ playerId: 'amy', name: 'Amy Hale', isTracker: false, isLeader: false }] },
+          { squadId: 's2', squad: '1-2 Cobra', platoon: '1st Platoon', covered: false, trackers: 0, leader: 'COBRA 6', leaderPlayerId: null,
+            members: [{ playerId: 'kai', name: 'Kai Lund', isTracker: false, isLeader: false }] },
+          { squadId: 's3', squad: '1-3 Mamba', platoon: '1st Platoon', covered: false, trackers: 0, leader: null, leaderPlayerId: null, members: [] },
+        ],
+      },
+    })
+    await userEvent.selectOptions(await screen.findByLabelText('Mark a tracker in 1-2 Cobra'), 'kai')
+    await userEvent.click(screen.getByRole('button', { name: 'Mark' }))
+    await vi.waitFor(() => expect(calls).toEqual(['mark kai']))
+    // Control: a covered squad and a squad with nobody to mark offer no control.
+    expect(screen.queryByLabelText('Mark a tracker in 1-1 Viper')).toBeNull()
+    expect(screen.queryByLabelText('Mark a tracker in 1-3 Mamba')).toBeNull()
+
+    // M1c review M8: Kai already got the event mail, so the page offers the app mail. No mail goes until the leader asks.
+    expect(await screen.findByTestId('mail-offer')).toHaveTextContent('Marked Kai Lund')
+    expect(calls).toEqual(['mark kai'])
+    await userEvent.click(screen.getByRole('button', { name: 'Mail Kai Lund the app links' }))
+    await vi.waitFor(() => expect(calls).toEqual(['mark kai', 'resend kai']))
+    expect(await screen.findByText('The app email went out.')).toBeInTheDocument()
+  })
+
+  it('says so when the mark does not save (#1219)', async () => {
+    vi.restoreAllMocks()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({
+        'GET /plan/api/account': () => json(ACCOUNT),
+        'GET /plan/api/plans/p1/send/tracking': () => json({ ...VIEW, runners: 'onePerSquad', coverage: {
+          setting: 'onePerSquad', basis: 'tracking', covered: 0, total: 1,
+          squads: [{ squadId: 's2', squad: '1-2 Cobra', platoon: '1st Platoon', covered: false, trackers: 0, leader: null, leaderPlayerId: null,
+            members: [{ playerId: 'kai', name: 'Kai Lund', isTracker: false, isLeader: false }] }] } }),
+        'PUT /plan/api/plans/p1/send/trackers/kai': () => json({ title: 'Not found' }, 404),
+      }),
+    )
+    renderAt('/plans/p1/tracking')
+    await userEvent.selectOptions(await screen.findByLabelText('Mark a tracker in 1-2 Cobra'), 'kai')
+    await userEvent.click(screen.getByRole('button', { name: 'Mark' }))
+    expect(await screen.findByTestId('squads-error')).toBeInTheDocument()
   })
 })

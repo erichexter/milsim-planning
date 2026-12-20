@@ -4,7 +4,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, Info, Mail, RefreshCw } from 'lucide-react'
 import { SendChangesDialog } from './SendChangesDialog'
 import { Button, Card, Note } from '@/components/ui'
+import { MailOffer, MarkTracker } from '@/components/MarkTracker'
+import { memberName } from '@/lib/trackers'
 import { ApiError, api, get, type TrackingStatusView } from '@/lib/api'
+import { trackingGameUrl } from '@/lib/trackingWeb'
 
 const KIND_WORD: Record<TrackingStatusView['pending'][number]['kind'], string> = {
   schedule: 'schedule',
@@ -85,8 +88,8 @@ export function TrackingPage() {
             <span className={`h-1.5 w-1.5 rounded-full ${live ? 'bg-warn' : 'bg-ok'}`} aria-hidden /> {s.stateWord}
           </span>
         </div>
-        {/* Same origin as Planning: Tracking web lives at /airsoft. */}
-        <a href="/airsoft/" className="inline-flex items-center gap-2 rounded-[8px] bg-link px-4 py-2.5 text-[15px] font-semibold text-white no-underline">
+        {/* Same origin as Planning: Tracking web lives at /airsoft. It opens this side's game, not the Games list (#1372). */}
+        <a href={trackingGameUrl(s.trackingEventId)} className="inline-flex items-center gap-2 rounded-control bg-link px-4 py-2.5 text-[15px] font-semibold text-white no-underline">
           <ExternalLink size={16} aria-hidden /> Open in Tracking
         </a>
       </div>
@@ -97,7 +100,7 @@ export function TrackingPage() {
         </Note>
       )}
 
-      {changes > 0 && (
+      {changes > 0 && !s.planEnded && (
         <Card className="mt-5 flex flex-wrap items-center justify-between gap-3 border-warn bg-warn-bg p-4" data-testid="pending">
           <div>
             <div className="flex items-center gap-2 text-[16px] font-bold">
@@ -116,7 +119,7 @@ export function TrackingPage() {
         <WalkUp s={s} />
         <Players s={s} planId={planId} />
       </div>
-      {s.coverage && <Squads c={s.coverage} />}
+      {s.coverage && <Squads c={s.coverage} planId={planId} />}
     </main>
   )
 }
@@ -126,7 +129,16 @@ export function TrackingPage() {
  * squads have somebody running Tracking", not "which players signed in". A squad with none shows its leader,
  * who is the person to ask.
  */
-function Squads({ c }: { c: NonNullable<TrackingStatusView['coverage']> }) {
+function Squads({ c, planId }: { c: NonNullable<TrackingStatusView['coverage']>; planId: string }) {
+  const qc = useQueryClient()
+  const [error, setError] = useState('')
+  const [offer, setOffer] = useState<{ id: string; name: string } | null>(null)
+  // The same call as G05. The server decides who may mark (leaders only): anyone else gets 404 and never sees this page.
+  const mark = useMutation({
+    mutationFn: (a: { id: string; isTracker: boolean }) => api(`/plans/${planId}/send/trackers/${a.id}`, { method: 'PUT', body: JSON.stringify({ isTracker: a.isTracker }) }),
+    onSuccess: (_d, a) => { setError(''); setOffer(a.isTracker ? { id: a.id, name: memberName(c.squads, a.id) } : null); qc.invalidateQueries({ queryKey: ['send-tracking', planId] }) },
+    onError: (e) => setError(e instanceof ApiError ? e.message : 'The mark did not save. Try again in a minute.'),
+  })
   const none = c.squads.filter((q) => !q.covered)
   return (
     <Card className="mt-5 p-5 md:p-6" data-testid="squads">
@@ -144,11 +156,29 @@ function Squads({ c }: { c: NonNullable<TrackingStatusView['coverage']> }) {
             <li key={q.squadId} className="border-l-[3px] border-warn py-1 pl-3">
               <span className="font-semibold">{q.squad}</span>
               <span className="text-muted"> · {q.platoon} · {q.leader ? `ask ${q.leader}` : 'no squad leader yet'}</span>
+              <div className="mt-1 flex flex-wrap items-center gap-2 empty:hidden">
+                <MarkTracker q={q} busy={mark.isPending} onMark={(id, isTracker) => mark.mutate({ id, isTracker })} />
+              </div>
             </li>
           ))}
         </ul>
       )}
+      <MailOffer planId={planId} offer={offer} onDone={() => setOffer(null)} />
+      {error && <p role="alert" className="mt-2 text-[13px] text-err" data-testid="squads-error">{error}</p>}
     </Card>
+  )
+}
+
+function CopyLink({ url }: { url: string }) {
+  const [done, setDone] = useState(false)
+  return (
+    <button
+      type="button"
+      className="rounded-tag border border-line px-2 py-1 text-[13px] font-semibold"
+      onClick={() => { void navigator.clipboard?.writeText(url).then(() => setDone(true)) }}
+    >
+      {done ? 'Copied' : 'Copy link'}
+    </button>
   )
 }
 
@@ -161,6 +191,12 @@ function WalkUp({ s }: { s: TrackingStatusView }) {
       {w ? (
         <div className="mt-4 border-l-[3px] border-link pl-3" data-testid="walk-up-code">
           <div className="text-[15px] font-semibold">Invite code{w.hint ? <span className="ml-2 font-mono text-[14px] text-muted">{w.hint}</span> : null}</div>
+          {w.joinUrl ? (
+            <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="walk-up-link">
+              <code className="break-all font-mono text-[14px]">{w.joinUrl}</code>
+              <CopyLink url={w.joinUrl} />
+            </div>
+          ) : null}
           <div className="text-[13px] text-muted">
             Until {when(w.expiresAt, s.timeZone)} · {w.uses} of {w.maxUses} uses{w.usable ? '' : ' · not usable now'}
           </div>
@@ -171,7 +207,8 @@ function WalkUp({ s }: { s: TrackingStatusView }) {
         </p>
       )}
       <p className="mt-4 border-t border-line pt-4 text-[13.5px] text-muted">
-        Tracking shows the code once, when it is made, so Planning cannot show it again. Code joiners pick a callsign in the app and arrive with no squad.
+        {w && !w.joinUrl ? <>This code was made before Planning kept the link, so only its last characters show. Make a new one in Tracking if you need the link. </> : null}
+        Code joiners pick a callsign in the app and arrive with no squad.
         Place them in Tracking, or add them to the roster here and send an update.
       </p>
     </Card>
@@ -214,7 +251,7 @@ function Players({ s, planId }: { s: TrackingStatusView; planId: string }) {
           <span className="font-semibold">{s.gameDay.checkedIn} of {s.gameDay.total}</span> checked in
         </p>
       ) : (
-        <div className="mt-4 flex gap-2 rounded-[8px] border border-link p-3 text-[13px]" data-testid="no-signin-note">
+        <div className="mt-4 flex gap-2 rounded-control border border-link p-3 text-[13px]" data-testid="no-signin-note">
           <Info size={15} className="mt-0.5 shrink-0 text-link" aria-hidden />
           <span>Tracking counts a player as &ldquo;checked in&rdquo; only on game day. Sign-ins and map downloads before that are not reported, so we don&rsquo;t show them.</span>
         </div>
@@ -225,7 +262,7 @@ function Players({ s, planId }: { s: TrackingStatusView; planId: string }) {
           <Mail size={15} aria-hidden /> Resend our email to one player
         </label>
         <div className="mt-2 flex gap-2">
-          <select id="resend-who" value={who} onChange={(e) => { setWho(e.target.value); setResult(null) }} className="min-w-0 flex-1 rounded-[8px] border border-line bg-bg px-3 py-2 text-[14px]">
+          <select id="resend-who" value={who} onChange={(e) => { setWho(e.target.value); setResult(null) }} className="min-w-0 flex-1 rounded-control border border-line bg-bg px-3 py-2 text-[14px]">
             <option value="">Pick a player</option>
             {s.players.map((p) => (
               <option key={p.playerId} value={p.playerId}>{p.callsign ? `${p.callsign} · ${p.name}` : p.name}{p.email === 'failed' ? ' (not emailed)' : ''}</option>

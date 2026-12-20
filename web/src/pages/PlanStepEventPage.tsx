@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { Button, Field, Input, Note } from '@/components/ui'
 import { useDraft } from '@/hooks/useUnsavedChanges'
 import {
@@ -8,6 +8,7 @@ import {
 } from '@/lib/planDraft'
 import { ZONE_CHOICES, guessZone, zoneLabel } from '@/lib/timezone'
 import { cn } from '@/lib/utils'
+import { get, type FieldView } from '@/lib/api'
 import { CopyFromPastPlan } from '@/components/CopyFromPastPlan'
 import { COPY_DRAFT_KEY, describeCopy, readCopyChoice, type CopyChoice } from '@/lib/copyChoice'
 
@@ -54,6 +55,22 @@ export function PlanStepEventPage() {
     saveDraft(JSON.stringify(draft))
   }, [draft, saveDraft])
 
+  /* "New event at this field" on K00 (#1087) opens this step with ?field=<id>. A draft for another
+   * field, or for none, is a different event, so it starts fresh with the field's name. The plan
+   * gets the field's map when step 2 makes it. */
+  const [params] = useSearchParams()
+  const fieldParam = params.get('field')
+  useEffect(() => {
+    if (!fieldParam || draft.fieldId === fieldParam) return
+    let live = true
+    get<FieldView>(`/fields/${fieldParam}`)
+      .then((f) => {
+        if (live) setDraft({ ...EMPTY_DRAFT, fieldId: f.id, fieldName: f.location ? `${f.name}, ${f.location}` : f.name })
+      })
+      .catch(() => { /* Not on its staff, or gone: carry on as a plain plan. */ })
+    return () => { live = false }
+  }, [fieldParam, draft.fieldId])
+
   const set = <K extends keyof PlanDraft>(key: K, value: PlanDraft[K]) =>
     setDraft((d) => ({ ...d, [key]: value }))
 
@@ -74,6 +91,12 @@ export function PlanStepEventPage() {
       <h1 className="mt-1 text-[28px] font-bold leading-tight tracking-tight">
         Which event is your side playing?
       </h1>
+
+      {/* The way in to path B for a person with no field yet. The account menu shows "Your fields" only to field
+        * staff (M3 review M3), so this is where a first field starts. */}
+      <p data-testid="run-a-field" className="mb-0 mt-2 text-[14px] text-muted">
+        Run a small field? <Link to="/fields" className="font-semibold text-link">Start with your field</Link>
+      </p>
 
       <Stepper current={0} />
 
@@ -124,7 +147,7 @@ export function PlanStepEventPage() {
           <Field label="Time zone" htmlFor="zone">
             <select
               id="zone" value={zoneId} onChange={(e) => { set('timeZone', e.target.value); setZoneOpen(false) }}
-              className="w-full rounded-[10px] border border-line bg-raised px-3 py-2 text-[14.5px]"
+              className="w-full rounded-note border border-line bg-raised px-3 py-2 text-[14.5px]"
             >
               {ZONE_CHOICES.map((z) => (
                 <option key={z.id} value={z.id}>{z.label}</option>

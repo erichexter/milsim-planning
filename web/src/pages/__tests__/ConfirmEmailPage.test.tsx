@@ -3,6 +3,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ACCOUNT, json, renderAt, routeFetch } from '@/test/render'
 import { saveTokens } from '@/lib/session'
+import { keepDetails } from '@/lib/signUp'
 
 const PENDING = { confirmed: false, email: 'dana.ruiz@example.com', confirmedAt: null, codeSentAt: null, codeExpiresAt: null }
 
@@ -109,5 +110,61 @@ describe('Q18 confirm your email with a 6-digit code', () => {
     await userEvent.paste('000000')
     await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
     expect(await screen.findByText('That code is not right. Check the email and try again.')).toBeInTheDocument()
+  })
+})
+
+describe('K03: the sign-up is done before Continue shows (#1363)', () => {
+  const EVENT = '84890868-135e-43f2-8056-1a42c540ba8d'
+  const routes = (signUp: () => Promise<Response>, posted: string[]) =>
+    routeFetch({
+      'GET /plan/api/account': () => json({ ...ACCOUNT, emailConfirmed: false }),
+      'GET /plan/api/account/email-confirmation': () => json({ ...PENDING, codeSentAt: 'x', codeExpiresAt: 'y' }),
+      'POST /plan/api/account/email-confirmation/verify': () => json({ ...PENDING, confirmed: true }),
+      'GET /plan/api/plans': () => json({ lead: [], helpPlan: [], playIn: [] }),
+      [`POST /plan/api/sign-up/${EVENT}`]: () => {
+        posted.push('yes')
+        return signUp()
+      },
+    })
+
+  async function typeCode() {
+    renderAt(`/confirm-email?signup=${EVENT}&next=${encodeURIComponent(`/events/${EVENT}/sign-up`)}`)
+    await userEvent.click(await screen.findByLabelText('Digit 1'))
+    await userEvent.paste('481205')
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+  }
+
+  it('holds "Email confirmed" until the sign-up post answers', async () => {
+    /* Continue opens the sign-up page, and that page asks "am I signed up?" once. Shown while the post
+     * was still on the wire, a fast tap got "no", and the player saw the form again (smoke K03 flake). */
+    keepDetails(EVENT, { name: 'Ana Diaz', callsign: 'ANA' })
+    let answer!: () => void
+    const posted: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(routes(
+      () => new Promise<Response>((done) => { answer = () => { done(json({ planId: 'p1' })) } }),
+      posted,
+    ))
+    await typeCode()
+
+    await waitFor(() => { expect(posted).toHaveLength(1) })
+    expect(screen.queryByRole('heading', { name: 'Email confirmed' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument()
+
+    answer()
+    expect(await screen.findByRole('heading', { name: 'Email confirmed' })).toBeInTheDocument()
+  })
+
+  it('still confirms when the sign-up post fails', async () => {
+    /* The control. A taken callsign must not leave the player on the code page with no way on. */
+    keepDetails(EVENT, { name: 'Ana Diaz', callsign: 'ANA' })
+    const posted: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(routes(
+      () => Promise.resolve(json({ error: 'That callsign is taken.', reason: 'callsignTaken' }, 409)),
+      posted,
+    ))
+    await typeCode()
+
+    expect(await screen.findByRole('heading', { name: 'Email confirmed' })).toBeInTheDocument()
+    expect(posted).toHaveLength(1)
   })
 })

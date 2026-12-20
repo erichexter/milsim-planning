@@ -48,7 +48,10 @@ jobs:
     if: >
       github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, Linux, X64, wolf-prime]
+    # Alienware (WSL Ubuntu, Core Ultra 9 285K, NVMe), not wolf-prime (2026-12-08 pilot): this job is ~2.1x faster
+    # there with every test green, the runner survives a Windows reboot unattended, and it takes the heaviest DB
+    # job off the box that runs the live services. The fork guard above matters there just as much.
+    runs-on: [self-hosted, Linux, X64, alienware]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -240,7 +243,9 @@ jobs:
       # quietly photographs an empty set still shows up here as a failed step.
       - name: Screenshots
         id: shots
-        if: github.event_name == 'pull_request'
+        # Only on a PR with the `screenshots` label (2026-12-08: this step was 5.3 of the job's 8.7 min, on every PR,
+        # and CI on two runners was the merge bottleneck). Add the label, then re-run the job.
+        if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'screenshots')
         continue-on-error: true
         working-directory: web
         env:

@@ -52,8 +52,8 @@ export function NoAccessCard({
 
   return (
     <main className="grid min-h-[70vh] place-items-center px-4" data-testid="plan-no-access">
-      <div className="w-full max-w-[520px] rounded-[12px] border border-line bg-panel p-6 md:p-7">
-        <span className="grid h-12 w-12 place-items-center rounded-[10px] bg-warn-bg text-warn" aria-hidden>
+      <div className="w-full max-w-[520px] rounded-card border border-line bg-panel p-6 md:p-7">
+        <span className="grid h-12 w-12 place-items-center rounded-note bg-warn-bg text-warn" aria-hidden>
           <Lock size={22} />
         </span>
 
@@ -71,13 +71,13 @@ export function NoAccessCard({
         <div className="mt-5 flex flex-wrap gap-3">
           <Link
             to={`/plans/${planId}/roster`}
-            className="inline-flex h-10 items-center rounded-[8px] bg-button px-5 text-[15px] font-semibold text-white no-underline hover:bg-button-hover"
+            className="inline-flex h-10 items-center rounded-control bg-button px-5 text-[15px] font-semibold text-white no-underline hover:bg-button-hover"
           >
             View roster
           </Link>
           <Link
             to={`/plans/${planId}/roster`}
-            className="inline-flex h-10 items-center rounded-[8px] border border-control px-5 text-[15px] font-semibold text-fg no-underline hover:bg-raised"
+            className="inline-flex h-10 items-center rounded-control border border-control px-5 text-[15px] font-semibold text-fg no-underline hover:bg-raised"
           >
             Request a change
           </Link>

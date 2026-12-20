@@ -7,6 +7,8 @@ import { Button, Card, Note } from '@/components/ui'
 import { useOnline } from '@/hooks/useOnline'
 import { ApiError, NetworkError, get, post, type ConfirmationState } from '@/lib/api'
 import { safeNext } from '@/lib/utils'
+import { eventIdParam, takeDetails } from '@/lib/signUp'
+import { takeJoinDetails } from '@/lib/joinDetails'
 
 function message(err: unknown): string {
   if (err instanceof ApiError || err instanceof NetworkError) return err.message
@@ -23,10 +25,16 @@ export function ConfirmEmailPage() {
   const queryClient = useQueryClient()
   const online = useOnline()
   const [params] = useSearchParams()
-  const next = safeNext(params.get('next'))
   /* P02b. Arriving here from a join link means the confirmation is the last thing between this
      person and a side, so the page says what happens next, BEFORE they type the code. */
   const joinSlug = params.get('join')
+  /* #1401: the side was full, so this join goes on the waitlist. The page says so, not "you are in". */
+  const waitlist = params.get('waitlist') === '1'
+  /* After a join, Continue opens P04 on the join page: the outcome and the app links (#1385). Before this it
+     opened My plans, and the player never saw "Get BLUFOR Tracking". An explicit next still wins. */
+  const next = safeNext(params.get('next'), joinSlug ? `/join/${encodeURIComponent(joinSlug)}` : undefined)
+  /* K03 (#1090): arriving from a field event's sign-up page. The details the player typed wait in this tab. */
+  const signUpEvent = eventIdParam(params.get('signup'))
   const [state, setState] = useState<ConfirmationState | null>(null)
   const [code, setCode] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -67,7 +75,6 @@ export function ConfirmEmailPage() {
     setInfo(null)
     try {
       const s = await post<ConfirmationState>('account/email-confirmation/verify', { code })
-      setState(s)
       await queryClient.invalidateQueries({ queryKey: ['account'] })
       await queryClient.invalidateQueries({ queryKey: ['plans'] })
 
@@ -76,13 +83,35 @@ export function ConfirmEmailPage() {
          the side's decision, not another step for them. */
       if (joinSlug) {
         try {
-          await post(`/join/${joinSlug}`, {})
+          /* WITH WHAT THEY TYPED ON P01 (#1382). With none kept (another tab, or a reload that lost them)
+             the join still goes through, so a player on the imported list is bound to their row. */
+          await post(`/join/${joinSlug}`, takeJoinDetails(joinSlug) ?? {})
         } catch {
           /* Already on the side, or the link closed while they were confirming. Neither is
              something they can act on, and the plans page says which it was. */
         }
         await queryClient.invalidateQueries({ queryKey: ['plans'] })
       }
+
+      /* The sign-up is finished HERE too, with the details they typed before the code. With none kept (another
+         tab, or a reload that lost them) nothing is posted: the sign-up page opens again and asks. */
+      if (signUpEvent) {
+        const details = takeDetails(signUpEvent)
+        if (details) {
+          try {
+            await post(`/sign-up/${signUpEvent}`, details)
+          } catch {
+            /* A callsign somebody took meanwhile, or sign-up closed. The sign-up page shows the form again,
+               and its answer says which. */
+          }
+          await queryClient.invalidateQueries({ queryKey: ['plans'] })
+        }
+      }
+
+      /* "EMAIL CONFIRMED" ONLY AFTER THE JOIN AND THE SIGN-UP ARE DONE (#1363). Its Continue button opens the
+         next page, and that page reads the result once. Shown before the post answered, a fast tap opened the
+         sign-up form again for a player who was in fact signed up a moment later. */
+      setState(s)
     } catch (err) {
       setError(message(err))
     } finally {
@@ -112,7 +141,7 @@ export function ConfirmEmailPage() {
   return (
     <main className="flex justify-center px-4 pb-16 pt-8 md:pt-16">
       <Card className="w-full max-w-[460px] p-6 md:p-8">
-        <span className="flex h-12 w-12 items-center justify-center rounded-[12px] bg-info-bg text-link" aria-hidden>
+        <span className="flex h-12 w-12 items-center justify-center rounded-card bg-info-bg text-link" aria-hidden>
           <Mail size={22} />
         </span>
         <h1 className="mb-2 mt-5 text-[26px] font-bold">Check your email</h1>
@@ -141,15 +170,23 @@ export function ConfirmEmailPage() {
              Being told "waiting for approval" afterwards reads as a rejection. */
           <section className="mt-6" data-testid="join-outcomes">
             <h2 className="text-[15px] font-semibold text-fg">Then</h2>
+            {waitlist ? (
+            <div className="mt-2 rounded-control border border-line bg-raised p-4" data-testid="waitlist-outcome">
+              <p className="text-sm font-semibold text-warn">The side is full: you go on the waitlist</p>
+              <p className="mt-1 text-[13px] text-muted">
+                You are not on the side yet. We email you if a place opens. Your event ticket is not affected.
+              </p>
+            </div>
+            ) : (
             <div className="mt-2 flex flex-col gap-3">
-              <div className="rounded-lg border border-line bg-raised p-4">
+              <div className="rounded-control border border-line bg-raised p-4">
                 <p className="text-sm font-semibold text-ok">On the list: you are in</p>
                 <p className="mt-1 text-[13px] text-muted">
                   Your email was on the side's imported roster. Your page opens with the briefing
                   and the map.
                 </p>
               </div>
-              <div className="rounded-lg border border-line bg-raised p-4">
+              <div className="rounded-control border border-line bg-raised p-4">
                 <p className="text-sm font-semibold text-warn">Not on the list: waiting for approval</p>
                 <p className="mt-1 text-[13px] text-muted">
                   A leader or a co-leader approves link joins. Until then you see only the side's
@@ -157,6 +194,7 @@ export function ConfirmEmailPage() {
                 </p>
               </div>
             </div>
+            )}
           </section>
         )}
 

@@ -29,10 +29,10 @@ public static class PlanScenario
     /// for anything that uploads a file: an upload link needs a confirmed address (B2 narrowed).
     /// </summary>
     public static async Task<(Person Owner, Guid PlanId)> NewPlanAsync(this PlanningApiFactory f,
-        string sideName = "Task Force Raven", bool confirmOwner = false)
+        string sideName = "Task Force Raven", bool confirmOwner = false, string? shortName = null)
     {
         Person owner = await f.PersonAsync();
-        HttpResponseMessage res = await owner.Client.PostAsJsonAsync("api/plans", new { eventName = "OP: KESTREL RIDGE", sideName });
+        HttpResponseMessage res = await owner.Client.PostAsJsonAsync("api/plans", new { eventName = "OP: KESTREL RIDGE", sideName, shortName });
         res.StatusCode.Should().Be(HttpStatusCode.Created);
         Guid planId = (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         if (confirmOwner) await f.ConfirmEmailAsync(owner.Client, owner.Email);

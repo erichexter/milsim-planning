@@ -185,6 +185,62 @@ public sealed class UploadSlotService(
             await db.UploadSlots.Where(u => slotIds.Contains(u.Id)).ExecuteDeleteAsync(ct);
     }
 
+    /// <summary>
+    /// The file keys the plan's rows point at. Read this BEFORE the plan's rows are removed, then pass it to
+    /// <see cref="DeletePlanFilesAsync"/>: a copied plan holds keys that live in its source's folder.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> KeysHeldByAsync(Guid planId, CancellationToken ct)
+    {
+        List<string> keys = await db.InfoSectionAttachments.Where(a => a.Section.FactionPlanId == planId).Select(a => a.R2Key).ToListAsync(ct);
+        keys.AddRange(await db.MapResources.Where(r => r.FactionPlanId == planId && r.R2Key != null).Select(r => r.R2Key!).ToListAsync(ct));
+        return keys;
+    }
+
+    /// <summary>
+    /// Removes a deleted plan's files from disk (#1252). Call it AFTER the plan's rows are gone. The
+    /// slot rows go with the plan by cascade, so the orphan sweeper never sees these files.
+    ///
+    /// <para>A copied plan shares its source's keys (no bytes are copied), so two things follow. A file
+    /// in this plan's folder that a copy still holds stays. And a key this plan held in ANOTHER plan's
+    /// folder (it is the copy) goes when nothing else holds it, and that folder goes too if its plan is
+    /// already gone.</para>
+    /// </summary>
+    public async Task DeletePlanFilesAsync(Guid planId, IReadOnlyList<string> heldKeys, CancellationToken ct)
+    {
+        await SweepFolderAsync(planId, ct);
+
+        string own = $"plans/{planId:D}/";
+        List<string> foreign = heldKeys.Where(k => !k.StartsWith(own, StringComparison.Ordinal)).ToList();
+        await ReleaseAsync(foreign, ct);
+        foreach (Guid other in foreign.Select(k => LocalFileService.ParseKey(k)?.PlanId).Where(g => g is not null).Select(g => g!.Value).Distinct())
+        {
+            if (!await db.FactionPlans.AnyAsync(p => p.Id == other, ct)) await SweepFolderAsync(other, ct);
+        }
+    }
+
+    /// <summary>Deletes the folder of a plan that no longer exists, sparing keys that a surviving plan still holds.</summary>
+    private async Task SweepFolderAsync(Guid planId, CancellationToken ct)
+    {
+        string prefix = $"plans/{planId:D}/";
+        HashSet<string> keep = new(
+            await db.InfoSectionAttachments.Where(a => a.R2Key.StartsWith(prefix)).Select(a => a.R2Key).ToListAsync(ct),
+            StringComparer.Ordinal);
+        foreach (string k in await db.MapResources.Where(r => r.R2Key != null && r.R2Key.StartsWith(prefix)).Select(r => r.R2Key!).ToListAsync(ct))
+            keep.Add(k);
+        files.DeletePlanFiles(planId, keep);
+    }
+
+    /// <summary>
+    /// Bytes the plan may still add, not counting its trace layer (#1252). The worker has no signed-in
+    /// person, so this takes its own context. It sizes the tile budget: source + page + tiles must fit.
+    /// </summary>
+    public static async Task<long> PlanRoomExceptTraceAsync(AppDbContext db, UploadQuotaOptions limits, TimeProvider clock, Guid planId, CancellationToken ct)
+    {
+        DateTimeOffset cutoff = clock.GetUtcNow().AddMinutes(-limits.SlotLifetimeMinutes);
+        long used = await UsedBytesAsync(db.UploadSlots.Where(u => u.FactionPlanId == planId), cutoff, ct);
+        return limits.MaxBytesPerPlan - used;
+    }
+
     /// <summary>Records that the bytes arrived, so the slot cannot be filled twice and the size counts.</summary>
     public async Task MarkUsedAsync(UploadSlot slot, long bytes, CancellationToken ct)
     {
@@ -214,14 +270,15 @@ public sealed class UploadSlotService(
 
         // The deployment's own ceiling, and the only one of the three that is actually a disk limit: the
         // other two bound what ONE plan or ONE account holds, not what everybody holds between them.
-        long totalBytes = await UsedBytesAsync(db.UploadSlots, cutoff, ct);
+        long totalBytes = await UsedBytesAsync(db.UploadSlots, cutoff, ct) + await db.MapTraceLayers.SumAsync(t => t.StoredBytes, ct);
         if (totalBytes + wanted > Limits.MaxBytesTotal)
         {
             throw new ApiProblemException(507, "storageFull",
                 "BLUFOR is out of file space. Tell the organizer; this is not something you can clear.");
         }
 
-        long planBytes = await UsedBytesAsync(db.UploadSlots.Where(u => u.FactionPlanId == planId), cutoff, ct);
+        long planBytes = await UsedBytesAsync(db.UploadSlots.Where(u => u.FactionPlanId == planId), cutoff, ct)
+            + await db.MapTraceLayers.Where(t => t.FactionPlanId == planId).SumAsync(t => t.StoredBytes, ct);
         if (planBytes + wanted > Limits.MaxBytesPerPlan)
         {
             throw new ApiProblemException(413, "planStorageFull",
@@ -229,7 +286,8 @@ public sealed class UploadSlotService(
                 + "Remove a briefing attachment or a map file and try again.");
         }
 
-        long accountBytes = await UsedBytesAsync(db.UploadSlots.Where(u => u.IssuedToAccountId == accountId), cutoff, ct);
+        long accountBytes = await UsedBytesAsync(db.UploadSlots.Where(u => u.IssuedToAccountId == accountId), cutoff, ct)
+            + await db.MapTraceLayers.Where(t => t.UploadedByAccountId == accountId).SumAsync(t => t.StoredBytes, ct);
         if (accountBytes + wanted > Limits.MaxBytesPerAccount)
         {
             throw new ApiProblemException(413, "accountStorageFull",

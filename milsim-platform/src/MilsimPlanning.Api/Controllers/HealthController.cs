@@ -21,6 +21,7 @@ public sealed class HealthController(
     IConfiguration config,
     Files.LocalFileService files,
     Auth.TrackingMeta meta,
+    Send.SenderTokenKeys tokenKeys,
     TimeProvider clock) : ControllerBase
 {
     public static string Version => typeof(HealthController).Assembly.GetName().Version?.ToString() ?? "0";
@@ -56,14 +57,27 @@ public sealed class HealthController(
         // (M0 review M4). A release that cannot store a briefing attachment is not healthy.
         string filesState = files.ProbeWritableCached(clock.GetUtcNow());
 
+        // The sender-token key ring (#1267). Where the deployment requires persistent keys, a release with no
+        // key folder, or one it cannot write, cannot seal a sender's token: every send then stops. That is
+        // not healthy, so publish.sh rolls it back. With keys not required (development) "memory" is fine.
+        string keysState = tokenKeys.Probe();
+        bool keysOk = keysState == "ok" || (keysState == "memory" && !tokenKeys.RequirePersistent);
+
+        // The deleted-account feed (#1127). Without its key, an account deleted in Tracking keeps its
+        // Planning data, and nothing else shows it. Reported here; publish.sh refuses a release without the
+        // key, so this does not fail the check (a dev server has no feed). Never shows the key itself.
+        string accountFeed = string.IsNullOrWhiteSpace(config[Accounts.TrackingDeletionFeed.KeyConfig]) ? "off" : "on";
+
         /* A release that cannot check a single sign-in is not healthy, whatever else works. */
-        bool ok = database && filesState == "ok" && !tracking.StartsWith("missing:", StringComparison.Ordinal);
+        bool ok = database && filesState == "ok" && keysOk && !tracking.StartsWith("missing:", StringComparison.Ordinal);
         var body = new
         {
             status = ok ? "ok" : "error",
             database = database ? "ok" : "error",
             files = filesState,
+            keys = keysState,
             tracking,
+            account_feed = accountFeed,
             version = Version,
         };
         return ok ? Ok(body) : StatusCode(StatusCodes.Status503ServiceUnavailable, body);

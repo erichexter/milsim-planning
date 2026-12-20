@@ -82,7 +82,7 @@ export function ColumnMatchTable({
                     value={field}
                     onChange={(e) => { onChange(c.index, e.target.value as RosterField) }}
                     className={cn(
-                      'h-9 rounded-[8px] border border-control bg-ink px-2 text-[14px] text-fg',
+                      'h-9 rounded-control border border-control bg-ink px-2 text-[14px] text-fg',
                       'focus:border-link focus-visible:outline-none',
                     )}
                   >

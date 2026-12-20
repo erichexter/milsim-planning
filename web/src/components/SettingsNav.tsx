@@ -21,7 +21,7 @@ export function SettingsNav() {
             key={to}
             to={to}
             className={({ isActive }) =>
-              cn('flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-[15px] no-underline', isActive ? 'border border-line bg-raised font-semibold text-fg' : 'text-muted hover:text-fg')
+              cn('flex items-center gap-3 rounded-note px-3 py-2.5 text-[15px] no-underline', isActive ? 'border border-line bg-raised font-semibold text-fg' : 'text-muted hover:text-fg')
             }
           >
             <Icon size={18} aria-hidden /> {label}

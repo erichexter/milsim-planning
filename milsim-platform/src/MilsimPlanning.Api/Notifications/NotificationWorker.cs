@@ -77,6 +77,12 @@ public sealed class NotificationWorker(INotificationQueue queue, IServiceProvide
             case TakeoverRequestedJob takeover:
                 await email.SendAsync(BuildTakeoverRequested(takeover), ct);
                 break;
+            case CoLeaderInviteJob invite:
+                await email.SendAsync(BuildCoLeaderInvite(invite), ct);
+                break;
+            case JoinDecisionJob decision:
+                await email.SendAsync(BuildJoinDecision(decision), ct);
+                break;
             case SendOnHoldJob hold:
                 await email.SendAsync(BuildSendOnHold(hold), ct);
                 break;
@@ -86,6 +92,14 @@ public sealed class NotificationWorker(INotificationQueue queue, IServiceProvide
                 if (result.Failed > 0)
                     sp.GetRequiredService<ILogger<NotificationWorker>>().LogWarning(
                         "Map reminder for {Side}: {Failed} of {Total} recipients failed", reminder.SideName, result.Failed, result.Outcomes.Count);
+                break;
+            }
+            case SignUpOpenJob signUp:
+            {
+                EmailBatchResult result = await email.SendBatchAsync([.. signUp.RecipientEmails.Select(to => BuildSignUpOpen(to, signUp))], ct);
+                if (result.Failed > 0)
+                    sp.GetRequiredService<ILogger<NotificationWorker>>().LogWarning(
+                        "Sign-up email for {Event}: {Failed} of {Total} recipients failed", signUp.EventName, result.Failed, result.Outcomes.Count);
                 break;
             }
             case ImportInviteJob invite:
@@ -125,6 +139,63 @@ public sealed class NotificationWorker(INotificationQueue queue, IServiceProvide
             $"{line1}\n\n{line2}\n\n{line3}\n\nBLUFOR Planning.");
     }
 
+    /// <summary>
+    /// The co-leader invitation (#1225). It says which side, who asks, and when the link stops working,
+    /// because the reader may not know the sender's account name. The name is encoded by EmailHtml.
+    /// </summary>
+    internal static OutgoingEmail BuildCoLeaderInvite(CoLeaderInviteJob job)
+    {
+        string when = job.ExpiresAt.UtcDateTime.ToString("d MMMM yyyy, HH:mm 'UTC'");
+        string subject = $"{job.InvitedBy} invited you to co-lead {job.SideName}";
+        string line1 = $"{job.InvitedBy} asked you to co-lead {job.SideName} on BLUFOR Planning.";
+        string line2 = $"Open the link to accept or decline. The link works until {when}.";
+        return new OutgoingEmail(job.RecipientEmail, HeaderSafe(subject),
+            EmailHtml.Paragraphs(subject, $"{line1}\n\n{line2}", job.AcceptUrl, "BLUFOR Planning."),
+            $"{line1}\n\n{line2}\n\n{job.AcceptUrl}\n\nBLUFOR Planning.");
+    }
+
+    /// <summary>
+    /// The email behind "we email you" on the join screens (#1232). Each kind says what happened and
+    /// what to do next. An offer also says when it ends, because it lapses and the next person moves up.
+    /// </summary>
+    internal static OutgoingEmail BuildJoinDecision(JoinDecisionJob job)
+    {
+        string subject;
+        string line1;
+        string line2;
+        switch (job.Kind)
+        {
+            case "approved":
+                subject = $"You are on {job.SideName}";
+                line1 = $"A leader approved you for {job.SideName} at {job.EventName}.";
+                line2 = "You are on the side. Open the link to see your squad and the briefing.";
+                break;
+            case "offered":
+                string until = job.OfferExpiresAt is { } t ? t.UtcDateTime.ToString("dddd d MMMM, HH:mm 'UTC'") : "soon";
+                subject = $"A place opened on {job.SideName}";
+                line1 = $"A place opened on {job.SideName} at {job.EventName}, and it is held for you.";
+                line2 = $"Open the link and accept it before {until}. After that the place goes to the next person.";
+                break;
+            case "waitlisted":
+                subject = $"{job.SideName} is full: you are on the waitlist";
+                line1 = $"A leader approved you for {job.SideName} at {job.EventName}, but the side filled up first.";
+                line2 = "You are on the waitlist. We email you again if a place opens.";
+                break;
+            default:
+                subject = $"Your request to join {job.SideName}";
+                line1 = $"A leader did not accept your request to join {job.SideName} at {job.EventName}.";
+                line2 = "Your event ticket is not affected. Ask the leader if you have a question.";
+                break;
+        }
+
+        string greeting = $"Hello {job.RecipientName},";
+        string text = $"{greeting}\n\n{line1}\n\n{line2}" + (job.JoinUrl is null ? "" : $"\n\n{job.JoinUrl}") + "\n\nBLUFOR Planning.";
+        string[] html = job.JoinUrl is null
+            ? [greeting, line1, line2, "BLUFOR Planning."]
+            : [greeting, line1, line2, job.JoinUrl, "BLUFOR Planning."];
+        return new OutgoingEmail(job.RecipientEmail, HeaderSafe(subject), EmailHtml.Paragraphs(subject, html), text);
+    }
+
     /// <summary>G02b: a scheduled send is on hold. It names the row, the time it must pass by, and where to fix it.</summary>
     internal static OutgoingEmail BuildSendOnHold(SendOnHoldJob job)
     {
@@ -146,6 +217,22 @@ public sealed class NotificationWorker(INotificationQueue queue, IServiceProvide
         return new OutgoingEmail(to, HeaderSafe(subject),
             EmailHtml.Paragraphs(subject, $"{line1}\n\n{line2}", job.HelpUrl, "BLUFOR Planning."),
             $"{line1}\n\n{line2}\n\n{job.HelpUrl}\n\nBLUFOR Planning.");
+    }
+
+    /// <summary>Last year's players hear that this year's sign-up is open. It says nothing about any side.</summary>
+    internal static OutgoingEmail BuildSignUpOpen(string to, SignUpOpenJob job)
+    {
+        string where = job.FieldName is null ? "" : $" at {job.FieldName}";
+        string subject = $"Sign-up is open: {job.EventName}";
+        string line1 = $"You played last year. Sign-up for {job.EventName}{where} on {job.StartsOn:ddd MMM d, yyyy} is open.";
+        string line2 = "Open the link to sign up. The field puts players on sides, and you can name who you play with.";
+        string line3 = job.SignUpUrl;
+
+        return new OutgoingEmail(
+            to,
+            HeaderSafe(subject),
+            EmailHtml.Paragraphs(subject, $"{line1}\n\n{line2}", line3, "BLUFOR Planning."),
+            $"{line1}\n\n{line2}\n\n{line3}\n\nBLUFOR Planning.");
     }
 
     /// <summary>

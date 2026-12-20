@@ -49,3 +49,6 @@ export const ATLAS = account('ATLAS')
 
 /** A unit leader (squad leader), not staff. Signs in to shoot E03: the no-access card on an edit route. */
 export const VIPER = account('VIPER')
+
+/** A plain player in 1-1 Viper, with no staff role and no unit role. Signs in to shoot the player boards (#1047). */
+export const SHADE = account('SHADE')

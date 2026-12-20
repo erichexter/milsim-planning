@@ -58,7 +58,7 @@ export function ChangeRequestsPage() {
 
       {total === 0 ? (
         <Card className="mt-8 max-w-[460px] p-6" data-testid="no-requests">
-          <span className="flex h-12 w-12 items-center justify-center rounded-[10px] bg-ink" aria-hidden>
+          <span className="flex h-12 w-12 items-center justify-center rounded-note bg-ink" aria-hidden>
             <Inbox size={18} className="text-muted" />
           </span>
           <h2 className="mb-0 mt-5 text-[17px] font-semibold">No change requests</h2>
@@ -94,7 +94,7 @@ export function ChangeRequestsPage() {
                     type="button"
                     onClick={() => setSelected(r.id)}
                     aria-pressed={current?.id === r.id}
-                    className={cn('w-full rounded-[12px] border bg-panel p-4 text-left', current?.id === r.id ? 'border-2 border-link p-[15px]' : 'border-line hover:bg-raised')}
+                    className={cn('w-full rounded-card border bg-panel p-4 text-left', current?.id === r.id ? 'border-2 border-link p-[15px]' : 'border-line hover:bg-raised')}
                   >
                     <div className="flex items-baseline justify-between gap-3">
                       <span>
@@ -161,7 +161,7 @@ function Decide({ planId, board, r }: { planId: string; board: ChangeRequestBoar
         </div>
         <ChevronRight size={18} aria-hidden className="mb-2 text-muted" />
         <Field label="To" htmlFor="move-to">
-          <select id="move-to" value={to} onChange={(e) => setTo(e.target.value)} className="h-10 w-full rounded-[8px] border border-control bg-ink px-3 text-[15px] text-fg">
+          <select id="move-to" value={to} onChange={(e) => setTo(e.target.value)} className="h-10 w-full rounded-control border border-control bg-ink px-3 text-[15px] text-fg">
             <option value="" disabled>
               Choose a squad
             </option>
@@ -174,7 +174,7 @@ function Decide({ planId, board, r }: { planId: string; board: ChangeRequestBoar
         </Field>
       </div>
       {squad && r.player.team && mates > 0 && (
-        <div className="mt-4 flex items-center gap-2 rounded-[10px] border border-ok bg-ok-bg px-3.5 py-2.5 text-[13.5px]" data-testid="team-hint">
+        <div className="mt-4 flex items-center gap-2 rounded-note border border-ok bg-ok-bg px-3.5 py-2.5 text-[13.5px]" data-testid="team-hint">
           <Check size={16} aria-hidden className="text-ok" /> {mates} of the {squad.players} players in {squad.name} are on team {r.player.team}.
         </div>
       )}

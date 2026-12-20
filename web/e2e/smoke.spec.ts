@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { ATLAS, BARON, VIPER } from './fixture'
 
@@ -591,6 +592,57 @@ test('X01: a draft typed offline is kept, and comes back after a reload', async 
   await page.evaluate(() => localStorage.removeItem('blufor_draft:account.name'))
 })
 
+/* X01, M2 review M1: the offline banner is ON TOP of an open "Leave without saving?" dialog.
+ *
+ * That dialog is a native modal <dialog>. It and its ::backdrop are in the browser's top layer, and no
+ * z-index on the page can paint above it. So the page banner sat under the backdrop at 3.48:1. Only a
+ * real browser has a top layer, so this test is here and not in vitest.
+ *
+ * It asks the browser what is painted at the centre of the banner. Under the backdrop the answer is the
+ * <dialog> (the backdrop hit-tests as the dialog), not the banner. Then it measures the contrast of the
+ * element that is on top. The 4.5:1 floor is WCAG 1.4.3 for the 14-px text.
+ */
+test('X01: the offline banner is on top of an open dialog, and readable', async ({ page, context }) => {
+  await signIn(page, BARON.email, BARON.password)
+  await expect(page.getByText('Sides I lead')).toBeVisible()
+  await page.goto('/plan/settings/account')
+  await page.getByLabel('Name').fill('Chris Tan (BARON, leave test)')
+  await context.setOffline(true)
+  const pageBanner = page.getByText(/You are offline. Reconnect to keep editing/).first()
+  await expect(pageBanner).toBeVisible()
+  const box = (await pageBanner.boundingBox())!
+
+  // What is painted at the banner's centre, and its contrast. The probe runs in the page.
+  const probe = () => page.evaluate(([x, y]) => {
+    const hit = document.elementFromPoint(x, y)
+    const status = hit?.closest('[role="status"]') as HTMLElement | null
+    if (!status) return { hit: hit?.tagName ?? null, text: null, ratio: 0 }
+    const rgb = (c: string) => (c.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number)
+    const lum = (c: string) => {
+      const [r, g, b] = rgb(c).map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 })
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    const text = status.querySelector('span') as HTMLElement
+    const a = lum(getComputedStyle(text).color), b = lum(getComputedStyle(status).backgroundColor)
+    return { hit: hit!.tagName, text: status.textContent, ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) }
+  }, [box.x + box.width / 2, box.y + box.height / 2] as [number, number])
+
+  // Control: with no dialog open, the probe finds the banner at full contrast.
+  const before = await probe()
+  expect(before.text, `with no dialog the probe must find the banner; it found <${before.hit}>`).toMatch(/You are offline/)
+  expect(before.ratio).toBeGreaterThanOrEqual(4.5)
+
+  await page.getByRole('link', { name: 'My plans' }).click()
+  await expect(page.getByText('Leave without saving?')).toBeVisible()
+  const onTop = await probe()
+  expect(onTop.text, `the banner must be painted on top of the dialog backdrop; the top element was <${onTop.hit}>`).toMatch(/You are offline/)
+  expect(onTop.ratio, 'banner text contrast on top of the open dialog').toBeGreaterThanOrEqual(4.5)
+
+  await page.getByRole('button', { name: 'Stay on page' }).click()
+  await context.setOffline(false)
+  await page.evaluate(() => localStorage.removeItem('blufor_draft:account.name'))
+})
+
 /* MP2, the map editor (#1028): a draw test against the real stack. It draws the AO with the
  * vendored Tracking editor, places a point, and reads both back through Planning's API, so the
  * editor, the adapter, the CSP and the tables are all in the path. Tiles may not load in CI (they
@@ -640,6 +692,48 @@ test.describe('MP2 draw', () => {
   })
 })
 
+/* M2 review M2: a half-drawn route is not lost when the leader leaves with Done while offline, or
+ * reloads. The editor keeps the open draw on the device (lib/mapDraft.ts). Vitest covers each path
+ * with a fake map; this one uses real MapLibre clicks and a real reload. */
+test.describe('MP2 draft', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  test('a half-drawn route survives Done while offline, and a reload', async ({ page, context }) => {
+    await signIn(page, BARON.email, BARON.password)
+    await expect(page.getByRole('heading', { name: 'My plans' })).toBeVisible()
+    const planId = await page.evaluate(async () => {
+      const token = window.localStorage.getItem('fc_token')
+      const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+      const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+      return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? null
+    })
+    expect(planId, 'BARON leads Raven in the fixture').not.toBeNull()
+
+    await page.goto(`/plan/plans/${planId}/map/edit`)
+    const map = page.locator('.editor-map canvas')
+    await expect(map).toBeVisible({ timeout: 20_000 })
+    await page.getByRole('button', { name: 'Draw route' }).click()
+    const box = (await map.boundingBox())!
+    await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.4)
+    await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.6)
+    await expect(page.getByText('Click waypoints (2). Finish to save (needs 2+).')).toBeVisible()
+
+    await context.setOffline(true)
+    await page.getByRole('link', { name: 'Done' }).click()
+    await expect(page).toHaveURL(new RegExp(`/plans/${planId}/map$`))
+    await context.setOffline(false)
+
+    await page.goto(`/plan/plans/${planId}/map/edit`)
+    await page.reload()
+    await expect(page.getByText('Your unfinished route is back. Finish it or cancel it.')).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByText('Click waypoints (2). Finish to save (needs 2+).')).toBeVisible()
+
+    // Leave nothing behind: Cancel drops the draft from the device.
+    await page.getByRole('button', { name: 'Cancel' }).first().click()
+    expect(await page.evaluate((k) => localStorage.getItem(k), `blufor_draft:map:${planId}`)).toBeNull()
+  })
+})
+
 /* P05 at 390 (#1037). BARON has a row on Raven's roster (Command, from the dev seed), so he has a
  * home to open. Nothing is given up here: the test stops at the question, so the fixture keeps
  * its place for every later run. */
@@ -670,6 +764,176 @@ test.describe('P05 at 390', () => {
     await expect(page.getByTestId('give-up')).toHaveCount(0)
   })
 })
+
+/* The narrow phones (#1080, review 2 minor 23). 360 and 320 are the widths a small Android phone has.
+ * A page that scrolls sideways there hides part of itself, which is what "no clipping" rules out. The
+ * page is measured two ways: the document must not scroll sideways, and no card, stat or row may
+ * reach past the right edge of the window. The second check is the one that can fail on its own:
+ * a child that sticks out of an `overflow-x-hidden` ancestor leaves the document width unchanged. */
+for (const width of [360, 320]) {
+  test.describe(`narrow phone, ${width} wide`, () => {
+    test.use({ viewport: { width, height: 800 } })
+
+    const clipped = (page: Page) =>
+      page.evaluate(() => {
+        const edge = window.innerWidth
+        const out: string[] = []
+        for (const el of Array.from(document.querySelectorAll('main *'))) {
+          const r = (el as HTMLElement).getBoundingClientRect()
+          if (r.width > 0 && r.right > edge + 1) out.push(`${el.tagName.toLowerCase()}.${String((el as HTMLElement).className).slice(0, 40)} right=${Math.round(r.right)}`)
+        }
+        return { sideways: document.documentElement.scrollWidth > edge + 1, out: out.slice(0, 5) }
+      })
+
+    test('P02a: the join page fits', async ({ page, request }) => {
+      await signIn(page, BARON.email, BARON.password)
+      const slug = await page.evaluate(async () => {
+        const h = { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}` }
+        const plans = (await (await fetch('/plan/api/plans', { headers: h })).json()) as { lead: { id: string; sideName: string }[] }
+        const id = plans.lead.find((x) => x.sideName.includes('Raven'))?.id
+        const link = await fetch(`/plan/api/plans/${id}/recruiting/link`, { method: 'POST', headers: h })
+        return link.ok ? ((await link.json()) as { slug: string | null }).slug : null
+      })
+      expect(slug, 'Raven has a join link').toBeTruthy()
+      await page.evaluate(() => window.localStorage.clear())
+      await page.route('**/api/join/*', async (route) => {
+        const res = await route.fetch()
+        const body = await res.json()
+        body.sideName = 'TaskForceRavenNorthernExpeditionaryDetachment'
+        await route.fulfill({ response: res, json: body })
+      })
+      await page.goto(`/plan/join/${slug}`)
+      await expect(page.getByTestId('join-form-fields')).toBeVisible()
+      await expect(page.getByText('TaskForceRavenNorthernExpeditionaryDetachment').first(), 'the stretched name is on the page').toBeVisible()
+      const r = await clipped(page)
+      expect(r.sideways, `the join page scrolls sideways at ${width}`).toBe(false)
+      expect(r.out, `parts of the join page pass the right edge at ${width}`).toEqual([])
+      void request
+    })
+
+    test('P05: the player home fits', async ({ page }) => {
+      await signIn(page, BARON.email, BARON.password)
+      const planId = await page.evaluate(async () => {
+        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}` } })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? null
+      })
+      expect(planId, 'BARON leads Raven in the fixture').not.toBeNull()
+      /* The seed's names are short, so a page that clips long ones would pass on the seed alone. Stretch
+       * the reader's own answer: a long squad name, a long callsign and a long net name. */
+      await page.route('**/api/plans/*/my-home', async (route) => {
+        const res = await route.fetch()
+        const body = await res.json()
+        body.squadName = 'Second Squad of the Third Platoon'
+        body.squad = [{ callsign: 'WOLFHOUNDONESIX', name: 'Alexandria Montgomery-Featherstonehaugh', role: 'Rifleman', isMe: true, askedToMove: false }]
+        body.nets = [{ name: 'Longhaulcommandnetworkname', unitName: 'Third Platoon headquarters', primary: 'FRS 8', alternate: 'FRS 12' }]
+        await route.fulfill({ response: res, json: body })
+      })
+      await page.goto(`/plan/plans/${planId}/home`)
+      await expect(page.getByTestId('unit-card')).toBeVisible()
+      await expect(page.getByTestId('countdown')).toBeVisible()
+      await expect(page.getByTestId('squad').getByText('WOLFHOUNDONESIX').first(), 'the stretched answer is on the page').toBeVisible()
+      const r = await clipped(page)
+      expect(r.sideways, `the player home scrolls sideways at ${width}`).toBe(false)
+      expect(r.out, `parts of the player home pass the right edge at ${width}`).toEqual([])
+    })
+
+    test('the stat rows stack: the overview shows one card in a row', async ({ page }) => {
+      await signIn(page, BARON.email, BARON.password)
+      const planId = await page.evaluate(async () => {
+        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}` } })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? null
+      })
+      expect(planId, 'BARON leads Raven in the fixture').not.toBeNull()
+      await page.goto(`/plan/plans/${planId}`)
+      await expect(page.getByTestId('overview')).toBeVisible()
+      const tops = await page.getByTestId('stat-signed-up').evaluate((el) => {
+        const row = el.parentElement!
+        return Array.from(row.children).map((c) => Math.round(c.getBoundingClientRect().top))
+      })
+      expect(tops.length, 'the overview has its four stat cards').toBe(4)
+      // Stacked means every card starts lower than the one before. A two-up row repeats a top.
+      expect(new Set(tops).size, `the stat cards stack at ${width}`).toBe(4)
+      const r = await clipped(page)
+      expect(r.sideways, `the overview scrolls sideways at ${width}: ${JSON.stringify(r.out)}`).toBe(false)
+    })
+  })
+}
+
+/* #1375. Three staff pages scrolled sideways on a 390 px phone: Radio was 535 px wide, Faction settings
+ * 561 px and the Briefing editor 395 px. On Radio and Faction settings the "Edit" and "Actions" header
+ * text is sr-only, which is position:absolute, and it escaped the table's scroller. The table itself may
+ * scroll inside its card; the page must not. Measured at 390 and at 320, the narrowest phone we support. */
+for (const width of [390, 320]) {
+  test.describe(`staff pages fit a phone, ${width} wide`, () => {
+    test.use({ viewport: { width, height: 844 }, hasTouch: true, isMobile: true })
+
+    /** The document width against the window. `isMobile` matters: a phone zooms out to fit a page
+     * wider than the screen, so innerWidth alone would hide the fault on a real device. */
+    const widths = (page: Page) =>
+      page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }))
+
+    async function raven(page: Page): Promise<string> {
+      await signIn(page, BARON.email, BARON.password)
+      const id = await page.evaluate(async () => {
+        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}` } })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? null
+      })
+      expect(id, 'BARON leads Raven in the fixture').not.toBeNull()
+      return id!
+    }
+
+    test('CM2: Radio does not scroll sideways', async ({ page }) => {
+      const planId = await raven(page)
+      await page.goto(`/plan/plans/${planId}/radio`)
+      await expect(page.getByTestId('nets')).toBeVisible()
+      // The case that broke: a leader sees the sr-only "Edit" header. Without it this test proves nothing.
+      await expect(page.getByTestId('nets').locator('th .sr-only')).toHaveCount(1)
+      const w = await widths(page)
+      expect(w.win, 'the viewport is the phone width').toBe(width)
+      expect(w.doc, `Radio is ${w.doc} px wide at ${width}`).toBeLessThanOrEqual(w.win)
+    })
+
+    test('S03: Faction settings does not scroll sideways', async ({ page }) => {
+      const planId = await raven(page)
+      await page.goto(`/plan/plans/${planId}/settings`)
+      await expect(page.getByTestId('staff-rows')).toBeVisible()
+      await expect(page.getByTestId('faction-settings').locator('th .sr-only').first()).toBeAttached()
+      const w = await widths(page)
+      expect(w.win, 'the viewport is the phone width').toBe(width)
+      expect(w.doc, `Faction settings is ${w.doc} px wide at ${width}`).toBeLessThanOrEqual(w.win)
+    })
+
+    test('B01: the Briefing editor does not scroll sideways', async ({ page }) => {
+      const planId = await raven(page)
+      const api = (method: string, path: string, body?: unknown) =>
+        page.evaluate(async ({ method, url, body }) => {
+          const res = await fetch(url, {
+            method,
+            headers: { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}`, 'Content-Type': 'application/json' },
+            body: body === undefined ? undefined : JSON.stringify(body),
+          })
+          return { status: res.status, json: res.status === 204 ? null : ((await res.json().catch(() => null)) as { id?: string } | null) }
+        }, { method, url: `/plan/api/plans/${planId}/info-sections${path}`, body })
+
+      // The editor shows only with a section open. A unique one, removed after, so a rerun starts clean.
+      const made = await api('POST', '', { title: `E2E width ${Date.now()}`, bodyMarkdown: 'Hold **OBJ HAMMER**.', audience: 'everyone' })
+      expect(made.status).toBe(201)
+      try {
+        await page.goto(`/plan/plans/${planId}/briefing`)
+        await expect(page.getByTestId('briefing-editor')).toBeVisible()
+        await expect(page.getByRole('toolbar', { name: 'Formatting' })).toBeVisible()
+        const w = await widths(page)
+        expect(w.win, 'the viewport is the phone width').toBe(width)
+        expect(w.doc, `the Briefing editor is ${w.doc} px wide at ${width}`).toBeLessThanOrEqual(w.win)
+      } finally {
+        expect((await api('DELETE', `/${made.json!.id}`)).status).toBeLessThan(300)
+      }
+    })
+  })
+}
 
 /*
  * H01, the Units builder (#1020): a native drag moves a player between squads. The page uses HTML5
@@ -726,6 +990,86 @@ test('H01: a native drag moves a player into another squad', async ({ page }) =>
       body: JSON.stringify({ squadId: fromId }),
     })
   }, pick)
+})
+
+/*
+ * H01 with 10 platoons (#1081, Review 2 Minor 24). A 300-player side has about 10 platoons, and the
+ * board's "Scroll right: 3 more platoons" hid most of them. The test adds platoons to Raven up to 10,
+ * then checks at 1440 and 390 wide: the page does not scroll sideways, the picker lists all 10, and a
+ * pick shows that one platoon. It deletes the platoons it added, so the other tests see the seed.
+ */
+test('H01: 10 platoons are usable without a sideways scroll, at 1440 and 390', async ({ page }) => {
+  await signIn(page, BARON.email, BARON.password)
+  await page.goto('/plan/plans')
+  await expect(page.getByRole('heading', { name: 'My plans' })).toBeVisible()
+
+  const setup = await page.evaluate(async () => {
+    const token = window.localStorage.getItem('fc_token')
+    const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+    const plans = (await (await fetch('/plan/api/plans', { headers: h })).json()) as {
+      lead: { id: string; sideName?: string; eventName?: string }[]
+    }
+    const planId =
+      plans.lead.find((x) => x.eventName?.includes('KESTREL RIDGE'))?.id ??
+      plans.lead.find((x) => x.sideName?.includes('Raven'))?.id ??
+      plans.lead[0]?.id
+    if (!planId) return null
+    const tree = (await (await fetch(`/plan/api/plans/${planId}/units`, { headers: h })).json()) as {
+      platoons: { id: string; isCommandElement: boolean }[]
+    }
+    const have = tree.platoons.filter((p) => !p.isCommandElement).length
+    const added: string[] = []
+    for (let i = have + 1; i <= 10; i++) {
+      const res = await fetch(`/plan/api/plans/${planId}/platoons`, {
+        method: 'POST', headers: h, body: JSON.stringify({ name: `Platoon ${i}` }),
+      })
+      if (res.status !== 201) return { planId, added, error: `add platoon ${i}: ${res.status}` }
+      const { id } = (await res.json()) as { id: string }
+      added.push(id)
+      const sq = await fetch(`/plan/api/plans/${planId}/platoons/${id}/squads`, {
+        method: 'POST', headers: h, body: JSON.stringify({ name: `${i}-1` }),
+      })
+      if (sq.status !== 201) return { planId, added, error: `add squad ${i}-1: ${sq.status}` }
+    }
+    return { planId, added, error: null }
+  })
+  if (!setup) throw new Error('BARON leads no side, so there are no units to check')
+
+  const sideways = () => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)
+  const cards = page.locator('section[data-testid^="platoon-"]')
+  try {
+    expect(setup.error, 'the test could not add the platoons').toBeNull()
+    expect(setup.added.length, 'Raven already had 10 platoons, so the test added none to pick').toBeGreaterThan(0)
+
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+      await page.goto(`/plan/plans/${setup.planId}/units`)
+      await expect(page.getByTestId('units-page')).toBeVisible()
+      await expect(page.getByTestId('platoon-picker')).toBeVisible()
+      // "All platoons" first: every one of the 10 is on the page, stacked, none off to the side.
+      await expect(cards).toHaveCount(10)
+      expect(await sideways(), `the units page scrolls sideways at ${width} with 10 platoons`).toBe(false)
+
+      const last = setup.added[setup.added.length - 1]
+      if (width === 1440) {
+        await expect(page.locator('[data-testid^="platoon-pick-"]:not([data-testid="platoon-pick-select"])')).toHaveCount(11)
+        await page.getByTestId(`platoon-pick-${last}`).click()
+      } else {
+        await expect(page.getByTestId('platoon-pick-select').locator('option')).toHaveCount(11)
+        await page.getByTestId('platoon-pick-select').selectOption(last)
+      }
+      await expect(cards).toHaveCount(1)
+      await expect(page.getByTestId(`platoon-${last}`)).toBeVisible()
+      expect(await sideways(), `the units page scrolls sideways at ${width} with one platoon picked`).toBe(false)
+    }
+  } finally {
+    await page.evaluate(async ({ planId, added }) => {
+      const token = window.localStorage.getItem('fc_token')
+      for (const id of added) {
+        await fetch(`/plan/api/plans/${planId}/platoons/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } })
+      }
+    }, setup)
+  }
 })
 
 /*
@@ -959,4 +1303,557 @@ test.describe('B04 print briefing', () => {
       await api('DELETE', `/${draft.json!.id}`)
     }
   })
+})
+
+/* G02b, G06 and B02 (#1054, #1064 to #1066, #1024). The dev-only /api/dev/game-day route (state=hold, state=changes)
+ * puts Raven in a held scheduled send, or in a finished send with changes since. It is removed again in `finally`. */
+test.describe('After the send, on the real stack', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  async function ravenAs(page: Page, who: { email: string; password: string }): Promise<string> {
+    await signIn(page, who.email, who.password)
+    await expect(page.getByRole('heading', { name: 'My plans' })).toBeVisible()
+    const id = await page.evaluate(async () => {
+      const token = window.localStorage.getItem('fc_token')
+      const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+      const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+      return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? null
+    })
+    expect(id, 'the account leads Raven in the fixture').not.toBeNull()
+    return id!
+  }
+  const dev = (page: Page, state: string | null) =>
+    page.evaluate(async (st) => (await fetch(st ? `/plan/api/dev/game-day?state=${st}` : '/plan/api/dev/game-day', { method: st ? 'POST' : 'DELETE' })).status, state)
+
+  test('G02b: a send on hold shows why, and offers the three actions', async ({ page }) => {
+    const planId = await ravenAs(page, BARON)
+    try {
+      expect(await dev(page, 'hold')).toBe(200)
+      await page.goto(`/plan/plans/${planId}/send`)
+      await expect(page.getByTestId('send-card')).toHaveAttribute('data-state', 'hold')
+      await expect(page.getByTestId('hold-banner')).toContainText('On hold')
+      await expect(page.getByTestId('hold-detail')).toContainText('A required check failed')
+      await expect(page.getByRole('button', { name: 'Change time' })).toBeVisible()
+      await expect(page.getByTestId('send-now')).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Cancel sending' })).toBeVisible()
+      await expect(page.locator('body')).not.toContainText(/ATLAS and BARON/)
+    } finally {
+      await dev(page, null)
+    }
+  })
+
+  test('G06: the changes list shows what changed, greys the rename, and counts the ticks', async ({ page }) => {
+    const planId = await ravenAs(page, BARON)
+    try {
+      expect(await dev(page, 'changes')).toBe(200)
+      await page.goto(`/plan/plans/${planId}/tracking`)
+      await page.getByTestId('review-and-send').click()
+      await expect(page.getByTestId('change-list')).toBeVisible()
+      const rows = page.getByTestId('change')
+      expect(await rows.count(), 'the seed makes at least five changes').toBeGreaterThanOrEqual(5)
+      await expect(page.getByTestId('change-list')).toContainText('Unit renamed')
+      await expect(page.getByTestId('change-list')).toContainText('removed')
+      // The count on the button is the number of ticks. Untick one and it goes down by one.
+      const boxes = page.getByTestId('change-list').getByRole('checkbox')
+      const checked = await boxes.evaluateAll((els) => els.filter((e) => (e as HTMLInputElement).checked).length)
+      const button = page.getByTestId('send-changes-button')
+      await expect(button).toContainText(`Send ${checked} change`)
+      await boxes.first().uncheck()
+      await expect(button).toContainText(`Send ${checked - 1} change`)
+    } finally {
+      await dev(page, null)
+    }
+  })
+
+  test('B02: the reader page opens for staff and shows the briefing sub line', async ({ page }) => {
+    const planId = await ravenAs(page, BARON)
+    await page.goto(`/plan/plans/${planId}/briefing/read`)
+    await expect(page.getByTestId('briefing-reader')).toBeVisible()
+    await expect(page.getByTestId('briefing-sub')).toContainText('Task Force Raven')
+  })
+})
+
+/* #1084, review 2 Minor 25: touch targets and the offline banner over a scrim.
+ *
+ * Two checks per width. The bounding box is the plain one: the C04/E04 copy icon and the G05 and
+ * faction "⋯" menus are at least 24 px (WCAG 2.2 2.5.8) at 1440 and at least 44 px at 390. axe then
+ * runs its own target-size and colour-contrast rules over the same page, so a control the box
+ * check does not name is still caught. */
+for (const vp of [
+  { w: 1440, h: 900, min: 24 },
+  { w: 390, h: 844, min: 44 },
+]) {
+  test.describe(`touch targets at ${vp.w} wide, #1084`, () => {
+    test.use({ viewport: { width: vp.w, height: vp.h } })
+
+    async function planOf(page: Page): Promise<string> {
+      await signIn(page, BARON.email, BARON.password)
+      await expect(page.getByRole('heading', { name: 'My plans' })).toBeVisible()
+      const id = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? null
+      })
+      expect(id, 'the account leads Raven in the fixture').not.toBeNull()
+      return id!
+    }
+
+    async function expectBox(page: Page, label: string | RegExp) {
+      const box = await page.getByRole('button', { name: label }).first().boundingBox()
+      expect(box, `${label} is on the page`).not.toBeNull()
+      expect(box!.width, `${label} width`).toBeGreaterThanOrEqual(vp.min)
+      expect(box!.height, `${label} height`).toBeGreaterThanOrEqual(vp.min)
+    }
+
+    async function axeTargets(page: Page) {
+      const r = await new AxeBuilder({ page }).withRules(['target-size', 'color-contrast']).analyze()
+      expect(
+        r.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`),
+        'axe target-size and color-contrast',
+      ).toEqual([])
+    }
+
+    test('E04: the copy icon is a real target', async ({ page }) => {
+      const planId = await planOf(page)
+      await page.goto(`/plan/plans/${planId}/recruiting`)
+      // The fixture's Raven may have no link yet; the control under test is on the live link card.
+      const make = page.getByRole('button', { name: /make the link/i })
+      const link = page.getByTestId('join-link')
+      await expect(make.or(link)).toBeVisible()
+      if (await make.isVisible()) await make.click()
+      await expect(link).toBeVisible()
+      await expectBox(page, 'Copy the join link')
+      await axeTargets(page)
+    })
+
+    /* The G05 row menu sits in a roster table that only has rows when real Tracking reports players;
+     * the dev seed and the fake Tracking give squads, not rows, so its size is held by the vitest
+     * guard (TouchTargets.test.ts) and GameDayPage.test.tsx. The faction "⋯" menu is the same
+     * control on a page this stack can reach. */
+    test('S03: the co-leader row menu is a real target', async ({ page }) => {
+      const planId = await planOf(page)
+      await page.goto(`/plan/plans/${planId}/settings`)
+      await expect(page.getByRole('button', { name: /^Actions for / }).first()).toBeVisible()
+      await expectBox(page, /^Actions for /)
+      await axeTargets(page)
+    })
+
+    test('X01: the offline banner stays readable over a dialog scrim', async ({ page, context }) => {
+      const planId = await planOf(page)
+      await page.goto(`/plan/plans/${planId}/settings`)
+      await context.setOffline(true)
+      const banner = page.getByRole('status').filter({ hasText: 'You are offline' })
+      await expect(banner).toBeVisible()
+      // The banner is the topmost thing at its own centre: no scrim is painted over it.
+      const onTop = await banner.evaluate((el) => {
+        const r = el.getBoundingClientRect()
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+        return !!hit && el.contains(hit)
+      })
+      expect(onTop, 'nothing is painted over the banner').toBe(true)
+      const r = await new AxeBuilder({ page }).include('[role="status"]').withRules(['color-contrast']).analyze()
+      expect(r.violations.map((v) => v.id), 'banner text is at least 4.5:1').toEqual([])
+      await context.setOffline(false)
+    })
+  })
+}
+
+/* K00, the field page (#1087): a field owner adds the field, its rules and waiver link, adds staff,
+ * and hands the field over. A fresh account owns it, so BARON's plans are not touched. */
+test('K00: add a field, set its rules, add staff and hand the field over', async ({ page }) => {
+  const email = `field.owner.${Date.now() % 1000000}@example.com`
+  await signIn(page, email, 'field-owner-password')
+  await expect(page.getByRole('heading', { name: 'Account made' })).toBeVisible()
+  await page.getByLabel('Name').fill('Dee Marsh')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page).not.toHaveURL(/welcome/)
+
+  // A new owner has no field, so the account menu has no "Your fields". The first field starts where plans start.
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  await expect(page.getByRole('menuitem', { name: 'Your fields' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await page.goto('/plan/plans/new')
+  await page.getByRole('link', { name: 'Start with your field' }).click()
+  await page.getByLabel('Field name').fill('Cedar Hill Airsoft')
+  await page.getByLabel('Where it is').fill('Bastrop, TX')
+  await page.getByRole('button', { name: 'Add the field' }).click()
+
+  const fieldPage = page.getByTestId('field-page')
+  await expect(fieldPage.getByRole('heading', { name: 'Cedar Hill Airsoft' })).toBeVisible()
+  await expect(fieldPage).toContainText('Bastrop, TX · your field')
+
+  // Rules and the waiver link. The page says plainly that BLUFOR records nothing.
+  const rules = page.getByTestId('field-rules')
+  await rules.getByRole('button', { name: 'Edit' }).click()
+  await page.getByLabel('FPS limits').fill('AEG 400 · DMR 450, 30 m')
+  await page.getByLabel('Eye protection').fill('Full seal, ANSI Z87.1+')
+  await page.getByLabel('Waiver').fill('cedarhill.example/waiver')
+  await rules.getByRole('button', { name: 'Save' }).click()
+  await expect(rules).toContainText('cedarhill.example/waiver (a link; signed at the gate)')
+
+  // Staff, then the hand-over.
+  const staff = page.getByTestId('field-staff')
+  await staff.getByRole('button', { name: 'Add' }).click()
+  await page.getByLabel('Their email').fill(BARON.email)
+  await staff.getByRole('button', { name: 'Add to staff' }).click()
+  await expect(staff).toContainText('Staff · can run events')
+
+  await staff.getByRole('button', { name: 'Transfer ownership' }).click()
+  await page.getByLabel('New owner').selectOption({ label: BARON.displayName })
+  await staff.getByRole('button', { name: 'Hand over the field' }).click()
+  await expect(fieldPage).toContainText('Bastrop, TX · you are on the staff')
+  await expect(staff.getByRole('button', { name: 'Transfer ownership' })).toHaveCount(0)
+  await expect(staff.getByRole('button', { name: 'Add' })).toHaveCount(0)
+
+  // No internal labels on the page: no board ids, no issue numbers, no enum names.
+  const text = await fieldPage.innerText()
+  expect(text).not.toMatch(/\bK0\d\b|#\d{3,}|signUpOpen|inTracking|FieldRole/)
+
+  // "New event at this field" opens K01 for this field.
+  await page.getByRole('link', { name: 'New event at this field' }).click()
+  await expect(page.getByRole('heading', { name: 'New event at Cedar Hill Airsoft' })).toBeVisible()
+})
+
+/* K01, copy last year's event (#1088). Year one starts from the template; year two is a copy. The
+ * acceptance is "year two takes minutes": this times year two, from the field page to the new plan,
+ * with a ceiling far below a minute so a slow page or an extra step shows up as a failure. */
+test('K01: year two from a copy of last year, timed', async ({ page }) => {
+  const email = `field.k01.${Date.now() % 1000000}@example.com`
+  await signIn(page, email, 'field-owner-password')
+  await expect(page.getByRole('heading', { name: 'Account made' })).toBeVisible()
+  await page.getByLabel('Name').fill('Dee Marsh')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page).not.toHaveURL(/welcome/)
+  // A new owner has no field, so the account menu has no "Your fields". The first field starts where plans start.
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  await expect(page.getByRole('menuitem', { name: 'Your fields' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await page.goto('/plan/plans/new')
+  await page.getByRole('link', { name: 'Start with your field' }).click()
+  await page.getByLabel('Field name').fill('Cedar Hill Airsoft')
+  await page.getByLabel('Where it is').fill('Bastrop, TX')
+  await page.getByRole('button', { name: 'Add the field' }).click()
+  const fieldPage = page.getByTestId('field-page')
+  await expect(fieldPage.getByRole('heading', { name: 'Cedar Hill Airsoft' })).toBeVisible()
+  const fieldUrl = page.url()
+
+  // Year one: there is nothing to copy, so the template is chosen.
+  await page.getByRole('link', { name: 'New event at this field' }).click()
+  await expect(page.getByTestId('start-template').getByRole('radio')).toBeChecked()
+  await expect(page.getByTestId('start-copy')).toContainText('No past event here yet')
+  await page.getByLabel('New date').fill('2026-01-17')
+  await page.getByRole('button', { name: 'Create Cedar Hill Airsoft 2026' }).click()
+  await expect(page).toHaveURL(/\/events\/[0-9a-f-]{36}/)
+
+  // Year two, timed from the field page to the new plan.
+  await page.goto(fieldUrl)
+  const started = Date.now()
+  await page.getByRole('link', { name: 'New event at this field' }).click()
+  const copy = page.getByTestId('start-copy')
+  await expect(copy.getByRole('radio')).toBeChecked()
+  await expect(page.getByLabel("Last year's event", { exact: true })).toContainText('Cedar Hill Airsoft 2026 · Sat Jan 17, 2026 · 0 players')
+  await expect(page.getByLabel('New date')).toHaveValue('2027-01-16')
+  await expect(page.getByTestId('kept')).toContainText('BLUFOR and OPFOR')
+  await expect(copy).toContainText('Nothing is emailed until you publish.')
+  const text = await page.getByTestId('field-event-new').innerText()
+  expect(text).not.toMatch(/\bK0\d\b|#\d{3,}|playWith|emergencyContact|FieldEvent/)
+  await page.getByRole('button', { name: 'Create Cedar Hill Airsoft 2027' }).click()
+  // The new event opens on its event page, K02 (#1089).
+  await expect(page).toHaveURL(/\/events\/[0-9a-f-]{36}/)
+  await expect(page.getByRole('heading', { name: 'Cedar Hill Airsoft 2027' })).toBeVisible()
+  const seconds = (Date.now() - started) / 1000
+  console.log(`K01 year two took ${seconds.toFixed(1)} s`)
+  expect(seconds).toBeLessThan(30)
+
+  // The field page lists both years, one line each.
+  await page.goto(fieldUrl)
+  const events = page.getByTestId('field-events')
+  await expect(events).toContainText('Cedar Hill Airsoft 2027')
+  await expect(events).toContainText('Cedar Hill Airsoft 2026')
+})
+
+/* K02, the event page (#1089). Ten players sign up on BLUFOR, four of them as two pairs of friends
+ * ("play with"). Auto-balance makes 5 and 5 and keeps each pair in one squad. A walk-up then lands on
+ * the smaller side. The page text has no board ids, issue numbers or field names. */
+test('K02: auto-balance keeps friends together and a walk-up lands on the smaller side', async ({ page }) => {
+  const email = `field.k02.${Date.now() % 1000000}@example.com`
+  await signIn(page, email, 'field-owner-password')
+  await expect(page.getByRole('heading', { name: 'Account made' })).toBeVisible()
+  await page.getByLabel('Name').fill('Dee Marsh')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page).not.toHaveURL(/welcome/)
+  const made = await page.evaluate(async () => {
+    const token = window.localStorage.getItem('fc_token')
+    const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+    const field = (await (await fetch('/plan/api/fields', { method: 'POST', headers: h, body: JSON.stringify({ name: 'Cedar Hill Airsoft', location: 'Bastrop, TX' }) })).json()) as { id: string }
+    const ev = (await (await fetch(`/plan/api/fields/${field.id}/events`, {
+      method: 'POST', headers: h,
+      body: JSON.stringify({ name: 'Winter Op 2027', startsOn: '2027-01-16', startsAtTime: '10:00', endsAtTime: '15:00', timeZone: 'America/Chicago' }),
+    })).json()) as { id: string; planIds: string[] }
+    const stamp = Date.now() % 100000
+    const rows = ['name,email,callsign,play with',
+      ...Array.from({ length: 10 }, (_, n) => `Player ${n},k02p${n}.${stamp}@example.com,P${n}${stamp},${n === 0 ? `P1${stamp}` : n === 2 ? `Player 3` : ''}`)]
+    const form = new FormData()
+    form.append('file', new Blob([rows.join('\n')], { type: 'text/csv' }), 'signups.csv')
+    const res = await fetch(`/plan/api/plans/${ev.planIds[0]}/roster/commit`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form })
+    if (!res.ok) throw new Error(`roster: ${res.status} ${await res.text()}`)
+    return { fieldId: field.id, eventId: ev.id, stamp }
+  })
+  await page.goto(`/plan/fields/${made.fieldId}/events/${made.eventId}`)
+  const sides = page.getByTestId('event-sides')
+  await expect(sides.getByRole('region', { name: 'BLUFOR' })).toContainText('BLUFOR · 10 players')
+  await expect(sides.getByRole('region', { name: 'OPFOR' })).toContainText('OPFOR · 0 players')
+  await page.getByRole('button', { name: 'Auto-balance' }).click()
+  await expect(sides.getByRole('region', { name: 'BLUFOR' })).toContainText('BLUFOR · 5 players')
+  await expect(sides.getByRole('region', { name: 'OPFOR' })).toContainText('OPFOR · 5 players')
+  await expect(page.getByTestId('friends-line')).toHaveText('Friends who asked to play together stay in one squad. 2 pairs moved to keep them together.')
+
+  const walkUp = await page.evaluate(async (eventId) => {
+    const token = window.localStorage.getItem('fc_token')
+    const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+    const res = await fetch(`/plan/api/field-events/${eventId}/walk-ups`, { method: 'POST', headers: h, body: JSON.stringify({ name: 'Walk Up', callsign: 'WALKUP' }) })
+    return (await res.json()) as { side: string }
+  }, made.eventId)
+  expect(walkUp.side).toBe('BLUFOR')   // 5 and 5: a tie goes to the first side
+  await page.reload()
+  await expect(sides.getByRole('region', { name: 'BLUFOR' })).toContainText('BLUFOR · 6 players')
+  await expect(page.getByTestId('send-card')).toContainText('Two games, BLUFOR and OPFOR, the evening before')
+  const text = await page.getByTestId('field-event-page').innerText()
+  expect(text).not.toMatch(/\bK0\d\b|#\d{3,}|playWith|FieldEvent|notSent|inTracking/)
+})
+
+/* K03, the sign-up page (#1090). The organizer publishes sign-up from K02. Two players with no account sign up
+ * on the public page: Ana names nobody, Ben names Ana's callsign in "Play with". Each one confirms the email with
+ * the code, and the details they typed before the code are kept. The field puts Ben on Ana's side, and K02 counts
+ * them as one friend group. The page has no waiver tick box and no side picker. */
+test('K03: sign-up with no account, the field picks the side, and play with links friends', async ({ page, request }) => {
+  const stamp = Date.now() % 1000000
+  await signIn(page, `field.k03.${stamp}@example.com`, 'field-owner-password')
+  await expect(page.getByRole('heading', { name: 'Account made' })).toBeVisible()
+  await page.getByLabel('Name').fill('Dee Marsh')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page).not.toHaveURL(/welcome/)
+  const made = await page.evaluate(async () => {
+    const token = window.localStorage.getItem('fc_token')
+    const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+    const ok = async (r: Promise<Response>, what: string) => {
+      const x = await r
+      if (!x.ok) throw new Error(`${what}: ${x.status} ${await x.text()}`)
+      return x
+    }
+    const field = (await (await ok(fetch('/plan/api/fields', { method: 'POST', headers: h, body: JSON.stringify({ name: 'Cedar Hill Airsoft', location: 'Bastrop, TX' }) }), 'field')).json()) as { id: string }
+    await ok(fetch(`/plan/api/fields/${field.id}`, { method: 'PUT', headers: h, body: JSON.stringify({ name: 'Cedar Hill Airsoft', location: 'Bastrop, TX', waiverUrl: 'https://cedarhill.example/waiver' }) }), 'waiver')
+    const ev = (await (await ok(fetch(`/plan/api/fields/${field.id}/events`, {
+      method: 'POST', headers: h,
+      body: JSON.stringify({ name: 'Winter Op 2027', startsOn: '2027-01-16', startsAtTime: '10:00', endsAtTime: '15:00', timeZone: 'America/Chicago' }),
+    }), 'event')).json()) as { id: string; planIds: string[] }
+    // One player on BLUFOR already, so the smaller side is OPFOR and the friend rule has to do the work for Ben.
+    await ok(fetch(`/plan/api/field-events/${ev.id}/walk-ups`, { method: 'POST', headers: h, body: JSON.stringify({ name: 'Early Bird', callsign: 'EARLY' }) }), 'walk-up')
+    return { fieldId: field.id, eventId: ev.id }
+  })
+
+  // Not published: the page does not exist yet.
+  await page.goto(`/plan/fields/${made.fieldId}/events/${made.eventId}`)
+  expect((await request.get(`/plan/api/sign-up/${made.eventId}`)).status()).toBe(404)
+  await page.getByTestId('publish-sign-up').click()
+  await expect(page.getByTestId('sign-up-link')).toContainText('Copy sign-up link')
+  expect((await request.get(`/plan/api/sign-up/${made.eventId}`)).status()).toBe(200)
+
+  async function signUp(email: string, name: string, callsign: string, playWith: string) {
+    await page.evaluate(() => { window.localStorage.clear(); window.sessionStorage.clear() })
+    await page.goto(`/plan/events/${made.eventId}/sign-up`)
+    await expect(page.getByRole('heading', { name: 'Sign up' })).toBeVisible()
+    await page.getByLabel('Email').fill(email)
+    await page.getByLabel('Password', { exact: true }).fill('player-password-10')
+    await page.getByLabel(/^Name/).fill(name)
+    await page.getByLabel(/^Callsign/).fill(callsign)
+    if (playWith) await page.getByLabel('Play with (optional)').fill(playWith)
+    await page.getByRole('button', { name: 'Continue: confirm my email' }).click()
+    await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+    let code = ''
+    await expect(async () => {
+      const mails = await (await request.get(`/plan/api/dev/outbox?to=${encodeURIComponent(email)}`)).json()
+      code = (mails[0]?.text.match(/(\d{3}) (\d{3})/) ?? []).slice(1).join('')
+      expect(code).toHaveLength(6)
+    }).toPass()
+    await page.getByLabel('Digit 1').click()
+    await page.keyboard.insertText(code)
+    await page.getByRole('button', { name: 'Confirm' }).click()
+    await expect(page.getByRole('heading', { name: 'Email confirmed' })).toBeVisible()
+    await page.getByRole('button', { name: 'Continue' }).click()
+    await expect(page.getByTestId('signed-up')).toContainText(`You are signed up, ${callsign}`)
+  }
+
+  // The page itself: no tick box, the side is not the player's choice, the waiver is a link.
+  await page.evaluate(() => { window.localStorage.clear() })
+  await page.goto(`/plan/events/${made.eventId}/sign-up`)
+  await expect(page.getByTestId('sign-up-fields')).toBeVisible()
+  await expect(page.getByRole('checkbox')).toHaveCount(0)
+  await expect(page.getByLabel('Side')).toBeDisabled()
+  await expect(page.getByTestId('waiver-link')).toHaveAttribute('href', 'https://cedarhill.example/waiver')
+  const text = await page.getByTestId('sign-up-page').innerText()
+  expect(text).not.toMatch(/\bK0\d\b|#\d{3,}|playWith|emergencyContact|FieldEvent|signedUp/)
+  expect(text).toContain('OPFOR')
+
+  await signUp(`ana.k03.${stamp}@example.com`, 'Ana Diaz', `ANA${stamp}`, '')
+  await signUp(`ben.k03.${stamp}@example.com`, 'Ben Cole', `BEN${stamp}`, `ana${stamp}`)
+
+  // The organizer's view: Ana went to the smaller side (OPFOR), and Ben went with her.
+  await page.evaluate(() => { window.localStorage.clear() })
+  await signIn(page, `field.k03.${stamp}@example.com`, 'field-owner-password')
+  await page.goto(`/plan/fields/${made.fieldId}/events/${made.eventId}`)
+  const sides = page.getByTestId('event-sides')
+  await expect(sides.getByRole('region', { name: 'BLUFOR' })).toContainText('BLUFOR · 1 player')
+  await expect(sides.getByRole('region', { name: 'OPFOR' })).toContainText('OPFOR · 2 players')
+  const groups = await page.evaluate(async (id) => {
+    const h = { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}` }
+    return ((await (await fetch(`/plan/api/field-events/${id}`, { headers: h })).json()) as { friendGroups: number }).friendGroups
+  }, made.eventId)
+  expect(groups).toBe(1)
+})
+
+/*
+ * #1382, P01 → P02b on the real stack. A new player joins by link signed out, is sent to confirm the email,
+ * types the code, and the join finishes there. The roster row must have the name, callsign and team typed on
+ * P01, not the email and no callsign (the acceptance run of #1070 found the confirm page sent `{}`). A fresh
+ * owner and a fresh plan, so the seeded Raven roster and BARON's plan list stay as other tests expect.
+ */
+test('P01 → P02b → P04: a new player who joins by link keeps the name, callsign and team (#1382), and gets the app links (#1385)', async ({ page, request }) => {
+  const stamp = Date.now() % 1000000
+  const owner = `owner.p01.${stamp}@example.com`
+  await signIn(page, owner, 'plan-owner-password')
+  await expect(page.getByRole('heading', { name: 'Account made' })).toBeVisible()
+  await page.getByLabel('Name').fill('Rhea Stone')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page).not.toHaveURL(/welcome/)
+  const made = await page.evaluate(async (side) => {
+    const h = { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}`, 'Content-Type': 'application/json' }
+    const ok = async (r: Promise<Response>, what: string) => {
+      const x = await r
+      if (!x.ok) throw new Error(`${what}: ${x.status} ${await x.text()}`)
+      return x
+    }
+    const plan = (await (await ok(fetch('/plan/api/plans', { method: 'POST', headers: h, body: JSON.stringify({ eventName: 'OP: P01 CHECK', sideName: side }) }), 'plan')).json()) as { id: string }
+    const link = (await (await ok(fetch(`/plan/api/plans/${plan.id}/recruiting/link`, { method: 'POST', headers: h }), 'link')).json()) as { slug: string }
+    await ok(fetch(`/plan/api/plans/${plan.id}/recruiting/settings`, { method: 'PATCH', headers: h, body: JSON.stringify({ approveOffListJoins: false }) }), 'settings')
+    return { planId: plan.id, slug: link.slug }
+  }, `Task Force Foxtrot ${stamp}`)
+
+  // The player: signed out, a new email, the P01 form, then the code.
+  const player = `wolf.foxtrot.${stamp}@example.com`
+  const callsign = `WFOX${stamp}`
+  await page.evaluate(() => { window.localStorage.clear(); window.sessionStorage.clear() })
+  await page.goto(`/plan/join/${made.slug}`)
+  await expect(page.getByTestId('join-form-fields')).toBeVisible()
+  await page.getByLabel('Email').fill(player)
+  await page.getByLabel('Password', { exact: true }).fill('player-password-10')
+  await page.getByLabel(/^Name/).fill('Wolf Foxtrot')
+  await page.getByLabel(/^Callsign/).fill(callsign)
+  await page.getByLabel(/^Team/).fill('Foxtrot Rangers')
+  await page.getByRole('button', { name: 'Continue: confirm my email' }).click()
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+  let code = ''
+  await expect(async () => {
+    const mails = await (await request.get(`/plan/api/dev/outbox?to=${encodeURIComponent(player)}`)).json()
+    code = (mails[0]?.text.match(/(\d{3}) (\d{3})/) ?? []).slice(1).join('')
+    expect(code).toHaveLength(6)
+  }).toPass()
+  await page.getByLabel('Digit 1').click()
+  await page.keyboard.insertText(code)
+  await page.getByRole('button', { name: 'Confirm' }).click()
+  await expect(page.getByRole('heading', { name: 'Email confirmed' })).toBeVisible()
+
+  // #1385: Continue opens P04 on the join page, with the store links from the server settings
+  // (Send__AppStoreUrl / Send__PlayStoreUrl in docker-compose.yml), not My plans.
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page).toHaveURL(new RegExp(`/plan/join/${made.slug}$`))
+  await expect(page.getByTestId('state-joined')).toBeVisible()
+  const tracking = page.getByTestId('get-tracking')
+  await expect(tracking).toContainText('Get BLUFOR Tracking')
+  await expect(tracking.getByRole('link', { name: 'App Store' })).toHaveAttribute('href', 'https://apps.example.invalid/blufor')
+  await expect(tracking.getByRole('link', { name: 'Google Play' })).toHaveAttribute('href', 'https://play.example.invalid/blufor')
+  await expect(page.getByTestId('open-my-page')).toHaveAttribute('href', `/plan/plans/${made.planId}/home`)
+
+  // The leader's view: the row has what the player typed.
+  await page.evaluate(() => { window.localStorage.clear(); window.sessionStorage.clear() })
+  await signIn(page, owner, 'plan-owner-password')
+  const row = await page.evaluate(async ({ id, email }) => {
+    const h = { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}` }
+    const r = (await (await fetch(`/plan/api/plans/${id}/roster?perPage=200`, { headers: h })).json()) as {
+      players: { email: string | null; name: string; callsign: string | null; team: string | null }[]
+    }
+    return r.players.find((p) => p.email === email) ?? null
+  }, { id: made.planId, email: player })
+  expect(row, 'the player is on the roster').not.toBeNull()
+  expect(row).toMatchObject({ name: 'Wolf Foxtrot', callsign, team: 'Foxtrot Rangers' })
+  await page.goto(`/plan/plans/${made.planId}/roster`)
+  await expect(page.getByText(callsign).first()).toBeVisible()
+  await expect(page.getByText('Wolf Foxtrot').first()).toBeVisible()
+})
+
+/*
+ * #1401 on the real stack: a full side with a waitlist. The waitlist goes through the same join form, the details
+ * survive the email code, every page says WAITLIST, and the leader's roster has the name, callsign and team.
+ */
+test('P03 waitlist: a full side takes the waitlist through the join form and keeps the details (#1401)', async ({ page, request }) => {
+  const stamp = Date.now() % 1000000
+  const owner = `owner.p03.${stamp}@example.com`
+  await signIn(page, owner, 'plan-owner-password')
+  await expect(page.getByRole('heading', { name: 'Account made' })).toBeVisible()
+  await page.getByLabel('Name').fill('Rhea Stone')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page).not.toHaveURL(/welcome/)
+  const made = await page.evaluate(async (side) => {
+    const h = { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}`, 'Content-Type': 'application/json' }
+    const ok = async (r: Promise<Response>, what: string) => {
+      const x = await r
+      if (!x.ok) throw new Error(`${what}: ${x.status} ${await x.text()}`)
+      return x
+    }
+    const plan = (await (await ok(fetch('/plan/api/plans', { method: 'POST', headers: h, body: JSON.stringify({ eventName: 'OP: P03 CHECK', sideName: side }) }), 'plan')).json()) as { id: string }
+    const preview = await (await ok(fetch(`/plan/api/plans/${plan.id}/import/preview-text`, { method: 'POST', headers: h, body: JSON.stringify({ text: 'Name,Email\nFirst In,first.in@example.com\n' }) }), 'preview')).json()
+    await ok(fetch(`/plan/api/plans/${plan.id}/import/commit`, { method: 'POST', headers: h, body: JSON.stringify(preview) }), 'commit')
+    const link = (await (await ok(fetch(`/plan/api/plans/${plan.id}/recruiting/link`, { method: 'POST', headers: h }), 'link')).json()) as { slug: string }
+    await ok(fetch(`/plan/api/plans/${plan.id}/recruiting/settings`, { method: 'PATCH', headers: h, body: JSON.stringify({ cap: 1, waitlistWhenFull: true, approveOffListJoins: false }) }), 'settings')
+    return { planId: plan.id, slug: link.slug }
+  }, `Task Force Hotel ${stamp}`)
+
+  const player = `wait.hotel.${stamp}@example.com`
+  const callsign = `WAIT${stamp}`
+  await page.evaluate(() => { window.localStorage.clear(); window.sessionStorage.clear() })
+  await page.goto(`/plan/join/${made.slug}`)
+  await expect(page.getByRole('heading', { name: /waitlist/ })).toBeVisible()
+  await expect(page.getByTestId('waitlist-note')).toContainText('not on the side')
+  await page.getByLabel('Email').fill(player)
+  await page.getByLabel('Password', { exact: true }).fill('player-password-10')
+  await page.getByLabel(/^Name/).fill('Wait Hotel')
+  await page.getByLabel(/^Callsign/).fill(callsign)
+  await page.getByLabel(/^Team/).fill('Hotel Group')
+  await page.getByRole('button', { name: 'Continue: join the waitlist' }).click()
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+  await expect(page.getByTestId('waitlist-outcome')).toContainText('you go on the waitlist')
+  let code = ''
+  await expect(async () => {
+    const mails = await (await request.get(`/plan/api/dev/outbox?to=${encodeURIComponent(player)}`)).json()
+    code = (mails[0]?.text.match(/(\d{3}) (\d{3})/) ?? []).slice(1).join('')
+    expect(code).toHaveLength(6)
+  }).toPass()
+  await page.getByLabel('Digit 1').click()
+  await page.keyboard.insertText(code)
+  await page.getByRole('button', { name: 'Confirm' }).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByTestId('waitlist-position')).toContainText('#1')
+  await expect(page.getByTestId('state-joined')).toHaveCount(0)
+
+  await page.evaluate(() => { window.localStorage.clear(); window.sessionStorage.clear() })
+  await signIn(page, owner, 'plan-owner-password')
+  const row = await page.evaluate(async ({ id, email }) => {
+    const h = { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}` }
+    const r = (await (await fetch(`/plan/api/plans/${id}/roster?perPage=200`, { headers: h })).json()) as {
+      players: { email: string | null; name: string; callsign: string | null; team: string | null; status: string | null }[]
+    }
+    return r.players.find((p) => p.email === email) ?? null
+  }, { id: made.planId, email: player })
+  expect(row).toMatchObject({ name: 'Wait Hotel', callsign, team: 'Hotel Group', status: 'Waitlisted' })
 })

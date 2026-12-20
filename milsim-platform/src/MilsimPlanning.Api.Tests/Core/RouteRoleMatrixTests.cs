@@ -115,6 +115,7 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
               "hasBoundary":false,"leaderCallsign":"BARON","ownerIsMe":true}]
             """);
         _f.TrackingApi.On($"GET events/{OwnedGameId}/roster", 200, "[]");
+        _f.TrackingApi.On($"GET events/{OwnedGameId}/units", 200, "[]");   // the merge preview reads units too (#1287)
         (Person owner, Guid planId) = await _f.NewPlanAsync(confirmOwner: true);
 
         Guid sectionId = (await (await owner.Client.PostAsJsonAsync($"api/plans/{planId}/info-sections",
@@ -265,10 +266,13 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
          * have their own tests (WithdrawTests), because running them here would end or remove the seeded plan. */
         ["POST api/plans/{planId:guid}/withdraw"] = _ => new { confirmName = "Task Force Raven" },
         ["DELETE api/plans/{planId:guid}"] = _ => null,
+        // Keep an ended plan (#1128). No body. The owner's own Keep has its test in PlanRetentionTests.
+        ["POST api/plans/{planId:guid}/keep"] = _ => null,
         ["POST api/plans/{planId:guid}/send"] = _ => new { },
         ["POST api/plans/{planId:guid}/send/retry"] = _ => null,
         // G06 (#1065): an empty pick is a valid body; the access check runs before the "nothing ticked" answer.
         ["POST api/plans/{planId:guid}/send/update"] = _ => new { keys = Array.Empty<string>(), choices = new Dictionary<string, string>() },
+        ["DELETE api/plans/{planId:guid}/send/update"] = _ => null,
         // Scheduled sends (#1054): a valid body, so a 400 for a bad time cannot pass as a refusal.
         ["PUT api/plans/{planId:guid}/send/schedule"] = _ => new { when = "evening" },
         ["DELETE api/plans/{planId:guid}/send/schedule"] = _ => null,
@@ -311,6 +315,8 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         ["POST api/plans/{planId:guid}/map-resources/{id:guid}/confirm"] = s =>
             new { r2Key = $"plans/{s.PlanId}/maps/{s.MapId}/m.pdf", contentType = "application/pdf", fileSizeBytes = 1024 },
         ["DELETE api/plans/{planId:guid}/map-resources/{id:guid}"] = _ => null,
+        // MP1 (#1248): staff only. A player who could flip it would open a leaders-only link to the side.
+        ["PUT api/plans/{planId:guid}/map-resources/{id:guid}/audience"] = _ => new { leadersOnly = true },
         ["POST api/plans/{planId:guid}/platoons"] = _ => new { name = "2nd Platoon", isCommandElement = false },
         ["PUT api/plans/{planId:guid}/platoons/{platoonId:guid}"] = _ => new { name = "Renamed Platoon" },
         ["DELETE api/plans/{planId:guid}/platoons/{platoonId:guid}"] = _ => null,
@@ -320,6 +326,7 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         ["PUT api/plans/{planId:guid}/players/{playerId:guid}/platoon"] = s => new { platoonId = s.PlatoonId },
         ["PUT api/plans/{planId:guid}/players/{playerId:guid}/squad"] = s => new { squadId = s.SquadId },
         ["PATCH api/plans/{planId:guid}/players/{playerId:guid}/role"] = _ => new { role = "SquadLeader" },
+        ["PATCH api/plans/{planId:guid}/players/{playerId:guid}/unit-role"] = _ => new { unitRole = "player" },
         ["POST api/plans/{planId:guid}/players/bulk-assign"] = s =>
             new { playerIds = new[] { s.PlayerRowId }, destination = s.SquadId.ToString() },
         ["POST api/plans/{planId:guid}/change-requests"] = _ => new { note = "Please move me." },
@@ -360,6 +367,8 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
 
         // "Not him" on C03b (#1002). No body: the place is the route and the caller is the leader.
         ["DELETE api/plans/{planId:guid}/recruiting/places/{placeId:guid}/claim"] = _ => null,
+        // A new claim link for one open place (#1228). No body.
+        ["POST api/plans/{planId:guid}/recruiting/places/{placeId:guid}/link"] = _ => null,
 
         /* Not a staff route: the caller is somebody who was offered a place. A stranger gets 404,
          * the same as every other plan route, so the matrix can check it the same way. */
@@ -398,6 +407,10 @@ public class RouteRoleMatrixTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         "GET api/plans/{planId:guid}",
         // NOT the overview (E01/E02, #1009): it is for unit leaders and up, because it carries staff
         // activity and addresses. A plain player must be refused there, and this list proves it.
+        /* The shell's own view (#1245), NOT the overview above. It has the same shape but carries no counts,
+         * activity, readiness rows, email or join link, so every member of the side may read it. Without it
+         * the workspace shell cannot load for a player. OverviewTests checks what it leaves out. */
+        "GET api/plans/{planId:guid}/overview/player",
         "GET api/plans/{planId:guid}/announcements",
         "GET api/plans/{planId:guid}/info-sections",
         // B02 (#1024): a reader's own "last opened" row. It is theirs by account id, not by a route id.

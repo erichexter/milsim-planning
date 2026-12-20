@@ -35,16 +35,40 @@ public static class SideMatcher
         // The filter and the cell are each resolved to a known side first. The leader may type "Blue"
         // while the file says "BLUFOR", so looking the filter up as a key alone is not enough: both
         // sides of the comparison have to be resolved before they are compared.
-        var wantedGroup = GroupOf(wanted);
-        if (wantedGroup is not null && GroupOf(cell) == wantedGroup) return true;
+        // A synonym that is itself a known side counts the same way (#1374). The side "WAS" plays as
+        // BLUFOR, so its synonyms carry "BLUFOR", and a file that says "Blue Force" is still ours.
+        var wantedGroups = extraSynonyms
+            .Where(e => !string.IsNullOrWhiteSpace(e))
+            .Select(e => GroupOf(Canonical(e)))
+            .Append(GroupOf(wanted))
+            .OfType<string>()
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var cellGroup = GroupOf(cell);
+        if (cellGroup is not null && wantedGroups.Contains(cellGroup, StringComparer.OrdinalIgnoreCase)) return true;
 
         // "BLUFOR - 1st Platoon" or "Task Force Raven (BLUFOR)" still means BLUFOR.
         if (ContainsWord(cell, wanted)) return true;
         if (extraSynonyms.Any(e => !string.IsNullOrWhiteSpace(e) && ContainsWord(cell, Canonical(e)))) return true;
-        if (wantedGroup is not null && KnownSides[wantedGroup].Any(s => ContainsWord(cell, Canonical(s)))) return true;
+        if (wantedGroups.Any(g => KnownSides[g].Any(s => ContainsWord(cell, Canonical(s))))) return true;
 
         return false;
     }
+
+    /// <summary>
+    /// The known side a name means, "BLUFOR", "OPFOR" or "GREEN", or null when it is not one of them.
+    /// "Blue Force" is BLUFOR; "Task Force Raven" is nothing.
+    /// </summary>
+    public static string? KnownSideOf(string? name) =>
+        string.IsNullOrWhiteSpace(name) ? null : GroupOf(Canonical(name));
+
+    /// <summary>The side that plays against a known side: BLUFOR and OPFOR swap. GREEN has no single opponent.</summary>
+    public static string? OppositeOf(string? knownSide) => knownSide?.ToUpperInvariant() switch
+    {
+        "BLUFOR" => "OPFOR",
+        "OPFOR" => "BLUFOR",
+        _ => null,
+    };
 
     /// <summary>The known side a word belongs to, whether it is the side's name or one of its synonyms.</summary>
     private static string? GroupOf(string canonicalValue)

@@ -22,7 +22,9 @@ public sealed class ImportCommitService(
     RecruitingService recruiting,
     INotificationQueue notifications,
     IConfiguration config,
-    IHttpContextAccessor http)
+    IHttpContextAccessor http,
+    ConfirmedEmailGate confirmed,
+    ICurrentUser me)
 {
     /// <summary>
     /// The most addresses one import may email in a single commit.
@@ -36,6 +38,18 @@ public sealed class ImportCommitService(
     /// leader got an error for an import that had worked and would try it again.</para>
     /// </summary>
     public const int MaxInvitesPerImport = 500;
+
+    /// <summary>
+    /// The most addresses one ACCOUNT may email through imports in 24 hours (#1227, M11).
+    ///
+    /// <para>The per-import cap alone is no cap: a throw-away account can make a plan and import
+    /// again. This counts across every plan the account staffs, so a new plan does not reset it.
+    /// Two full imports fit in a day, which covers a real ticket export and its correction.</para>
+    /// </summary>
+    public const int MaxInvitesPerAccountPerDay = 1000;
+
+    /// <summary>The activity action that counts mail-outs. Detail holds the number of addresses.</summary>
+    private const string InvitedAction = "roster.invited";
 
     /// <summary>
     /// THE FIELDS A ROSTER IS ALLOWED TO HOLD, and the reason this is a list rather than a habit.
@@ -56,8 +70,13 @@ public sealed class ImportCommitService(
     /// Send the side's link to every player this import ADDS with an address of their own. False
     /// unless the leader ticked the box on C03 or R04, which are both drawn unticked.
     /// </param>
+    /// <param name="addAlreadyListed">
+    /// Add a name even when it matches an open place already on the side (#1147, board C03d). FALSE
+    /// unless the leader chose "Add them anyway". The default skips them, and the result names
+    /// every name it skipped, so nothing is skipped silently.
+    /// </param>
     public async Task<ImportResult> CommitAsync(Guid planId, ImportPreview preview, bool emailInvites,
-        CancellationToken ct)
+        bool addAlreadyListed, CancellationToken ct)
     {
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
 
@@ -71,6 +90,15 @@ public sealed class ImportCommitService(
         Dictionary<string, EventPlayer> byEmail = await db.EventPlayers
             .Where(p => p.FactionPlanId == planId && p.Email != null)
             .ToDictionaryAsync(p => p.Email!, StringComparer.OrdinalIgnoreCase, ct);
+
+        /* OPEN PLACES ALREADY ON THIS SIDE, read NOW from the roster. The preview's own list came
+         * back from the browser and may be stale or edited; this is the list the skip obeys. Only
+         * the places that existed BEFORE this import count: two "Sam Patel" lines in one paste are
+         * the library's repeat rule, not this one. */
+        Dictionary<string, string> openPlaces = addAlreadyListed
+            ? []
+            : await AlreadyOnList.OpenPlacesAsync(db, planId, now, ct);
+        List<string> skipped = [];
 
         List<ClaimLink> links = [];
         List<string> addedAddresses = [];
@@ -89,6 +117,13 @@ public sealed class ImportCommitService(
              * preview the leader approved. */
             if (row.IsPlaceToClaim || email is null)
             {
+                /* ALREADY ON THE LIST, and the leader did not say "Add them anyway". */
+                if (openPlaces.TryGetValue(AlreadyOnList.Key(name), out string? listed))
+                {
+                    if (!skipped.Contains(listed)) skipped.Add(listed);
+                    continue;
+                }
+
                 /* `email is null` is the same condition stated twice, and it stays: the library's
                  * rule is the one that matters, and this makes the address below provably present
                  * instead of asserted with `!`. If the two ever disagree, a row becomes a place to
@@ -146,6 +181,30 @@ public sealed class ImportCommitService(
          *
          * Refusing the whole commit is the only answer a leader can act on: either untick the
          * box, or bring a smaller file. */
+        /* A MAIL-OUT SENDS FROM OUR DOMAIN, so the sender must have proved their own address first
+         * (#1227, M11). Staff access does not need a confirmed email and Tracking does not
+         * confirm at sign-up, so without this a throw-away account mails 500 strangers.
+         * Checked only when mail would really go out: an import with the box unticked, or one that
+         * adds nobody, needs no confirmed address. */
+        if (emailInvites && addedAddresses.Count > 0)
+        {
+            await confirmed.RequireAsync(ct);
+
+            DateTimeOffset since = now.AddHours(-24);
+            List<string?> recent = await db.PlanActivities.AsNoTracking()
+                .Where(a => a.AccountId == me.AccountId && a.Action == InvitedAction && a.At > since)
+                .Select(a => a.Detail)
+                .ToListAsync(ct);
+            int sentToday = recent.Sum(d => int.TryParse(d, out int n) ? n : 0);
+            if (sentToday + addedAddresses.Count > MaxInvitesPerAccountPerDay)
+            {
+                throw new ApiProblemException(429, "dailyInviteLimit",
+                    $"You have emailed {sentToday} people in the last day. The limit is "
+                    + $"{MaxInvitesPerAccountPerDay}. Untick the box to import without email, "
+                    + "or try again tomorrow.");
+            }
+        }
+
         if (emailInvites && addedAddresses.Count > MaxInvitesPerImport)
         {
             throw new ApiProblemException(400, "tooManyInvites",
@@ -159,7 +218,12 @@ public sealed class ImportCommitService(
          * BEFORE the save, not after. Record only ADDS the entity to the context; it does not
          * write. Called after SaveChangesAsync it stages a row nothing ever persists, so the
          * import succeeds and leaves no trace of who did it. */
-        activity.Record(planId, "roster.imported", $"{added} added, {updated} updated, {places} places to claim");
+        activity.Record(planId, "roster.imported",
+            $"{added} added, {updated} updated, {places} places to claim"
+            + (skipped.Count > 0 ? $", {skipped.Count} already on the list skipped" : string.Empty));
+
+        if (emailInvites && addedAddresses.Count > 0)
+            activity.Record(planId, InvitedAction, addedAddresses.Count.ToString());
 
         await db.SaveChangesAsync(ct);
 
@@ -167,7 +231,7 @@ public sealed class ImportCommitService(
 
         /* The tokens are returned ONCE, here, and never stored. After this response nobody can
          * recover them, which is the point: the database holds hashes. */
-        return new ImportResult(added, updated, places, links, emailed);
+        return new ImportResult(added, updated, places, links, emailed, skipped);
     }
 
     /// <summary>
@@ -199,28 +263,22 @@ public sealed class ImportCommitService(
         await notifications.EnqueueAsync(new ImportInviteJob(
             plan.ShortName ?? plan.SideName,
             plan.EventName,
-            $"{PublicBase()}/plan/join/{plan.JoinSlug}",
+            PublicUrls.JoinPage(PublicUrls.PlanBase(config, RequestOrigin()), plan.JoinSlug),
             addresses), ct);
 
         return addresses.Count;
     }
 
     /// <summary>
-    /// Where this Planning lives, for a link somebody opens from their inbox.
-    ///
-    /// <para>Configuration wins, because an email outlives the request that made it and a link built
-    /// from a proxied host header is a link to the proxy. The request is the fallback so a developer
-    /// running this on a laptop still gets a link that works.</para>
+    /// This request's own origin, the fallback when Planning:PublicBaseUrl is not set, so a developer running
+    /// this on a laptop still gets a link that works. Configuration wins, because an email outlives the request
+    /// that made it and a link built from a proxied host header is a link to the proxy.
+    /// <see cref="PublicUrls.PlanBase"/> owns the "/plan" prefix (#1381).
     /// </summary>
-    private string PublicBase()
+    private string? RequestOrigin()
     {
-        string? configured = config["Planning:PublicBaseUrl"];
-        if (!string.IsNullOrWhiteSpace(configured)) return configured.TrimEnd('/');
-
         HttpRequest? request = http.HttpContext?.Request;
-        return request is null
-            ? string.Empty
-            : $"{request.Scheme}://{request.Host}{request.PathBase}".TrimEnd('/');
+        return request is null ? null : $"{request.Scheme}://{request.Host}{request.PathBase}";
     }
 
     /// <summary>
@@ -245,6 +303,10 @@ public sealed class ImportCommitService(
 /// <summary>A claim link to hand to one person. The token appears here and nowhere else.</summary>
 public sealed record ClaimLink(string Name, string Token);
 
-/// <summary><paramref name="Emailed"/> is 0 unless the leader ticked the box; see <see cref="ImportCommitService"/>.</summary>
+/// <summary>
+/// <paramref name="Emailed"/> is 0 unless the leader ticked the box; see <see cref="ImportCommitService"/>.
+/// <paramref name="Skipped"/> names the open places this import did not add again (#1147).
+/// </summary>
 public sealed record ImportResult(
-    int Added, int Updated, int PlacesToClaim, IReadOnlyList<ClaimLink> Links, int Emailed);
+    int Added, int Updated, int PlacesToClaim, IReadOnlyList<ClaimLink> Links, int Emailed,
+    IReadOnlyList<string> Skipped);

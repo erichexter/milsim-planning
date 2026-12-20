@@ -84,6 +84,13 @@ describe('G05: game day (#1069)', () => {
     expect(screen.getByRole('menuitem', { name: 'Open in Tracking' })).toBeInTheDocument()
   })
 
+  it('the menu\'s "Open in Tracking" opens this side\'s game (#1372)', async () => {
+    show({ trackingEventId: '7b0c6f3e-1111-4222-8333-944455556666' })
+    await screen.findByTestId('game-day-list')
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for BISHOP' }))
+    expect(screen.getByRole('menuitem', { name: 'Open in Tracking' })).toHaveAttribute('href', '/airsoft/events/7b0c6f3e-1111-4222-8333-944455556666')
+  })
+
   it('when Tracking could not be read it says so and draws no number', async () => {
     show({ read: 'unavailable', readProblem: 'BLUFOR Tracking did not answer. Try again in a moment.', rows: [], checkedIn: null, notCheckedIn: null, walkUps: null, total: null })
     expect(await screen.findByTestId('read-problem')).toHaveTextContent('did not answer')
@@ -119,5 +126,25 @@ describe('G05: game day (#1069)', () => {
     await userEvent.selectOptions(screen.getByLabelText('Mark a tracker in 1-2 Cobra'), 'kai')
     await userEvent.click(screen.getByRole('button', { name: 'Mark' }))
     await vi.waitFor(() => expect(calls).toEqual(['resend dana', 'mark kai']))
+  })
+
+  it('with the gate feature a scanned player shows as through the gate, with a count', async () => {
+    show({
+      gateScan: true, throughGate: 1,
+      rows: VIEW.rows.map((r) => (r.callsign === 'BISHOP' ? { ...r, gateScannedAt: '2026-12-12T12:42:00Z' } : { ...r, gateScannedAt: null })),
+    })
+    expect(await screen.findByTestId('count-through-gate')).toHaveTextContent('1')
+    const gate = screen.getAllByTestId('row-gate')
+    expect(gate).toHaveLength(2)
+    expect(gate[0]).toHaveTextContent('Through the gate 06:42')
+    expect(gate[1]).toHaveTextContent('—')
+  })
+
+  it('without the gate feature the page has no gate count and no gate column', async () => {
+    show()
+    await screen.findByTestId('game-day-list')
+    expect(screen.queryByTestId('count-through-gate')).toBeNull()
+    expect(screen.queryByTestId('row-gate')).toBeNull()
+    expect(screen.queryByText('Gate', { selector: 'th' })).toBeNull()
   })
 })

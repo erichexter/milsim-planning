@@ -3,8 +3,11 @@ import { Link, useParams } from 'react-router'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { MoreHorizontal, Search } from 'lucide-react'
 import { Card, Note } from '@/components/ui'
+import { MailOffer, MarkTracker } from '@/components/MarkTracker'
+import { memberName } from '@/lib/trackers'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiError, api, get, type GameDayRow, type GameDayView, type SquadCoverageRow } from '@/lib/api'
+import { trackingGameUrl } from '@/lib/trackingWeb'
 
 type Tab = 'notCheckedIn' | 'checkedIn' | 'all'
 
@@ -19,6 +22,16 @@ function gateLine(day: string | null, gate: string | null): string {
   if (!day) return 'Gate opens on game day'
   const weekday = new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' })
   return gate ? `Gate opens ${weekday} ${gate.slice(0, 5)}` : `Game day is ${weekday} ${new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}`
+}
+
+/** "06:42" in the plan's own zone, or the zone-free time when the zone is unknown. */
+function gateTime(iso: string, zone: string | null): string {
+  const d = new Date(iso)
+  try {
+    return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: zone ?? 'UTC' })
+  } catch {
+    return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })
+  }
 }
 
 /**
@@ -36,6 +49,7 @@ export function GameDayPage() {
   const [unit, setUnit] = useState('')
   const [menu, setMenu] = useState<string | null>(null)
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
+  const [offer, setOffer] = useState<{ id: string; name: string } | null>(null)
 
   const qc = useQueryClient()
   const view = useQuery({
@@ -52,7 +66,7 @@ export function GameDayPage() {
 
   const mark = useMutation({
     mutationFn: (a: { id: string; isTracker: boolean }) => api(`/plans/${planId}/send/trackers/${a.id}`, { method: 'PUT', body: JSON.stringify({ isTracker: a.isTracker }) }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['game-day', planId] }),
+    onSuccess: (_d, a) => { setOffer(a.isTracker ? { id: a.id, name: memberName(v?.coverage?.squads ?? [], a.id) } : null); qc.invalidateQueries({ queryKey: ['game-day', planId] }) },
     onError: (e) => setResult({ ok: false, text: e instanceof ApiError ? e.message : 'The mark did not save. Try again in a minute.' }),
   })
 
@@ -119,7 +133,7 @@ export function GameDayPage() {
             <Stat label="Squads with a tracker" n={null} text={`${v.coverage.covered} of ${v.coverage.total}`} cls={v.coverage.covered === v.coverage.total ? 'text-ok' : 'text-warn'} id="squads-covered" />
             <Stat label="Walk-ups by code" n={v.walkUps} cls="text-link" id="count-walk-ups" />
           </div>
-          <Card className="mt-4 overflow-x-auto p-0" data-testid="squad-list">
+          <Card className="mt-4 relative overflow-x-auto p-0" data-testid="squad-list">
             <ul className="m-0 list-none p-0">
               {v.coverage.squads.map((q) => (
                 <SquadLine key={q.squadId} q={q} busy={resend.isPending || mark.isPending}
@@ -127,6 +141,7 @@ export function GameDayPage() {
               ))}
             </ul>
           </Card>
+          <MailOffer planId={planId} offer={offer} onDone={() => setOffer(null)} />
           {result && <p role={result.ok ? 'status' : 'alert'} className={`mt-2 text-[13px] ${result.ok ? 'text-ok' : 'text-err'}`} data-testid="resend-result">{result.text}</p>}
           <p className="mt-3 text-[13px] text-muted">
             {v.runners === 'leadersOnly' ? 'This side runs Tracking with squad leaders only.' : 'This side needs at least one tracker in each squad.'} A squad counts when its tracker is in the game in Tracking.
@@ -134,10 +149,11 @@ export function GameDayPage() {
         </>
       ) : (
         <>
-          <div className="mt-5 grid grid-cols-3 gap-3" data-testid="counts">
+          <div className={`mt-5 grid grid-cols-1 gap-3 ${v.gateScan ? 'min-[400px]:grid-cols-2 md:grid-cols-4' : 'min-[400px]:grid-cols-3'}`} data-testid="counts">
             <Stat label="Checked in" n={v.checkedIn} cls="text-ok" id="count-checked-in" />
             <Stat label="Not checked in" n={v.notCheckedIn} cls="text-warn" id="count-not-checked-in" />
             <Stat label="Walk-ups by code" n={v.walkUps} cls="text-link" id="count-walk-ups" />
+            {v.gateScan && <Stat label="Through the gate" n={v.throughGate ?? null} cls="text-ok" id="count-through-gate" />}
           </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -148,10 +164,10 @@ export function GameDayPage() {
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Search callsign or name"
                 aria-label="Search callsign or name"
-                className="w-full rounded-[8px] border border-line bg-bg py-2 pl-9 pr-3 text-[14px]"
+                className="w-full rounded-control border border-line bg-bg py-2 pl-9 pr-3 text-[14px]"
               />
             </label>
-            <select value={unit} onChange={(e) => setUnit(e.target.value)} aria-label="Squad" className="rounded-[8px] border border-line bg-bg px-3 py-2 text-[14px]">
+            <select value={unit} onChange={(e) => setUnit(e.target.value)} aria-label="Squad" className="rounded-control border border-line bg-bg px-3 py-2 text-[14px]">
               <option value="">All squads</option>
               {units.map((u) => <option key={u} value={u}>{u}</option>)}
             </select>
@@ -171,12 +187,12 @@ export function GameDayPage() {
             ))}
           </div>
 
-          <Card className="mt-3 overflow-x-auto p-0" data-testid="game-day-list">
+          <Card className="mt-3 relative overflow-x-auto p-0" data-testid="game-day-list">
             <table className="w-full min-w-[640px] border-collapse text-left text-[14px]">
               <thead>
                 <tr className="text-[11px] font-bold uppercase tracking-wide text-muted">
                   <th className="px-4 py-3">Player</th><th className="px-4 py-3">Callsign</th><th className="px-4 py-3">Unit</th>
-                  <th className="px-4 py-3">Tracking (game day)</th><th className="w-12 px-2 py-3"><span className="sr-only">Actions</span></th>
+                  <th className="px-4 py-3">Tracking (game day)</th>{v.gateScan && <th className="px-4 py-3">Gate</th>}<th className="w-12 px-2 py-3"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -189,30 +205,35 @@ export function GameDayPage() {
                       <td className="px-4 py-3 font-mono font-semibold uppercase">{r.callsign}</td>
                       <td className="px-4 py-3">{r.unit ?? '—'}</td>
                       <td className={`px-4 py-3 ${word.cls}`} data-testid="row-state">{word.text}</td>
+                      {v.gateScan && (
+                        <td className={`px-4 py-3 ${r.gateScannedAt ? 'text-ok' : 'text-muted'}`} data-testid="row-gate">
+                          {r.gateScannedAt ? `Through the gate ${gateTime(r.gateScannedAt, v.timeZone)}` : '—'}
+                        </td>
+                      )}
                       <td className="relative px-2 py-3">
-                        {/* 32 px wide and high: the board asks for at least 24. */}
+                        {/* 32 px with a mouse (the board asks for at least 24), 44 px on a phone (review 2, Minor 25). */}
                         <button
                           aria-label={`Actions for ${r.callsign}`}
                           aria-expanded={menu === key}
                           onClick={() => { setMenu(menu === key ? null : key); setResult(null) }}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] bg-transparent text-muted hover:bg-raised"
+                          className="inline-flex h-11 w-11 items-center justify-center rounded-control bg-transparent text-muted hover:bg-raised md:h-8 md:w-8"
                         >
                           <MoreHorizontal size={18} aria-hidden />
                         </button>
                         {menu === key && (
-                          <div role="menu" className="absolute right-2 top-11 z-10 min-w-[220px] rounded-[8px] border border-line bg-raised p-1 shadow-lg">
+                          <div role="menu" className="absolute right-2 top-11 z-10 min-w-[220px] rounded-control border border-line bg-raised p-1 shadow-lg">
                             {r.playerId && (
                               <button
                                 role="menuitem"
                                 disabled={resend.isPending}
                                 onClick={() => { resend.mutate(r.playerId!); setMenu(null) }}
-                                className="block w-full rounded-[6px] bg-transparent px-3 py-2 text-left text-[14px] hover:bg-bg"
+                                className="block w-full rounded-chip bg-transparent px-3 py-2 text-left text-[14px] hover:bg-bg"
                               >
                                 Resend our email (Planning)
                               </button>
                             )}
-                            {/* Same origin as Planning: Tracking web lives at /airsoft. */}
-                            <a role="menuitem" href="/airsoft/" className="block rounded-[6px] px-3 py-2 text-[14px] text-fg no-underline hover:bg-bg">Open in Tracking</a>
+                            {/* Same origin as Planning: Tracking web lives at /airsoft. It opens this side's game (#1372). */}
+                            <a role="menuitem" href={trackingGameUrl(v.trackingEventId)} className="block rounded-chip px-3 py-2 text-[14px] text-fg no-underline hover:bg-bg">Open in Tracking</a>
                           </div>
                         )}
                       </td>
@@ -237,9 +258,6 @@ export function GameDayPage() {
 
 /** One squad: covered, or not, with its leader to ask and a way to mark a tracker (#1207). */
 function SquadLine({ q, busy, onResend, onMark }: { q: SquadCoverageRow; busy: boolean; onResend: (id: string) => void; onMark: (id: string, isTracker: boolean) => void }) {
-  const [pick, setPick] = useState('')
-  const marked = q.members.filter((m) => m.isTracker && !m.isLeader)
-  const candidates = q.members.filter((m) => !m.isTracker && !m.isLeader)
   return (
     <li className={`border-t border-line px-4 py-3 first:border-t-0 ${q.covered ? '' : 'border-l-[3px] border-l-warn'}`} data-testid="squad-row" data-covered={q.covered}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -251,30 +269,14 @@ function SquadLine({ q, busy, onResend, onMark }: { q: SquadCoverageRow; busy: b
           {q.covered ? 'Tracker in the game' : q.leader ? `No tracker · ask ${q.leader}` : 'No tracker · no squad leader yet'}
         </span>
       </div>
-      {!q.covered && (
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          {q.leaderPlayerId && (
-            <button disabled={busy} onClick={() => onResend(q.leaderPlayerId!)} className="rounded-[8px] border border-line bg-transparent px-3 py-1.5 text-[13px]">
-              Resend our email to {q.leader}
-            </button>
-          )}
-          {candidates.length > 0 && (
-            <>
-              <select aria-label={`Mark a tracker in ${q.squad}`} value={pick} onChange={(e) => setPick(e.target.value)} className="rounded-[8px] border border-line bg-bg px-2 py-1.5 text-[13px]">
-                <option value="">Mark a tracker…</option>
-                {candidates.map((m) => <option key={m.playerId} value={m.playerId}>{m.name}</option>)}
-              </select>
-              <button disabled={!pick || busy} onClick={() => { onMark(pick, true); setPick('') }} className="rounded-[8px] border border-line bg-transparent px-3 py-1.5 text-[13px]">Mark</button>
-            </>
-          )}
-        </div>
-      )}
-      {marked.length > 0 && (
-        <p className="m-0 mt-1 text-[12.5px] text-muted">
-          Marked: {marked.map((m) => m.name).join(', ')}{' '}
-          {marked.map((m) => <button key={m.playerId} disabled={busy} aria-label={`Clear the mark on ${m.name}`} onClick={() => onMark(m.playerId, false)} className="ml-1 bg-transparent p-0 text-link underline">Clear {m.name}</button>)}
-        </p>
-      )}
+      <div className="mt-2 flex flex-wrap items-center gap-2 empty:hidden">
+        {!q.covered && q.leaderPlayerId && (
+          <button disabled={busy} onClick={() => onResend(q.leaderPlayerId!)} className="rounded-control border border-line bg-transparent px-3 py-1.5 text-[13px]">
+            Resend our email to {q.leader}
+          </button>
+        )}
+        <MarkTracker q={q} busy={busy} onMark={onMark} />
+      </div>
     </li>
   )
 }

@@ -159,6 +159,45 @@ public class McpUnitsTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixtu
     }
 
     [Fact]
+    public async Task A_move_that_emails_needs_a_confirm_and_a_move_that_does_not_goes_straight_through()
+    {
+        // #1251 (M5). A player with a confirmed account is emailed on a squad change: that move is two calls.
+        (_, Guid squad) = await _f.AddUnitsAsync(_planId, "1st Platoon", "1-1 Viper");
+        (Person player, Guid bound) = await _f.NewPlayerAsync(_planId, "Dana Reyes");
+        Guid unclaimed = await _f.AddRosterRowAsync(_planId, "nobody@test.com", "Kai Lund");
+        int before = _f.Email.Sent.Count;
+
+        // First call: a preview. Nothing moves and nothing is sent.
+        (JsonElement preview, bool err) = await ToolAsync("move_player", new { planId = _planId, playerId = bound, toSquadId = squad });
+        err.Should().BeFalse(preview.ToString());
+        preview.GetProperty("status").GetString().Should().Be("needsConfirm");
+        preview.GetProperty("willEmail").GetInt32().Should().Be(1);
+        string token = preview.GetProperty("confirmToken").GetString()!;
+        (await _f.RowAsync(bound)).SquadId.Should().BeNull();
+        await Task.Delay(300);
+        _f.Email.Sent.Count.Should().Be(before);
+
+        // A wrong token and changed arguments move nobody.
+        (await ToolAsync("move_player", new { planId = _planId, playerId = bound, toSquadId = squad, confirmToken = "cfm_nope" })).IsError.Should().BeTrue();
+        (JsonElement mismatch, bool mErr) = await ToolAsync("move_player", new { planId = _planId, playerId = bound, confirmToken = token });
+        mErr.Should().BeTrue();
+        mismatch.GetProperty("reason").GetString().Should().Be("confirmMismatch");
+        (await _f.RowAsync(bound)).SquadId.Should().BeNull();
+
+        // The right token moves the player once and sends the one email.
+        (await ToolAsync("move_player", new { planId = _planId, playerId = bound, toSquadId = squad, confirmToken = token })).IsError.Should().BeFalse();
+        (await _f.RowAsync(bound)).SquadId.Should().Be(squad);
+        await _f.Email.WaitForAsync(m => m.To == player.Email.ToLowerInvariant() || m.To == player.Email);
+        (await ToolAsync("move_player", new { planId = _planId, playerId = bound, toSquadId = squad, confirmToken = token })).IsError.Should().BeTrue();
+
+        // Control: an unclaimed place has nobody to email, so it needs no token.
+        (JsonElement direct, bool dErr) = await ToolAsync("move_player", new { planId = _planId, playerId = unclaimed, toSquadId = squad });
+        dErr.Should().BeFalse(direct.ToString());
+        direct.TryGetProperty("status", out _).Should().BeFalse();
+        (await _f.RowAsync(unclaimed)).SquadId.Should().Be(squad);
+    }
+
+    [Fact]
     public async Task Get_units_returns_the_tree_and_never_an_email()
     {
         (_, Guid squad) = await _f.AddUnitsAsync(_planId, "1st Platoon", "1-1 Viper");

@@ -80,11 +80,16 @@ public sealed class ImportController(ImportService import, ImportCommitService c
     /// which boards C03 and R04 both draw unticked: an import that mails 147 strangers because a
     /// default was true is not recoverable.
     /// </param>
+    /// <param name="addAlreadyListed">
+    /// "Add them anyway" on board C03d (#1147). FALSE by default, so a second paste of the same
+    /// list adds nothing it already holds. Two people can share a name, so the leader can say yes.
+    /// </param>
     [HttpPost("commit")]
     [RequestSizeLimit(ImportService.MaxBytes + 64 * 1024)]
     public async Task<ImportResult> Commit(
-        Guid planId, [FromBody] ImportPreview preview, [FromQuery] bool email, CancellationToken ct) =>
-        await commit.CommitAsync(planId, preview, email, ct);
+        Guid planId, [FromBody] ImportPreview preview, [FromQuery] bool email,
+        [FromQuery] bool addAlreadyListed, CancellationToken ct) =>
+        await commit.CommitAsync(planId, preview, email, addAlreadyListed, ct);
 
     /// <summary>
     /// Reads the overrides a multipart upload carries as a JSON field.

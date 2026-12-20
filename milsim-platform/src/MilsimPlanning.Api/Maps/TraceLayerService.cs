@@ -53,7 +53,7 @@ public sealed class TraceRasterizer : ITraceRasterizer
 /// <see cref="TraceWorker"/>, off the request thread and under a time limit, so a slow or hostile PDF
 /// holds up nobody's page.</para>
 /// </summary>
-public sealed class TraceLayerService(AppDbContext db, IPlanAccess access, IActivityLog activity, LocalFileService files, TraceQueue queue, TimeProvider clock)
+public sealed class TraceLayerService(AppDbContext db, IPlanAccess access, IActivityLog activity, LocalFileService files, TraceQueue queue, TimeProvider clock, UploadSlotService slots, ICurrentUser me)
 {
     public const string SourceName = "source", PageName = "page.jpg";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -82,6 +82,9 @@ public sealed class TraceLayerService(AppDbContext db, IPlanAccess access, IActi
             : throw Problems.Invalid("badTraceFile", "The trace layer takes a PDF, PNG or JPEG.");
 
         MapTraceLayer? t = await db.MapTraceLayers.FirstOrDefaultAsync(x => x.FactionPlanId == planId, ct);
+        // The quota, before any byte is written (#1252). A replacement frees what the old layer held, so
+        // only the growth is asked for. This path used to skip the quota altogether.
+        await slots.CheckRoomAsync(planId, Math.Max(0, bytes.Length - (t?.StoredBytes ?? 0)), ct);
         var old = t is null ? [] : new[] { t.SourceFolder, t.ImageFolder, t.TilesFolder };
         DateTimeOffset now = clock.GetUtcNow();
         if (t is null)
@@ -92,6 +95,8 @@ public sealed class TraceLayerService(AppDbContext db, IPlanAccess access, IActi
         t.FileName = LocalFileService.SafeFileName(fileName);
         t.ContentType = type;
         t.SizeBytes = bytes.Length;
+        t.StoredBytes = bytes.Length;
+        t.UploadedByAccountId = me.AccountId;
         t.SourceFolder = Guid.NewGuid();
         t.Status = TraceStatus.Converting;
         t.Error = null;

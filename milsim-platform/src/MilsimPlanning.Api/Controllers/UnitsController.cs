@@ -61,6 +61,14 @@ public sealed class UnitsController(HierarchyService units) : ControllerBase
         return NoContent();
     }
 
+    /// <summary>Make a player a squad leader, a platoon leader or a plain player (#1247).</summary>
+    [HttpPatch("players/{playerId:guid}/unit-role")]
+    public async Task<IActionResult> SetUnitRole(Guid planId, Guid playerId, SetPlayerUnitRoleRequest body, CancellationToken ct)
+    {
+        await units.SetPlayerUnitRoleAsync(planId, playerId, body, ct);
+        return NoContent();
+    }
+
     [HttpPut("players/{playerId:guid}/squad")]
     public async Task<IActionResult> AssignSquad(Guid planId, Guid playerId, AssignSquadRequest body, CancellationToken ct)
     {

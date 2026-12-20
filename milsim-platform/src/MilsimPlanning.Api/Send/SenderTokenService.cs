@@ -191,6 +191,8 @@ public sealed class SenderTokenService(
     {
         if (me.IsApiToken || SessionOrNull() is not { } session) return 0;
 
+        await QueueEndedGamesAsync(ct);
+
         List<SenderToken> pending = await db.SenderTokens
             .Where(t => t.AccountId == me.AccountId && t.RevokedAt == null && t.RevokeRequestedAt != null)
             .ToListAsync(ct);
@@ -210,6 +212,44 @@ public sealed class SenderTokenService(
             }
         }
         return done;
+    }
+
+    /// <summary>
+    /// Queues a revoke for each live token of the CALLER whose game is over, however it ended (#1273).
+    /// The withdraw route queues its own. A side that plays, ends in Tracking and is never withdrawn
+    /// would otherwise keep a write token for the leader's whole Tracking account, with no expiry.
+    ///
+    /// <para>"Over" means the plan is marked Ended, or its end date is before today in the plan's own
+    /// time zone. The end day itself still counts as a game day: the send job may run on it. An unknown
+    /// time zone falls back to UTC, so a bad value never stops the sweep.</para>
+    /// </summary>
+    private async Task QueueEndedGamesAsync(CancellationToken ct)
+    {
+        var live = await db.SenderTokens
+            .Where(t => t.AccountId == me.AccountId && t.RevokedAt == null && t.RevokeRequestedAt == null)
+            .Select(t => new { Row = t, t.FactionPlan.Status, t.FactionPlan.EndsOn, t.FactionPlan.TimeZone })
+            .ToListAsync(ct);
+        DateTimeOffset now = clock.GetUtcNow();
+        bool any = false;
+        foreach (var t in live)
+        {
+            if (t.Status != PlanStatus.Ended && !(t.EndsOn is { } ends && ends < LocalToday(t.TimeZone, now))) continue;
+            t.Row.RevokeRequestedAt = now;
+            t.Row.RevokeReason = ReasonGameEnded;
+            any = true;
+        }
+        if (any) await db.SaveChangesAsync(ct);
+    }
+
+    private static DateOnly LocalToday(string? zoneId, DateTimeOffset now)
+    {
+        TimeZoneInfo zone = TimeZoneInfo.Utc;
+        if (!string.IsNullOrWhiteSpace(zoneId))
+        {
+            try { zone = TimeZoneInfo.FindSystemTimeZoneById(zoneId); }
+            catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException) { }
+        }
+        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
     }
 
     // ── Plumbing ─────────────────────────────────────────────────────────────────────────────────

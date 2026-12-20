@@ -42,7 +42,7 @@ export function CopyFromPastPlan({ eventName, value, onSave, onClose }: {
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 px-4 py-10">
-      <div role="dialog" aria-modal="true" aria-labelledby="c06-title" className="w-full max-w-[640px] rounded-[14px] border border-line bg-panel p-6" data-testid="copy-dialog">
+      <div role="dialog" aria-modal="true" aria-labelledby="c06-title" className="w-full max-w-[640px] rounded-dialog border border-line bg-panel p-6" data-testid="copy-dialog">
         <div className="flex items-start justify-between gap-4">
           <h2 id="c06-title" className="m-0 text-[22px] font-bold">Copy from a past plan</h2>
           <button type="button" onClick={onClose} aria-label="Close" className="text-muted hover:text-fg">
@@ -62,7 +62,7 @@ export function CopyFromPastPlan({ eventName, value, onSave, onClose }: {
           <>
             <div className="mt-5">
               <Field label="Copy from" htmlFor="copy-from">
-                <select id="copy-from" value={sourceId} onChange={(e) => setSourceId(e.target.value)} className="h-10 w-full rounded-[8px] border border-control bg-ink px-3 text-[15px] text-fg">
+                <select id="copy-from" value={sourceId} onChange={(e) => setSourceId(e.target.value)} className="h-10 w-full rounded-control border border-control bg-ink px-3 text-[15px] text-fg">
                   {sources.data!.map((s) => (
                     <option key={s.id} value={s.id}>
                       {sourceLabel(s)}

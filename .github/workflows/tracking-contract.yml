@@ -1,0 +1,80 @@
+name: Tracking contract (Planning client vs the real Tracking server)
+
+# #1306 (M1c review M11). Runs Planning's Tracking client against the REAL FieldCoord.Api, built from
+# the airsoft-app commit pinned in TrackingPin.cs, and against the fake the Send tests use. It fails when
+# the real server stops accepting a call, stops sending a field Planning reads, or the fake drifts.
+#
+# It is its own job so it runs only when the client, the fake or this test changes. It adds no time to
+# other pull requests. Moving the pin is a deliberate change to TrackingPin.cs, which also triggers it.
+#
+# The runner shares wolf-prime with live services, so this job:
+#   - binds no fixed port (Testcontainers picks a free port; the server runs on an in-memory host);
+#   - never contacts the live Tracking service or its database;
+#   - kills nothing by pattern and calls no systemctl;
+#   - writes only inside the job workspace;
+#   - deploys nothing.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'milsim-platform/src/MilsimPlanning.Api/Send/Tracking*.cs'
+      - 'milsim-platform/src/MilsimPlanning.Api/Auth/TrackingMeta.cs'
+      - 'milsim-platform/src/MilsimPlanning.Api.Tests/Send/FakeTracking*.cs'
+      - 'milsim-platform/src/MilsimPlanning.TrackingContract.Tests/**'
+      - 'milsim-platform/tools/fetch-tracking.sh'
+      - '.github/workflows/tracking-contract.yml'
+  pull_request:
+    paths:
+      - 'milsim-platform/src/MilsimPlanning.Api/Send/Tracking*.cs'
+      - 'milsim-platform/src/MilsimPlanning.Api/Auth/TrackingMeta.cs'
+      - 'milsim-platform/src/MilsimPlanning.Api.Tests/Send/FakeTracking*.cs'
+      - 'milsim-platform/src/MilsimPlanning.TrackingContract.Tests/**'
+      - 'milsim-platform/tools/fetch-tracking.sh'
+      - '.github/workflows/tracking-contract.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: tracking-contract-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_ROOT: /home/eric/.dotnet
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  contract:
+    name: Planning client vs real Tracking
+    # Same guard as ci.yml: the runner is self-hosted, so a fork's code must not run on it.
+    if: >
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Linux, X64, wolf-prime]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the pinned Tracking source
+        run: bash milsim-platform/tools/fetch-tracking.sh
+
+      - name: Contract test
+        working-directory: milsim-platform/src
+        run: $DOTNET_ROOT/dotnet test MilsimPlanning.TrackingContract.Tests -c Release --logger "trx;LogFileName=contract.trx" --results-directory ../../test-results
+
+      # A suite that silently ran nothing passes for the wrong reason.
+      - name: The suite actually ran
+        run: |
+          set -euo pipefail
+          total=$(grep -o 'total="[0-9]*"' test-results/contract.trx | head -1 | grep -o '[0-9]*')
+          echo "contract tests: $total"
+          [ "$total" -ge 40 ]
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: contract-test-results
+          path: test-results

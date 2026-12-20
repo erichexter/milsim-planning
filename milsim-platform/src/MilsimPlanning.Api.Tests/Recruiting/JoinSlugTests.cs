@@ -27,20 +27,25 @@ public class JoinSlugTests
     }
 
     [Fact]
-    public void The_second_side_of_one_event_gets_a_number()
+    public void The_link_ends_in_a_random_tail_so_it_cannot_be_guessed()
     {
-        HashSet<string> taken = new(StringComparer.OrdinalIgnoreCase) { "raven-kestrel-ridge" };
-        JoinSlug.NextFree("raven-kestrel-ridge", taken).Should().Be("raven-kestrel-ridge-2");
+        // M7: side + event are public words. Two calls for the same names must differ.
+        HashSet<string> none = new();
+        string a = JoinSlug.NextFree("raven-kestrel-ridge", none);
+        string b = JoinSlug.NextFree("raven-kestrel-ridge", none);
 
-        taken.Add("raven-kestrel-ridge-2");
-        JoinSlug.NextFree("raven-kestrel-ridge", taken).Should().Be("raven-kestrel-ridge-3",
-            "a number, not a random suffix: the leader reads this out loud");
+        a.Should().MatchRegex("^raven-kestrel-ridge-[a-z2-9]{6}$");
+        a.Should().NotBe(b, "the tail is random");
+        a.Should().NotBe("raven-kestrel-ridge", "the readable part alone is guessable");
     }
 
     [Fact]
-    public void A_free_slug_is_left_alone()
+    public void The_tail_has_no_look_alike_letters()
     {
-        JoinSlug.NextFree("raven-kestrel-ridge", new HashSet<string>()).Should().Be("raven-kestrel-ridge");
+        // The leader reads the link out loud. Draw many tails and look for 0, o, 1, l, i.
+        HashSet<string> none = new();
+        string all = string.Concat(Enumerable.Range(0, 200).Select(_ => JoinSlug.NextFree("x", none)[2..]));
+        all.IndexOfAny(new[] { '0', 'o', '1', 'l', 'i' }).Should().Be(-1);
     }
 
     [Fact]
@@ -48,6 +53,8 @@ public class JoinSlugTests
     {
         string slug = JoinSlug.From(new string('a', 60) + " side", new string('b', 60) + " event");
         slug.Length.Should().BeLessThanOrEqualTo(JoinSlug.MaxLength);
+        JoinSlug.NextFree(slug, new HashSet<string>()).Length.Should().BeLessThanOrEqualTo(JoinSlug.MaxLength,
+            "the tail is added after the cut and must still fit the column");
         slug.Should().NotEndWith("-", "a trailing hyphen in a pasted link looks like a typo");
     }
 }

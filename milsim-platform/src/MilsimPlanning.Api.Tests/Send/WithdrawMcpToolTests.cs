@@ -41,7 +41,7 @@ public class WithdrawMcpToolTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
         _gameId = _game.GameIds().Single();
     }
 
-    public async Task DisposeAsync() => await _f.DisposeAsync();
+    public async Task DisposeAsync() => await SendFixture.DisposeSettledAsync(_f);
 
     private HttpClient Bot(string scope = "write", Person? who = null) =>
         _f.ClientWith(_f.Tracking.ApiToken((who ?? _owner).Id, (who ?? _owner).Email, name: "Claude", scope: scope));

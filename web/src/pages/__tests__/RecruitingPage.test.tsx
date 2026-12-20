@@ -28,6 +28,22 @@ beforeEach(() => {
 })
 
 describe('Recruiting E04 (#1003)', () => {
+  it('says when the close time follows the event dates (#1232)', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({ 'GET /plan/api/account': () => json(ACCOUNT), [API]: () => json({ ...VIEW, closesFollowsEvent: true }) }),
+    )
+    renderAt(ROUTE)
+    expect(await screen.findByTestId('recruiting-counts')).toHaveTextContent('follows the event dates')
+  })
+
+  it('does not say it when the leader set the time by hand (#1232)', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      routeFetch({ 'GET /plan/api/account': () => json(ACCOUNT), [API]: () => json(VIEW) }),
+    )
+    renderAt(ROUTE)
+    expect(await screen.findByTestId('recruiting-counts')).not.toHaveTextContent('follows the event dates')
+  })
+
   it('shows the counts the board shows', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(
       routeFetch({ 'GET /plan/api/account': () => json(ACCOUNT), [API]: () => json(VIEW) }),

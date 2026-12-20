@@ -35,7 +35,7 @@ public class TrackingStatusTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
         _side = await SendFixture.ReadyAsync(_f, _owner, _planId);
     }
 
-    public async Task DisposeAsync() => await _f.DisposeAsync();
+    public async Task DisposeAsync() => await SendFixture.DisposeSettledAsync(_f);
 
     private string Route => $"api/plans/{_planId}/send/tracking";
 
@@ -73,6 +73,16 @@ public class TrackingStatusTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
         j.GetProperty("sent").GetBoolean().Should().BeFalse();
         j.GetProperty("inTracking").ValueKind.Should().Be(JsonValueKind.Null);
         j.GetProperty("players").GetArrayLength().Should().Be(0);
+        j.GetProperty("trackingEventId").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task After_the_send_the_view_names_the_game_in_Tracking_so_Open_in_Tracking_opens_it()
+    {
+        // #1372: "Open in Tracking" opened the Games list. The page needs the game's id to link the game.
+        await SendAsync();
+        (JsonElement j, _) = await ReadAsync();
+        j.GetProperty("trackingEventId").GetGuid().Should().Be(_game.GameIds().Single());
     }
 
     [Fact]
@@ -87,11 +97,11 @@ public class TrackingStatusTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
         int live = LiveEmails().Count();
         live.Should().BeGreaterThan(4, "the count is only meaningful if the game has more than the four players");
         j.GetProperty("inTracking").GetInt32().Should().Be(live);
-        // Dana + sam + kai + larry: the sender owns the game and is not mailed.
-        j.GetProperty("emailed").GetInt32().Should().Be(4);
+        // Only Dana is mailed: she confirmed. Sam, Kai and Larry are in the game with no role, and get no mail (M1c review M7). The sender owns the game and is not mailed.
+        j.GetProperty("emailed").GetInt32().Should().Be(1);
         // Sam, kai and larry have no confirmed account, so Tracking got them with no leader role. Dana confirmed.
         j.GetProperty("notConfirmed").GetInt32().Should().Be(3);
-        j.GetProperty("players").GetArrayLength().Should().Be(4);
+        j.GetProperty("players").GetArrayLength().Should().Be(1);
         j.GetProperty("players").EnumerateArray().Should().OnlyContain(p => p.GetProperty("email").GetString() == "sent");
     }
 
@@ -126,7 +136,7 @@ public class TrackingStatusTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
     }
 
     [Fact]
-    public async Task The_walk_up_code_shows_its_use_and_expiry_and_never_the_code()
+    public async Task The_walk_up_code_shows_its_use_expiry_and_the_join_link_the_send_kept()
     {
         await SendAsync();
         Guid id = _game.GameIds().Single();
@@ -138,7 +148,21 @@ public class TrackingStatusTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
         w.GetProperty("uses").GetInt32().Should().Be(3);
         w.GetProperty("maxUses").GetInt32().Should().Be(7);
         w.GetProperty("expiresAt").GetDateTimeOffset().Should().Be(new DateTimeOffset(2026, 12, 13, 15, 0, 0, TimeSpan.Zero));
-        raw.Should().NotContain("WALK-").And.NotContain(code, "Tracking never lists the code and Planning keeps none");
+        // #1271: Planning made the code, so it shows the link the send kept (board G03), not just Tracking's 4-character hint.
+        w.GetProperty("joinUrl").GetString().Should().Be("https://example.invalid/join?c=WALK-" + code);
+        // Kept sealed: the database holds no clear code.
+        SendJob job = await _f.DbAsync(db => db.SendJobs.SingleAsync(j => j.FactionPlanId == _planId));
+        job.JoinLinkCipher.Should().NotBeNullOrEmpty().And.NotContain("WALK-");
+    }
+
+    [Fact]
+    public async Task A_sealed_link_that_does_not_open_shows_no_link_and_no_error()
+    {
+        await SendAsync();
+        await _f.DbAsync(async db => { (await db.SendJobs.SingleAsync(j => j.FactionPlanId == _planId)).JoinLinkCipher = "not-a-sealed-value"; await db.SaveChangesAsync(); return 0; });
+        (JsonElement j, _) = await ReadAsync();
+        j.GetProperty("walkUp").GetProperty("joinUrl").ValueKind.Should().Be(JsonValueKind.Null);
+        j.GetProperty("walkUp").GetProperty("uses").GetInt32().Should().BeGreaterThanOrEqualTo(0);
     }
 
     [Fact]
@@ -152,7 +176,7 @@ public class TrackingStatusTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
         j.GetProperty("readProblem").GetString().Should().NotBeNullOrEmpty();
         j.GetProperty("inTracking").ValueKind.Should().Be(JsonValueKind.Null, "no number is guessed");
         j.GetProperty("gameDay").ValueKind.Should().Be(JsonValueKind.Null);
-        j.GetProperty("emailed").GetInt32().Should().Be(4, "Planning's own count does not need Tracking");
+        j.GetProperty("emailed").GetInt32().Should().Be(1, "Planning's own count does not need Tracking");
     }
 
     [Fact]
@@ -162,7 +186,7 @@ public class TrackingStatusTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
         _game.Inject("GET events/{id}", 0, Fault.Error500);
         (JsonElement j, _) = await ReadAsync();
         j.GetProperty("read").GetString().Should().Be("unavailable");
-        j.GetProperty("emailed").GetInt32().Should().Be(4);
+        j.GetProperty("emailed").GetInt32().Should().Be(1);
     }
 
     [Fact]
@@ -176,6 +200,38 @@ public class TrackingStatusTests(PostgreSqlFixture pg) : IClassFixture<PostgreSq
         (JsonElement j, _) = await ReadAsync();
         JsonElement[] pending = [.. j.GetProperty("pending").EnumerateArray()];
         pending.Should().ContainSingle(p => p.GetProperty("kind").GetString() == "map" && p.GetProperty("count").GetInt32() == 1);
+    }
+
+    [Fact]
+    public async Task An_update_that_sent_a_change_clears_it_from_the_card_and_an_unsent_change_stays()
+    {
+        await SendAsync();
+        _f.Clock.Advance(TimeSpan.FromMinutes(5));
+        // The roster edit leaves a row in the activity log, as the real edit does; the old card counted those rows.
+        await _f.DbAsync(async db =>
+        {
+            (await db.EventPlayers.SingleAsync(x => x.FactionPlanId == _planId && x.Email == "larry@example.com")).Callsign = "LARRY2";
+            db.PlanActivities.Add(new PlanActivity { FactionPlanId = _planId, AccountId = _owner.Id, Action = "roster.imported", Via = "web", At = _f.Clock.GetUtcNow() });
+            await db.SaveChangesAsync();
+            return 0;
+        });
+        (await _owner.Client.PutAsJsonAsync($"api/plans/{_planId}/map/grid", new { mode = "Military", cellMeters = 200 })).EnsureSuccessStatusCode();
+        (JsonElement before, _) = await ReadAsync();
+        string[] kinds(JsonElement j) => [.. j.GetProperty("pending").EnumerateArray().Select(p => p.GetProperty("kind").GetString()!)];
+        kinds(before).Should().Contain(["roster", "map"], "control: both changes are waiting before the update");
+
+        _f.Clock.Advance(TimeSpan.FromMinutes(1));
+        (await _owner.Client.PostAsJsonAsync($"api/plans/{_planId}/send/update", new { keys = new[] { "callsign:larry@example.com" }, choices = new { } })).StatusCode.Should().Be(HttpStatusCode.Accepted);
+        DateTime until = DateTime.UtcNow.AddSeconds(60);
+        while ((await (await _owner.Client.GetAsync($"api/plans/{_planId}/send")).JsonAsync()).GetProperty("state").GetString() is not ("done" or "stopped"))
+        {
+            DateTime.UtcNow.Should().BeBefore(until, "the update should end");
+            await Task.Delay(100);
+        }
+
+        (JsonElement after, _) = await ReadAsync();
+        kinds(after).Should().NotContain("roster", "the update sent the roster change, so Tracking has it");
+        kinds(after).Should().Contain("map", "the grid change was not sent");
     }
 
     [Fact]

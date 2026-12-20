@@ -1,5 +1,6 @@
 import { Navigate, type RouteObject } from 'react-router'
 import { JoinPage } from '@/pages/JoinPage'
+import { ClaimPage } from '@/pages/ClaimPage'
 import { QueryClient } from '@tanstack/react-query'
 import { AppShell } from '@/components/AppShell'
 import { HomeOrLanding, Root, SessionOnly } from '@/components/RouteShells'
@@ -28,7 +29,7 @@ import { RosterPage } from '@/pages/RosterPage'
 import { ReadyPage } from '@/pages/ReadyPage'
 import { RosterImportPage } from '@/pages/RosterImportPage'
 import { PlanStepPeoplePage } from '@/pages/PlanStepPeoplePage'
-import { OverviewPage } from '@/pages/OverviewPage'
+import { OverviewRoute } from '@/pages/OverviewRoute'
 import { PlanWorkspace, RequireStaff } from '@/components/PlanWorkspace'
 import { ChangeRequestsPage } from '@/pages/ChangeRequestsPage'
 import { RequestChangePage } from '@/pages/RequestChangePage'
@@ -45,6 +46,11 @@ import { UnitsPage } from '@/pages/UnitsPage'
 import { BriefingPage } from '@/pages/BriefingPage'
 import { BriefingRoute } from '@/pages/BriefingRoute'
 import { BriefingPrintPage } from '@/pages/BriefingPrintPage'
+import { FieldsPage } from '@/pages/FieldsPage'
+import { FieldPage } from '@/pages/FieldPage'
+import { FieldEventNewPage } from '@/pages/FieldEventNewPage'
+import { FieldEventPage } from '@/pages/FieldEventPage'
+import { SignUpPage } from '@/pages/SignUpPage'
 
 export const makeQueryClient = () =>
   new QueryClient({
@@ -80,6 +86,11 @@ export const routes: RouteObject[] = [
        * yet, and the page tells them which address to sign in as. */
       { path: '/join/:slug', element: <JoinPage /> },
       { path: '/staff-invite/:token', element: <CoLeaderInvitePage /> },
+      /* A personal claim link (#1228). Outside the shell like the join page: the person is not on the side yet. */
+      { path: '/claim/:token', element: <ClaimPage /> },
+      /* K03, a field event's sign-up page (#1090). Outside the shell like the join page: whoever opens it has
+       * no account yet. The API shows it only once the organizer publishes sign-up. */
+      { path: '/events/:eventId/sign-up', element: <SignUpPage /> },
       { element: <SessionOnly />, children: [{ path: '/welcome', element: <WelcomePage /> }] },
       {
         element: <AppShell />,
@@ -96,7 +107,7 @@ export const routes: RouteObject[] = [
             path: '/plans/:planId',
             element: <PlanWorkspace />,
             children: [
-              { index: true, element: <OverviewPage /> },
+              { index: true, element: <OverviewRoute /> },
               /* Recruiting E04 (#1003) and C03b places (#1002): staff only (E03 for a unit leader). */
               { path: 'recruiting', element: <RequireStaff><RecruitingPage /></RequireStaff> },
               { path: 'recruiting/places', element: <RequireStaff><PlacesToClaimPage /></RequireStaff> },
@@ -158,6 +169,14 @@ export const routes: RouteObject[] = [
           /* AI assistant access (#1015). No board: it follows the DS2 controls. */
           { path: '/settings/tokens', element: <ApiTokensPage /> },
           { path: '/help', element: <HelpPage /> },
+          /* Path B (#1087): your fields, and the field page K00. Not plan pages: a field outlives each
+           * year's plan. The API answers 404 to anybody not on the field's staff. */
+          { path: '/fields', element: <FieldsPage /> },
+          { path: '/fields/:fieldId', element: <FieldPage /> },
+          /* K01 (#1088): this year's event at the field, copied from last year or from the template. */
+          { path: '/fields/:fieldId/new-event', element: <FieldEventNewPage /> },
+          /* K02, the event page (#1089): both sides of one field event. The API checks the caller leads both. */
+          { path: '/fields/:fieldId/events/:eventId', element: <FieldEventPage /> },
           { path: '*', element: <NotFoundPage /> },
         ],
       },

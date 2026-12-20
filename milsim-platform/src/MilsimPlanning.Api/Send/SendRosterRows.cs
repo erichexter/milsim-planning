@@ -38,4 +38,40 @@ public static class SendRosterRows
         }
         return (rows, problems);
     }
+
+    /// <summary>
+    /// The leaders a send puts in Tracking as Faction leaders, in ONE place: the first send writes them, and G06's
+    /// "co-leader added / removed" rows compare the same list (#1292, review M7). Only a CONFIRMED email counts (Q18).
+    /// The sender owns the game in Tracking already, so is never listed. <c>Name</c> is for the list; <c>Callsign</c> is what Tracking gets.
+    ///
+    /// <para><b>EVERY LEADER BUT THE SENDER, THE PLAN OWNER TOO (#1383).</b> A co-leader can make the first send. This list
+    /// was read as <c>Role == CoLeader</c>, so after a co-leader's send the plan owner was in no list: not in the game, not
+    /// offered on G06, and locked out of Tracking and of updates. The owner leads the side, so the owner is a Faction
+    /// leader in the game the same as a co-leader.</para>
+    /// </summary>
+    public static async Task<List<SentCoLeader>> CoLeadersAsync(AppDbContext db, Guid planId, Guid? senderAccountId, string? senderEmail, CancellationToken ct)
+    {
+        List<Guid> staff = await db.FactionStaff.AsNoTracking()
+            .Where(s => s.FactionPlanId == planId && (s.Role == StaffRole.CoLeader || s.Role == StaffRole.Owner) && s.AccountId != senderAccountId)
+            .Select(s => s.AccountId).ToListAsync(ct);
+        if (staff.Count == 0) return [];
+        List<Account> accounts = await db.Accounts.AsNoTracking().Where(a => staff.Contains(a.Id)).ToListAsync(ct);
+        var rows = await db.EventPlayers.AsNoTracking().Where(p => p.FactionPlanId == planId && p.Callsign != null)
+            .Select(p => new { p.AccountId, p.Callsign }).ToListAsync(ct);
+        var taken = rows.Select(p => MilsimPlanning.Import.Rules.CallsignRules.NormalizeForComparison(p.Callsign!)).ToHashSet();
+        var result = new List<SentCoLeader>();
+        foreach (Account a in accounts.Where(a => a.IsEmailConfirmed && !string.Equals(a.Email, senderEmail, StringComparison.OrdinalIgnoreCase)).OrderBy(a => a.Email))
+        {
+            string? own = rows.FirstOrDefault(p => p.AccountId == a.Id)?.Callsign;
+            // A callsign already on the roster is theirs and is not "taken" against themselves.
+            if (own is not null) taken.Remove(MilsimPlanning.Import.Rules.CallsignRules.NormalizeForComparison(own));
+            result.Add(new SentCoLeader(a.Email.ToLowerInvariant(), TrackingSendPlan.CoLeaderCallsign(own, a.DisplayName, a.Email, taken),
+                string.IsNullOrWhiteSpace(a.DisplayName) ? a.Email : a.DisplayName));
+        }
+        return result;
+    }
+
+    /// <summary>A co-leader goes in as Faction leader, with no unit. The merge decides what Tracking already has.</summary>
+    public static List<TrackingRosterRow> CoLeaderRows(IEnumerable<(string Email, string Callsign)> coLeaders) =>
+        coLeaders.Select(c => new TrackingRosterRow(c.Email, c.Callsign, null, "FactionLeader")).ToList();
 }

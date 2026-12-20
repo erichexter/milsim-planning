@@ -1,7 +1,12 @@
 # BLUFOR Planning on wolf-prime
 
-Production layout from BUILD-PLAN section 2.1. **Nothing here is running yet.** The first release needs
-Hex's explicit OK, and so does the tunnel change below.
+Production layout from BUILD-PLAN section 2.1. It went live on 2026-12-06 with Hex's OK (release
+`2c53ac7d0f12`). Every later release needs Hex's explicit OK too.
+
+**Never release on an event weekend.** No release, rollback test or tunnel change from Friday to Sunday
+of a weekend with a scheduled game. Players and leaders use Planning most in those days, and a bad
+release could stop a game. This is the same rule as the `publish.sh` header. The script cannot check it:
+it does not know the game calendar. The person who runs it checks the calendar first.
 
 | Piece | Value |
 |---|---|
@@ -16,6 +21,7 @@ Hex's explicit OK, and so does the tunnel change below.
 
 1. Tracking T0 (`GET /me`) is deployed. Planning cannot sign anyone in without it.
 2. Create `/home/eric/deploy/planning/planning.env` from `planning.env.example`; `chmod 600` it.
+   Set the two store links (`Send__AppStoreUrl`, `Send__PlayStoreUrl`); the release refuses without them.
    `EmailCodes__HmacKey`: `openssl rand -base64 32`.
 3. `deploy/wolf-prime/publish.sh --dry-run` (builds only), then `deploy/wolf-prime/publish.sh --hex-approved`.
 4. Check `curl -s http://127.0.0.1:5186/plan/api/health` locally.
@@ -24,9 +30,10 @@ Hex's explicit OK, and so does the tunnel change below.
 `publish.sh --hex-approved --rollback` restores the previous image. It does not roll the database back;
 each release leaves a `pg_dump` in `/home/eric/deploy/planning/backups/`.
 
-## The `/plan` tunnel rule (not applied)
+## The `/plan` tunnel rule (applied 2026-12-06)
 
-Today `/plan` falls through to the Tracking API and answers 404. The `blufor-prod` ingress is replaced as a
+The rule went live at go-live (tunnel config v2 to v3, #982). Before it, `/plan` fell through to the
+Tracking API and answered 404. The steps below are for a re-run. The `blufor-prod` ingress is replaced as a
 whole by one `PUT` (airsoft-app `deploy/cloudflare/setup-tunnel.sh`), so the change must:
 
 1. `GET` the live ingress config and save it for rollback.
@@ -110,6 +117,41 @@ and reads it back, and reports `"files": "ok"` or `"notWritable"`. A release who
 writable now **fails** the publish check and is rolled back, instead of going green with every upload
 broken — which is how this was missed in the first place.
 
+## The send: four settings and a key folder (#1267)
+
+A sender seals their Tracking token with the Data Protection key ring. Production needs all of these,
+or nobody can send:
+
+| Setting | Where | What it does |
+|---|---|---|
+| `DataProtection__KeysPath` | `compose.yml` (`/data/keys`) | Folder for the key ring. Production refuses to seal a token without it (503 `keysNotPersisted`). |
+| `Send__Enabled` | `compose.yml` (default on; `PLANNING_SEND_ENABLED=false` turns it off) | Nothing sends until it is on. |
+| `Send__AppStoreUrl` | `planning.env` | App Store link for the last part of a send, which emails each player. Must be https. |
+| `Send__PlayStoreUrl` | `planning.env` | The Google Play link. Must be https. |
+
+`compose.yml` binds the key folder from the host, `PLANNING_KEYS_DIR` (default `/srv/blufor-planning/keys`).
+**It must stay on the host.** `publish.sh` recreates the container on every release. A ring inside the
+container would be lost each time. Every stored token would then be unreadable, and every scheduled send
+would go on hold with nobody watching.
+
+What `publish.sh` does now:
+
+- It creates the key folder, gives it to uid 1654, sets mode 700 and proves that uid can write there.
+- It refuses to release (exit 10) while sending is on and either store link is missing, a placeholder or
+  not https. It never blocks `--rollback`.
+- The health check reports `keys`: `ok`, `notPersisted`, `notWritable` or `memory` (development only).
+  Production answers 503 unless `keys` is `ok`, so a release without a usable key folder is rolled back.
+
+The key ring is a secret. `backup.sh` copies it to a folder next to the NAS backup folder, named
+`blufor-planning-keys` (`PLANNING_KEYS_NAS_DIR` overrides), and refuses to put it inside the folder that
+holds the database dumps. A database dump alone then opens no token. The copy never deletes: an old key
+may still open an old token.
+
+**After a container recreate,** a sender who sealed a token before the release can still send. The
+tests `A_token_sealed_by_one_server_opens_after_a_restart_because_the_keys_are_on_disk` and the health
+`keys` check cover this. A live check of `POST /plan/api/plans/{id}/send/token` needs a real sign-in and a
+Tracking token, so do it by hand once on the first release.
+
 ## Backups
 
 `backup.sh` takes a nightly `pg_dump` of `planning` and mirrors `/srv/blufor-planning/files` to the
@@ -130,9 +172,11 @@ is worse than no backup — it is a reason not to worry. So:
   there fills the root disk and looks exactly like success until somebody goes looking on the NAS.
 - The uploads mirror carries the same risk on the **source** side. `rsync --delete` is right for
   write-once attachments, but it means anything that empties `/srv/blufor-planning/files` empties
-  the NAS copy the next night. So the source gets the same device check, the run refuses outright
-  if the source is empty while the NAS copy is not, and deletions go to a dated `files-removed/`
-  rather than nowhere.
+  the NAS copy the next night. So the source gets the same device check, and the run refuses
+  outright if the **database** lists uploads (attachments, map files, trace layers) and the disk
+  holds fewer than half as many files. It does not compare against the NAS copy: when every
+  upload is deleted on purpose, the database says 0 too, and the deletes are mirrored (#1387).
+  Deletions go to a dated `files-removed/` attic rather than nowhere, and nothing prunes the attic.
 
 The NAS on wolf-prime is the cifs mount at `/data/docker/volumes/hex-data/_data` — **not**
 `/mnt/hex-data`, which does not exist there. That is the scripts' default; `PLANNING_NAS_DIR`

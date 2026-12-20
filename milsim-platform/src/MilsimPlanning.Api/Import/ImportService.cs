@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using MilsimPlanning.Api.Auth;
 using MilsimPlanning.Api.Data;
 using MilsimPlanning.Import;
+using MilsimPlanning.Import.Rules;
 
 namespace MilsimPlanning.Api.Import;
 
@@ -18,7 +19,7 @@ namespace MilsimPlanning.Api.Import;
 /// deciding about should reach the database. The method has no write path at all, rather than a
 /// write path it chooses not to take.</para>
 /// </summary>
-public sealed class ImportService(AppDbContext db, IPlanAccess access)
+public sealed class ImportService(AppDbContext db, IPlanAccess access, TimeProvider clock)
 {
     /// <summary>
     /// Ten megabytes is the library's own ceiling, and far above a real roster: 5,000 players as a
@@ -42,7 +43,7 @@ public sealed class ImportService(AppDbContext db, IPlanAccess access)
         var plan = await db.FactionPlans
             .AsNoTracking()
             .Where(p => p.Id == planId)
-            .Select(p => new { p.SideName, p.ShortName })
+            .Select(p => new { p.SideName, p.ShortName, p.OpforName, p.FieldEventId })
             .FirstOrDefaultAsync(ct)
             ?? throw new ApiProblemException(404, "noSuchPlan", "That plan does not exist.");
 
@@ -70,11 +71,13 @@ public sealed class ImportService(AppDbContext db, IPlanAccess access)
 
         return new ImportOptions
         {
-            SideFilter = allSides ? null : plan.ShortName,
+            /* A plan with no short name is ordinary (#1227, M1). Falling back to the side name keeps the
+             * filter on, so a ticket export for two sides never lands whole on one roster. */
+            SideFilter = allSides ? null : string.IsNullOrWhiteSpace(plan.ShortName) ? plan.SideName : plan.ShortName,
             /* OfType<string>() rather than a cast: it drops the nulls instead of promising there
               * are none. A plan with no short name is ordinary, and the library must not be handed
               * a null synonym to match sides against. */
-            SideSynonyms = new[] { plan.SideName, plan.ShortName }
+            SideSynonyms = new[] { plan.SideName, plan.ShortName, PlaysAs(plan.SideName, plan.ShortName, plan.OpforName, plan.FieldEventId is not null) }
                 .Where(s => !string.IsNullOrWhiteSpace(s))
                 .OfType<string>()
                 .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -87,13 +90,36 @@ public sealed class ImportService(AppDbContext db, IPlanAccess access)
         };
     }
 
+    /// <summary>
+    /// Which known side this plan plays as, "BLUFOR" or "OPFOR", so a ticket export's Team column can
+    /// say that instead of the side's own name (#1374). Null when nothing says which.
+    ///
+    /// <para>A promoter's export says BLUFOR and OPFOR. The leader's side is "Wolf Acceptance Side",
+    /// short name "WAS". Matching on the side's names only kept 0 of 300 rows, and "Change" then put
+    /// the other side's 136 players on this roster.</para>
+    ///
+    /// <list type="number">
+    /// <item>The side's own name, when it is a known side: a path B side called "OPFOR" is OPFOR.</item>
+    /// <item>Else the opposite of the opponent's name: a side that plays against "BLUFOR" is OPFOR.
+    /// Default plans play against "OPFOR", so this makes them BLUFOR.</item>
+    /// <item>Else, a plan of its own (path A) is BLUFOR: C02 says "Your side (BLUFOR)". A field event's
+    /// side (path B) is not guessed. The field makes both sides, so a guess is wrong for one of them.</item>
+    /// </list>
+    /// </summary>
+    internal static string? PlaysAs(string sideName, string? shortName, string? opponentName, bool atFieldEvent) =>
+        SideMatcher.KnownSideOf(sideName)
+        ?? SideMatcher.KnownSideOf(shortName)
+        ?? SideMatcher.OppositeOf(SideMatcher.KnownSideOf(opponentName))
+        ?? (atFieldEvent ? null : "BLUFOR");
+
     /// <summary>A preview from an uploaded file. Writes nothing.</summary>
     public async Task<ImportPreview> PreviewFileAsync(Guid planId, Stream data, string fileName,
         IReadOnlyDictionary<int, RosterField>? overrides, bool allSides, CancellationToken ct)
     {
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
         RefuseUnreadableFile(fileName);
-        return WithOverrides(ImportEngine.Parse(data, fileName, await OptionsAsync(planId, allSides, ct)), overrides);
+        return await MarkAlreadyOnListAsync(planId,
+            WithOverrides(ImportEngine.Parse(data, fileName, await OptionsAsync(planId, allSides, ct)), overrides), ct);
     }
 
     /// <summary>A preview from pasted text. Writes nothing.</summary>
@@ -122,8 +148,21 @@ public sealed class ImportService(AppDbContext db, IPlanAccess access)
          *
          * A leader pasting their own group's names is not sorting two sides apart. The side filter
          * belongs to a ticket export, which really does hold both. */
-        return WithOverrides(
-            ImportEngine.ParseText(text, "pasted.txt", await OptionsAsync(planId, allSides: true, ct)), overrides);
+        return await MarkAlreadyOnListAsync(planId, WithOverrides(
+            ImportEngine.ParseText(text, "pasted.txt", await OptionsAsync(planId, allSides: true, ct)), overrides), ct);
+    }
+
+    /// <summary>
+    /// Names in the preview that are already open places on this side (#1147, board C03d).
+    ///
+    /// <para>AFTER the overrides, not before. A leader who changes a column on "Match columns"
+    /// changes which rows are names, so the list has to come from the rows they will import.</para>
+    /// </summary>
+    private async Task<ImportPreview> MarkAlreadyOnListAsync(Guid planId, ImportPreview preview, CancellationToken ct)
+    {
+        if (preview.IsFatal) return preview;
+        var open = await AlreadyOnList.OpenPlacesAsync(db, planId, clock.GetUtcNow(), ct);
+        return preview with { AlreadyOnList = AlreadyOnList.Find(preview, open) };
     }
 
     /// <summary>

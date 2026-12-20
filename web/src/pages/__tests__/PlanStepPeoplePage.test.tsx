@@ -18,6 +18,7 @@ const TICKETS: ImportPreview = {
   fileName: 'kestrel-ridge-tickets.csv',
   fatalMessage: null,
   isFatal: false,
+  alreadyOnList: [],
   columns: [
     { index: 0, sourceColumn: 'Order #', field: 'TicketNumber', confidence: 'High', exampleValues: ['TK-10293'], isOverride: false, isLocked: false },
     { index: 1, sourceColumn: 'Attendee Name', field: 'Name', confidence: 'High', exampleValues: ['Dana Ruiz'], isOverride: false, isLocked: false },
@@ -42,6 +43,7 @@ const PASTE: ImportPreview = {
   fileName: 'pasted.txt',
   fatalMessage: null,
   isFatal: false,
+  alreadyOnList: [],
   columns: [],
   players: [
     { name: 'Dana Ruiz', email: null, callsign: null, discordName: null, team: null, ticketType: null, ticketNumber: null, phone: null, buyerEmail: null, sourceRows: [1], isPlaceToClaim: true, issues: [] },
@@ -207,5 +209,51 @@ describe('Bring your people, step 3 of Plan my side (#1001)', () => {
     expect(counts).toHaveTextContent('4 lines → 2 names')
     expect(counts).toHaveTextContent('2 places on Raven, one per name')
     expect(counts).toHaveTextContent('1 name appears twice')
+  })
+})
+
+/* C03d (#1147): the same list pasted again. Sam Patel is already an open place on Raven. */
+const REPEAT: ImportPreview = { ...PASTE, alreadyOnList: ['Sam Patel'] }
+
+describe('Names already on the list (#1147, board C03d)', () => {
+  async function pasteAgain(preview: ImportPreview) {
+    const calls = mount(preview)
+    await screen.findByTestId('plan-step-people')
+    await userEvent.click(screen.getByTestId('source-paste'))
+    await userEvent.type(screen.getByLabelText(/Going/), 'Dana Ruiz\nSam Patel')
+    return calls
+  }
+
+  it('lists the matching names, starts on Skip these, and asks the server to skip them', async () => {
+    const calls = await pasteAgain(REPEAT)
+
+    const ask = await screen.findByTestId('already-on-list')
+    expect(ask).toHaveTextContent('1 name is already on the list')
+    expect(within(ask).getByTestId('already-on-list-names')).toHaveTextContent('Sam Patel')
+    expect(within(ask).getByRole('radio', { name: /Skip these/ })).toHaveAttribute('aria-checked', 'true')
+    expect(within(ask).getByRole('radio', { name: /Add them anyway/ })).toHaveAttribute('aria-checked', 'false')
+    expect(screen.getByTestId('people-counts')).toHaveTextContent('1 new place on Raven')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Create Raven' }))
+    expect(calls.commit).toHaveLength(1)
+    expect(calls.commit[0].url).not.toContain('addAlreadyListed')
+  })
+
+  it('adds them anyway only when the leader picks it', async () => {
+    const calls = await pasteAgain(REPEAT)
+
+    await userEvent.click(within(await screen.findByTestId('already-on-list')).getByRole('radio', { name: /Add them anyway/ }))
+    expect(screen.getByTestId('people-counts')).toHaveTextContent('2 new places on Raven')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Create Raven' }))
+    expect(calls.commit).toHaveLength(1)
+    expect(calls.commit[0].url).toContain('addAlreadyListed=true')
+  })
+
+  it('asks nothing when no name is already on the list', async () => {
+    // Control: the same paste with no match shows no question.
+    await pasteAgain(PASTE)
+    await screen.findByTestId('people-counts')
+    expect(screen.queryByTestId('already-on-list')).not.toBeInTheDocument()
   })
 })

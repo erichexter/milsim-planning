@@ -47,6 +47,8 @@ export interface MapResource {
   order: number
   isFile: boolean
   sizeBytes: number | null
+  /** Squad leaders and up only (MP1, #1248). The API leaves these out for a plain player. */
+  leadersOnly: boolean
 }
 
 /** What a phone downloads: Tracking shows decimal megabytes (OfflineTiles approxMb), so this does too. */

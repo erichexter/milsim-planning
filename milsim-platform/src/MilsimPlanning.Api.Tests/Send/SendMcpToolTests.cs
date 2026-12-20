@@ -39,7 +39,7 @@ public class SendMcpToolTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
         await SendFixture.ReadyAsync(_f, _owner, _planId);
     }
 
-    public async Task DisposeAsync() => await _f.DisposeAsync();
+    public async Task DisposeAsync() => await SendFixture.DisposeSettledAsync(_f);
 
     private HttpClient Bot(string scope = "write", Person? who = null) =>
         _f.ClientWith(_f.Tracking.ApiToken((who ?? _owner).Id, (who ?? _owner).Email, name: "Claude", scope: scope));
@@ -195,11 +195,11 @@ public class SendMcpToolTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
         (await _f.DbAsync(db => db.McpConfirmations.CountAsync(c => c.FactionPlanId == _planId))).Should().Be(0);
     }
 
-    /// <summary>The game starts in ten days, so "later" has room and the test does not rot with the calendar.</summary>
+    /// <summary>The game starts in ten days on the TEST clock (#1392), so "later" has room and the test does not rot with the calendar.</summary>
     private Task StartInTenDaysAsync() => _f.DbAsync(async db =>
     {
         FactionPlan p = await db.FactionPlans.SingleAsync(x => x.Id == _planId);
-        p.StartsOn = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(10)); p.EndsOn = p.StartsOn.Value.AddDays(1);
+        p.StartsOn = DateOnly.FromDateTime(_f.Clock.GetUtcNow().UtcDateTime.AddDays(10)); p.EndsOn = p.StartsOn.Value.AddDays(1);
         await db.SaveChangesAsync();
         return 0;
     });
@@ -210,7 +210,7 @@ public class SendMcpToolTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
         await AllowOnceAsync();
         await StartInTenDaysAsync();
         HttpClient bot = Bot();
-        string at = DateTime.UtcNow.AddDays(8).ToString("yyyy-MM-dd") + "T15:00";
+        string at = _f.Clock.GetUtcNow().UtcDateTime.AddDays(8).ToString("yyyy-MM-dd") + "T15:00";
         object args = new { planId = _planId, when = at, remindPlayers = true };
 
         (JsonElement a, bool err) = await CallAsync(bot, args);
@@ -222,7 +222,7 @@ public class SendMcpToolTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
         string token = a.GetProperty("confirmToken").GetString()!;
 
         // The token is for THIS time: a different time is a different request.
-        (JsonElement other, bool mismatch) = await CallAsync(bot, new { planId = _planId, when = DateTime.UtcNow.AddDays(7).ToString("yyyy-MM-dd") + "T15:00", remindPlayers = true, confirmToken = token });
+        (JsonElement other, bool mismatch) = await CallAsync(bot, new { planId = _planId, when = _f.Clock.GetUtcNow().UtcDateTime.AddDays(7).ToString("yyyy-MM-dd") + "T15:00", remindPlayers = true, confirmToken = token });
         mismatch.Should().BeTrue();
         other.GetProperty("reason").GetString().Should().Be("confirmMismatch");
 
@@ -248,7 +248,7 @@ public class SendMcpToolTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
         // Each time the screen would refuse is refused here, and no confirm row is made for it.
         foreach ((string bad, string reason) in new[] {
             ("2020-01-01T10:00", "whenPast"),
-            (DateTime.UtcNow.AddDays(30).ToString("yyyy-MM-dd") + "T10:00", "whenAfterStart"),
+            (_f.Clock.GetUtcNow().UtcDateTime.AddDays(30).ToString("yyyy-MM-dd") + "T10:00", "whenAfterStart"),
             ("sometime soon", "badWhen") })
         {
             (JsonElement refused, bool isErr) = await CallAsync(bot, new { planId = _planId, when = bad });

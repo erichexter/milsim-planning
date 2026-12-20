@@ -12,6 +12,7 @@ function setOnline(online: boolean) {
 beforeEach(() => {
   vi.restoreAllMocks()
   setOnline(true)
+  localStorage.removeItem('blufor_draft:account.name')
   saveTokens({ accessToken: 'tok', refreshToken: 'r', expiresIn: 3600 })
   vi.spyOn(globalThis, 'fetch').mockImplementation(
     routeFetch({
@@ -53,6 +54,29 @@ describe('X01 offline banner and unsaved changes', () => {
     await userEvent.click(screen.getByRole('link', { name: 'My plans' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Leave and lose' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/plans'))
+  })
+
+  it('puts the offline banner inside the open leave dialog, so it is in the top layer (M2 review M1)', async () => {
+    /* A modal <dialog> and its backdrop are in the browser's top layer; no z-index on the page banner can
+     * paint above them. The real paint check is e2e/smoke.spec.ts ("X01: the offline banner is on top of an
+     * open dialog"). This one holds the structure in place: the banner copy must live inside the dialog. */
+    renderAt('/settings/account')
+    const name = await screen.findByLabelText('Name')
+    await userEvent.type(name, ' Jr')
+    act(() => setOnline(false))
+    await userEvent.click(screen.getByRole('link', { name: 'My plans' }))
+    expect(await screen.findByText('Leave without saving?')).toBeInTheDocument()
+    const dialog = document.querySelector('dialog')!
+    const top = screen.getByTestId('offline-banner-top')
+    expect(dialog.contains(top)).toBe(true)
+    expect(top).toHaveTextContent(/You are offline/)
+
+    // Control: online, the dialog carries no banner.
+    await userEvent.click(screen.getByRole('button', { name: 'Stay on page' }))
+    act(() => setOnline(true))
+    await userEvent.click(screen.getByRole('link', { name: 'My plans' }))
+    expect(await screen.findByText('Leave without saving?')).toBeInTheDocument()
+    expect(screen.queryByTestId('offline-banner-top')).not.toBeInTheDocument()
   })
 
   it('keeps the unsaved text on the device and brings it back', async () => {

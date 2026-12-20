@@ -55,6 +55,8 @@ export function renderAt(path: string, opts: { overview?: object | null } = {}) 
     const id = planMatch[1]
     const overview = opts.overview ?? { ...DEFAULT_OVERVIEW, planId: id }
     client.setQueryData(['overview', id], overview)
+    // The shell asks for its small view first (#1245); seed it with the same object so a test needs one mock.
+    client.setQueryData(['overview-shell', id], overview)
   }
 
   const utils = render(

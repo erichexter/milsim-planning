@@ -31,7 +31,12 @@ public sealed record PlanFacts(
     /// Addresses to ask to co-lead, from C02 (#994). Create only: an update does not re-invite.
     /// The invitations are the #1010 ones, and they never block making the plan.
     /// </summary>
-    IReadOnlyList<string>? CoLeaderEmails = null);
+    IReadOnlyList<string>? CoLeaderEmails = null,
+    /// <summary>
+    /// The field this event is held at (path B, #1087). Create only, and only for the field's own
+    /// staff. The plan starts with the field's name and map.
+    /// </summary>
+    Guid? FieldId = null);
 
 public sealed record DuplicatePlanRequest(Guid[]? CopyInfoSectionIds);
 
@@ -111,6 +116,7 @@ public sealed class FactionPlanService(AppDbContext db, ICurrentUser me, IPlanAc
         DateTimeOffset now = clock.GetUtcNow();
         var plan = new FactionPlan { Id = Guid.NewGuid(), CreatedAt = now, UpdatedAt = now };
         Apply(plan, facts, creating: true);
+        if (facts.FieldId is { } fieldId) await AtFieldAsync(plan, fieldId, ct);
 
         plan.Staff.Add(new FactionStaff
         {
@@ -205,6 +211,11 @@ public sealed class FactionPlanService(AppDbContext db, ICurrentUser me, IPlanAc
         PlanRole role = await access.RequireAsync(planId, PlanRole.CoLeader, ct);
         FactionPlan plan = await db.FactionPlans.FirstAsync(p => p.Id == planId, ct);
         string before = When(plan);
+
+        /* WHERE THE LINK WOULD CLOSE UNDER THE OLD DATES, worked out before they change. A close
+         * time equal to that was never set by hand: it came from the event, so it follows the
+         * event. A different one is the leader's own and is left alone (#1232, M10). */
+        DateTimeOffset? oldDefault = Recruiting.RecruitingService.DefaultCloseFor(plan);
         Apply(plan, facts, creating: false);
         plan.UpdatedAt = clock.GetUtcNow();
         activity.Record(plan.Id, "plan.updated");
@@ -215,6 +226,18 @@ public sealed class FactionPlanService(AppDbContext db, ICurrentUser me, IPlanAc
         string after = When(plan);
         if (after != before)
             activity.Record(plan.Id, DatesMovedAction, $"The event moved.\nWas: {before}\nNow: {after}");
+
+        if (plan.JoinSlug is not null && (plan.JoinLinkClosesAt is null || plan.JoinLinkClosesAt == oldDefault))
+        {
+            DateTimeOffset? moved = Recruiting.RecruitingService.DefaultCloseFor(plan);
+            if (moved != plan.JoinLinkClosesAt)
+            {
+                plan.JoinLinkClosesAt = moved;
+                activity.Record(plan.Id, "recruiting.closeMoved", moved is { } m
+                    ? $"The join link now closes {m:yyyy-MM-dd HH:mm} UTC, because the event moved."
+                    : "The join link has no close time now, because the event has no start date.");
+            }
+        }
 
         await db.SaveChangesAsync(ct);
         return ToDto(plan, role);
@@ -320,6 +343,27 @@ public sealed class FactionPlanService(AppDbContext db, ICurrentUser me, IPlanAc
             .OrderByDescending(s => s.Role).ThenBy(s => s.AddedAt)
             .Select(s => new StaffDto(s.AccountId, s.Account.DisplayName, s.Account.Email, s.Role.ToString(), s.AddedAt))
             .ToListAsync(ct);
+    }
+
+    /// <summary>
+    /// Start the plan at a field (#1087). Only the field's staff may: a field's past events list
+    /// every plan that names it, so a stranger must not be able to put their plan on that list.
+    /// The field's map is copied, which is what K00 means by "reused by every event here". A
+    /// copy, not a link: an edit to this year's AO must not move last year's.
+    /// </summary>
+    private async Task AtFieldAsync(FactionPlan plan, Guid fieldId, CancellationToken ct)
+    {
+        Field? field = await db.FieldStaff
+            .Where(s => s.FieldId == fieldId && s.AccountId == me.AccountId)
+            .Select(s => s.Field)
+            .FirstOrDefaultAsync(ct);
+        if (field is null)
+            throw new ApiProblemException(404, "noSuchField", "That field does not exist, or you are not on its staff.");
+
+        plan.FieldId = field.Id;
+        plan.FieldName ??= field.Location is null ? field.Name : $"{field.Name}, {field.Location}";
+        plan.AoBoundaryGeoJson = field.AoBoundaryGeoJson;
+        plan.BasemapJson = field.BasemapJson;
     }
 
     private async Task EnsureAccountAsync(CancellationToken ct)

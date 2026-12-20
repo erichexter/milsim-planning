@@ -124,6 +124,16 @@ describe('G06: send changes to Raven\'s game (#1064, #1066)', () => {
     expect(dlg.textContent).not.toMatch(/#\d{3,}|Sonnet|TODO/)
   })
 
+  /* #1309: the board and the app once promised "get a message" and "an announcement draft", and no code sent either.
+   * The server copy is pinned in SendDiffTests; this pins what the dialog itself prints. */
+  it('promises no message and no announcement draft', async () => {
+    show()
+    const dlg = await open()
+    await within(dlg).findByRole('checkbox', { name: /WREN: 1-1 Viper/ })
+    expect(dlg.textContent).not.toMatch(/get a message/i)
+    expect(dlg.textContent).not.toMatch(/announcement draft/i)
+  })
+
   it('does not read Tracking when nobody moved, and says when it could not', async () => {
     show({ changes: [row('role:lynx', 'role', 'LYNX: Player → Squad leader')], count: 1 })
     const spy = vi.mocked(globalThis.fetch)
@@ -134,6 +144,17 @@ describe('G06: send changes to Raven\'s game (#1064, #1066)', () => {
   it('tells a leader whose Tracking access is missing why field moves are not shown', async () => {
     show({}, 200, { available: false, reason: 'Allow Tracking access once in Send to Tracking. Then we can read the roster in Tracking and show field moves.', conflicts: [] })
     expect(await within(await open()).findByTestId('review-unavailable')).toHaveTextContent('Allow Tracking access once')
+  })
+
+  it('says so when the review request itself fails, and does not leave every move ticked in silence (#1290)', async () => {
+    const spy = show()
+    spy.mockImplementation(routeFetch({
+      'GET /plan/api/account': () => json(ACCOUNT),
+      'GET /plan/api/plans/p1/send/tracking': () => json(STATUS),
+      'GET /plan/api/plans/p1/send/changes': () => json(VIEW),
+      'GET /plan/api/plans/p1/send/changes/review': () => json({ error: 'BLUFOR could not be reached.', reason: 'trackingUnavailable' }, 503),
+    }))
+    expect(await within(await open()).findByTestId('review-failed')).toHaveTextContent('Tracking did not answer, so field moves cannot be checked now.')
   })
 
   it('names the leader who holds the send lock', async () => {

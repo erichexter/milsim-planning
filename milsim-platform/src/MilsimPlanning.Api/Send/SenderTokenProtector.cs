@@ -5,7 +5,36 @@ using MilsimPlanning.Api.Auth;
 namespace MilsimPlanning.Api.Send;
 
 /// <summary>How the Data Protection key ring is kept (set in Program.cs).</summary>
-public sealed record SenderTokenKeys(bool Persistent, bool RequirePersistent);
+public sealed record SenderTokenKeys(bool Persistent, bool RequirePersistent, string? Path = null)
+{
+    /// <summary>
+    /// What the health check reports for the key folder (#1267). "ok" when the ring is kept in a folder this
+    /// process can write; "notPersisted" when the deployment requires a folder and has none; "notWritable"
+    /// when the folder is set but cannot be written (a volume owned by the host user, not by uid 1654);
+    /// "memory" when no folder is set and none is required (development).
+    /// The folder is WRITTEN to, as the uploads folder is: sealing would otherwise fail with a 500 on the
+    /// first send, after the release went green.
+    /// </summary>
+    public string Probe()
+    {
+        if (!Persistent) return RequirePersistent ? "notPersisted" : "memory";
+        string probe = System.IO.Path.Combine(Path!, $".probe-{Guid.NewGuid():N}");
+        try
+        {
+            Directory.CreateDirectory(Path!);
+            File.WriteAllBytes(probe, [1]);
+            return "ok";
+        }
+        catch (Exception e) when (e is UnauthorizedAccessException or IOException)
+        {
+            return "notWritable";
+        }
+        finally
+        {
+            try { File.Delete(probe); } catch { /* best effort */ }
+        }
+    }
+}
 
 /// <summary>
 /// Seals and opens a sender's Tracking token (#1049) with ASP.NET Data Protection.
@@ -47,6 +76,26 @@ public sealed class SenderTokenProtector(IDataProtectionProvider provider, Sende
         {
             return null;
         }
+    }
+
+    private const string JoinRoot = "MilsimPlanning.Send.JoinLink.v1";
+
+    /// <summary>
+    /// Seals the walk-up join link (it carries the code) for one send job on one plan. A different root
+    /// from the token's, so a sealed token never opens as a link or the other way round.
+    /// </summary>
+    public string SealJoinLink(Guid planId, Guid jobId, string joinUrl)
+    {
+        EnsureReady();
+        return provider.CreateProtector(JoinRoot, $"plan:{planId:D}", $"job:{jobId:D}").Protect(joinUrl);
+    }
+
+    /// <summary>The join link, or null when it does not open (the key ring changed, or the row is not this plan's or job's).</summary>
+    public string? OpenJoinLink(Guid planId, Guid jobId, string? cipher)
+    {
+        if (string.IsNullOrEmpty(cipher)) return null;
+        try { return provider.CreateProtector(JoinRoot, $"plan:{planId:D}", $"job:{jobId:D}").Unprotect(cipher); }
+        catch (CryptographicException) { return null; }
     }
 
     /// <summary>Refuses to seal when the keys would not survive a restart and the deployment says they must.</summary>

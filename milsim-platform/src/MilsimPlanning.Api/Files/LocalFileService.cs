@@ -287,6 +287,30 @@ public sealed class LocalFileService
             Directory.Delete(resourceDir);
     }
 
+    /// <summary>
+    /// Removes every file of a plan, except the keys in <paramref name="keep"/>, then prunes the empty
+    /// folders (#1252). A copied plan holds the SAME keys as its source (no bytes are copied), so a file
+    /// that another plan still points at must stay. The path is built from the id, never from client input.
+    /// </summary>
+    public void DeletePlanFiles(Guid planId, IReadOnlySet<string> keep)
+    {
+        string dir = Path.GetFullPath(Path.Combine(_root, "plans", planId.ToString("D")));
+        if (!dir.StartsWith(_root + Path.DirectorySeparatorChar, StringComparison.Ordinal) || !Directory.Exists(dir)) return;
+        foreach (string file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).ToList())
+        {
+            string key = Path.GetRelativePath(_root, file).Replace(Path.DirectorySeparatorChar, '/');
+            if (keep.Contains(key)) continue;
+            try { File.Delete(file); } catch (FileNotFoundException) { /* already gone */ }
+        }
+        PruneEmpty(new DirectoryInfo(dir));
+    }
+
+    private static void PruneEmpty(DirectoryInfo dir)
+    {
+        foreach (DirectoryInfo sub in dir.GetDirectories()) PruneEmpty(sub);
+        if (dir.GetFileSystemInfos().Length == 0) dir.Delete();
+    }
+
     public Stream? OpenRead(string key)
     {
         string path = PathFor(key);

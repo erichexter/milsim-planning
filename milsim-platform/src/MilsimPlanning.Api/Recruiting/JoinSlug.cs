@@ -39,24 +39,37 @@ public static partial class JoinSlug
         return Trim(slug);
     }
 
+    /// <summary>Length of the random tail. 6 of 31 letters and digits is about 30 bits.</summary>
+    public const int SuffixLength = 6;
+
+    /* No 0/o, 1/l/i. The leader reads this out loud and people type it by hand. */
+    private const string Alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
+
     /// <summary>
-    /// The next free form of a slug: <c>raven-kestrel-ridge</c>, then <c>-2</c>, <c>-3</c>.
+    /// The link to hand out: <c>raven-kestrel-ridge-k7m2xq</c> (M7, review of #1019).
     ///
-    /// <para>A number, not a random suffix. Two sides of the same event are a normal case, and the
-    /// leader has to read this out loud.</para>
+    /// <para>The readable part is public words: anybody who knows the event and the side name can
+    /// guess it. A guessable link reads as an invitation, and it also opens the open-places list,
+    /// so the tail is random. It comes from the OS random generator, not <c>Random</c>, because
+    /// the tail is the only secret in the link. The old "-2, -3" numbering is gone: a random tail
+    /// is already unique, and a number on the end is easy to guess.</para>
     /// </summary>
     public static string NextFree(string wanted, IReadOnlySet<string> taken)
     {
-        if (!taken.Contains(wanted)) return wanted;
-        for (int n = 2; n < 1000; n++)
+        // Cut the readable part, not the tail, so the tail always fits.
+        string stem = Trim(wanted.Length > MaxLength - SuffixLength - 1
+            ? wanted[..(MaxLength - SuffixLength - 1)] : wanted);
+
+        // A clash on 30 random bits is a one-in-a-billion event. Loop anyway; the column is unique.
+        while (true)
         {
-            string candidate = Trim($"{wanted}-{n}");
+            string candidate = $"{stem}-{RandomTail()}";
             if (!taken.Contains(candidate)) return candidate;
         }
-        // A thousand sides of one event is not a real case, so a readable name stops mattering.
-        string fallback = $"{wanted}-{Guid.NewGuid():N}";
-        return Trim(fallback.Length > MaxLength ? fallback[..MaxLength] : fallback);
     }
+
+    private static string RandomTail() =>
+        System.Security.Cryptography.RandomNumberGenerator.GetString(Alphabet, SuffixLength);
 
     private static string Simplify(string s)
     {

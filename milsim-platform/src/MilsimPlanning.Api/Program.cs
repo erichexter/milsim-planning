@@ -69,7 +69,8 @@ builder.Services.AddSingleton(sp =>
     var cfg = sp.GetRequiredService<IConfiguration>();
     return new MilsimPlanning.Api.Send.SenderTokenKeys(
         Persistent: !string.IsNullOrWhiteSpace(cfg["DataProtection:KeysPath"]),
-        RequirePersistent: cfg.GetValue("DataProtection:RequirePersistentKeys", false));
+        RequirePersistent: cfg.GetValue("DataProtection:RequirePersistentKeys", false),
+        Path: cfg["DataProtection:KeysPath"]);
 });
 builder.Services.AddSingleton<MilsimPlanning.Api.Send.SenderTokenProtector>();
 builder.Services.AddScoped<MilsimPlanning.Api.Send.SenderTokenService>();
@@ -117,9 +118,14 @@ builder.Services.AddScoped<MilsimPlanning.Api.Import.ImportService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Import.ImportCommitService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Import.ClaimService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Staff.StaffService>();
+builder.Services.AddScoped<MilsimPlanning.Api.Fields.FieldService>();
+builder.Services.AddScoped<MilsimPlanning.Api.Fields.FieldEventService>();
+builder.Services.AddScoped<MilsimPlanning.Api.Fields.FieldEventPageService>();
+builder.Services.AddScoped<MilsimPlanning.Api.Fields.SignUpService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Roster.RosterListService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Roster.PlayerHomeService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Share.ShareService>();
+builder.Services.AddScoped<MilsimPlanning.Api.Share.SharePictureService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Recruiting.RecruitingService>();
 builder.Services.AddScoped<HierarchyService>();
 builder.Services.AddScoped<MilsimPlanning.Api.Radio.RadioService>();
@@ -173,6 +179,16 @@ builder.Services.Configure<MilsimPlanning.Api.Announcements.AnnouncementLimits>(
     builder.Configuration.GetSection(MilsimPlanning.Api.Announcements.AnnouncementLimits.Section));
 builder.Services.AddScoped<UploadSlotService>();
 builder.Services.AddHostedService<OrphanUploadSweeper>();
+// Deletes an ended plan 12 months after its end date, after a warning to the owner (#1128).
+builder.Services.AddHostedService<MilsimPlanning.Api.Plans.PlanRetentionSweeper>();
+// Erases the Planning half of an account deleted in BLUFOR Tracking (#1127). Off until
+// Tracking:AccountFeedKey is set, on both servers, to the same secret.
+builder.Services.AddHttpClient<MilsimPlanning.Api.Accounts.ITrackingDeletionFeed, MilsimPlanning.Api.Accounts.TrackingDeletionFeed>(c =>
+{
+    c.BaseAddress = new Uri((builder.Configuration["Tracking:BaseUrl"] ?? "http://127.0.0.1:5199").TrimEnd('/') + "/");
+    c.Timeout = TimeSpan.FromSeconds(30);
+});
+builder.Services.AddHostedService<MilsimPlanning.Api.Accounts.AccountDeletionPoller>();
 
 // ── MCP, rate limits, MVC ────────────────────────────────────────────────────
 PlanningMcpTools.AddPlanningMcp(builder.Services);
@@ -260,10 +276,10 @@ app.MapGet("/join/{slug}", async (
          * edge proxy the request Host arrives without its port and the scheme can arrive as
          * http, so building the URL from the request gave "http://127.0.0.1/..." and the card
          * would never load. The rest of the app already reads this setting. */
-        string origin = (cfg["Planning:PublicBaseUrl"]
-            ?? $"{http.Request.Scheme}://{http.Request.Host}{http.Request.PathBase}").TrimEnd('/');
+        string origin = MilsimPlanning.Api.Infrastructure.PublicUrls.PlanBase(cfg,
+            $"{http.Request.Scheme}://{http.Request.Host}{http.Request.PathBase}");
         html = MilsimPlanning.Api.Share.ShareService.Inject(
-            html, card, $"{origin}/plan/join/{slug}", $"{origin}/plan/join/{slug}/card.png");
+            html, card, MilsimPlanning.Api.Infrastructure.PublicUrls.JoinPage(origin, slug), MilsimPlanning.Api.Infrastructure.PublicUrls.JoinPage(origin, slug) + "/card.jpg");
     }
 
     http.Response.Headers.CacheControl = "no-cache";
@@ -272,15 +288,30 @@ app.MapGet("/join/{slug}", async (
 
 app.MapGet("/join/{slug}/card.png", async (
     string slug,
-    MilsimPlanning.Api.Share.ShareService share,
+    MilsimPlanning.Api.Share.SharePictureService pictures,
+    HttpContext http,
     CancellationToken ct) =>
 {
-    MilsimPlanning.Api.Share.ShareCard? card = await share.CardAsync(slug, ct);
-    if (card is null) return Results.NotFound();
+    /* The map card when the side has an AO, the flat card otherwise (#1149). */
+    byte[]? png = await pictures.PngAsync(slug, ct);
+    if (png is null) return Results.NotFound();
     /* Scrapers cache the picture hard, and the side colour rarely changes. An hour is long
      * enough to save the work and short enough that a colour change shows up the same day. */
-    return Results.File(
-        MilsimPlanning.Api.Share.PreviewImage.Png(card.SideColor), "image/png");
+    http.Response.Headers.CacheControl = "public, max-age=3600";
+    return Results.File(png, "image/png");
+}).AllowAnonymous();
+
+/* What og:image names since #1149: the same picture as a JPEG, small enough for WhatsApp. */
+app.MapGet("/join/{slug}/card.jpg", async (
+    string slug,
+    MilsimPlanning.Api.Share.SharePictureService pictures,
+    HttpContext http,
+    CancellationToken ct) =>
+{
+    byte[]? jpg = await pictures.JpegAsync(slug, ct);
+    if (jpg is null) return Results.NotFound();
+    http.Response.Headers.CacheControl = "public, max-age=3600";
+    return Results.File(jpg, "image/jpeg");
 }).AllowAnonymous();
 
 // Unknown API paths answer JSON 404; everything else under /plan is the single-page app.

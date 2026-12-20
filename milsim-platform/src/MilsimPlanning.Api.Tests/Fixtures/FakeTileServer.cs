@@ -19,6 +19,12 @@ public sealed class FakeTileServer : HttpMessageHandler
     /// <summary>The content type of a good answer. A captive portal answers text/html.</summary>
     public string ContentType { get; set; } = "image/png";
 
+    /// <summary>
+    /// The bytes of a good answer. The tile test only reads the status and type, so four bytes do;
+    /// the link preview (#1149) decodes the tile, so its tests put a real PNG here.
+    /// </summary>
+    public byte[] Body { get; set; } = [0x89, 0x50, 0x4E, 0x47];
+
     /// <summary>The server does not answer at all.</summary>
     public bool Down { get; set; }
 
@@ -30,7 +36,7 @@ public sealed class FakeTileServer : HttpMessageHandler
         string[] segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
         int z = int.Parse(segments[^3]);
         if (Missing.Contains(z)) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
-        var content = new ByteArrayContent([0x89, 0x50, 0x4E, 0x47]);
+        var content = new ByteArrayContent(Body);
         content.Headers.ContentType = new MediaTypeHeaderValue(ContentType);
         return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
     }

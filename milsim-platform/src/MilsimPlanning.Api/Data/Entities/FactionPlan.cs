@@ -44,6 +44,16 @@ public class FactionPlan
     /// </summary>
     public TimeOnly? GateOpensAtTime { get; set; }
     public string? FieldName { get; set; }
+    /// <summary>
+    /// The field this event is held at (path B, #1087). Null for a path A side, which names its field
+    /// in <see cref="FieldName"/> only. Set only by a field's staff, when they start an event there.
+    /// </summary>
+    public Guid? FieldId { get; set; }
+    /// <summary>
+    /// The field's event this side belongs to (path B, #1088): two plans, one sign-up. Null for a
+    /// path A side and for a plan started at a field before #1088.
+    /// </summary>
+    public Guid? FieldEventId { get; set; }
     public string? EventSiteUrl { get; set; }
     public string? Description { get; set; }
 
@@ -132,6 +142,18 @@ public class FactionPlan
     public TrackingRunners TrackingRunners { get; set; } = TrackingRunners.OnePerSquad;
 
     public PlanStatus Status { get; set; } = PlanStatus.Draft;
+
+    // ── Retention (#1128): Planning deletes an ended plan 12 months after its end date ──────────
+    //
+    // Hex decided the 12 months on 2026-12-08. The owner gets a warning email first and can choose Keep,
+    // which starts the 12 months again. See PlanRetention for the rule and the sweeper that applies it.
+
+    /// <summary>When the owner got the "this plan will be deleted" email. Null until then, and again after Keep.</summary>
+    public DateTimeOffset? RetentionWarnedAt { get; set; }
+
+    /// <summary>When the owner last chose Keep. The 12 months then count from here, if that is later than the end date.</summary>
+    public DateTimeOffset? RetentionKeptAt { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 

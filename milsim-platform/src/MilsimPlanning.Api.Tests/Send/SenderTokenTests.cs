@@ -368,6 +368,79 @@ public class SenderTokenTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
         Seen("DELETE", "/auth/tokens/").Should().ContainSingle();
     }
 
+    // ── The game ends on its own (#1273) ─────────────────────────────────────────────────────────
+
+    /// <summary>Sets the plan's end facts, makes the sender's token, and returns Tracking's copy of it.</summary>
+    private async Task<FakeMinted> TokenForPlanEndingAsync(DateOnly? endsOn, string? zone = null, PlanStatus? status = null)
+    {
+        await _f.DbAsync(async db =>
+        {
+            FactionPlan plan = await db.FactionPlans.SingleAsync(p => p.Id == _planId);
+            plan.EndsOn = endsOn;
+            plan.TimeZone = zone;
+            if (status is { } st) plan.Status = st;
+            await db.SaveChangesAsync();
+            return 0;
+        });
+        await Json(await _owner.Client.PostAsync(Route, null), HttpStatusCode.Created);
+        return Tracking.All.Single();
+    }
+
+    [Fact]
+    public async Task A_game_whose_end_date_has_passed_loses_the_senders_token_at_their_next_sign_in()
+    {
+        // The fake clock reads 2026-12-05 18:00 UTC. The game ended on the 3rd and nobody withdrew the side.
+        FakeMinted token = await TokenForPlanEndingAsync(new DateOnly(2026, 12, 3));
+        token.RevokedAt.Should().BeNull();
+
+        (await _owner.Client.GetAsync("api/account")).EnsureSuccessStatusCode();
+
+        token.RevokedAt.Should().NotBeNull("an ended game must not keep a write token for the leader's whole Tracking account");
+        SenderToken row = (await RowAsync(_owner.Id, activeOnly: false))!;
+        (row.RevokedAt != null, row.Cipher, row.RevokeReason).Should().Be((true, "", "gameEnded"));
+        Seen("DELETE", "/auth/tokens/").Single().Authorization.Should().Be($"Bearer {Bearer(_owner)}");
+    }
+
+    [Fact]
+    public async Task A_side_marked_Ended_loses_the_senders_token_even_without_an_end_date()
+    {
+        FakeMinted token = await TokenForPlanEndingAsync(null, status: PlanStatus.Ended);
+        (await _owner.Client.GetAsync("api/account")).EnsureSuccessStatusCode();
+        token.RevokedAt.Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData("2026-12-05", null)]                       // the end day itself is still a game day
+    [InlineData("2026-12-20", null)]                       // later
+    [InlineData(null, null)]                               // no end date
+    public async Task A_game_that_has_not_ended_keeps_its_token_when_the_sender_signs_in(string? endsOn, string? zone)
+    {
+        FakeMinted token = await TokenForPlanEndingAsync(endsOn is null ? null : DateOnly.Parse(endsOn), zone);
+        (await _owner.Client.GetAsync("api/account")).EnsureSuccessStatusCode();
+        token.RevokedAt.Should().BeNull();
+        (await RowAsync(_owner.Id))!.RevokeRequestedAt.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("Pacific/Kiritimati", true)]    // UTC+14: 2026-12-05 18:00 UTC is already the 6th there
+    [InlineData("Pacific/Honolulu", false)]     // UTC-10: still the 5th, the end day
+    public async Task The_end_date_is_read_in_the_plans_own_time_zone(string zone, bool revoked)
+    {
+        FakeMinted token = await TokenForPlanEndingAsync(new DateOnly(2026, 12, 5), zone);
+        (await _owner.Client.GetAsync("api/account")).EnsureSuccessStatusCode();
+        (token.RevokedAt != null).Should().Be(revoked);
+    }
+
+    [Fact]
+    public async Task Only_the_senders_own_ended_token_is_revoked_when_somebody_else_signs_in()
+    {
+        FakeMinted token = await TokenForPlanEndingAsync(new DateOnly(2026, 12, 3));
+        Person other = await _f.NewCoLeaderAsync(_planId);
+        (await other.Client.GetAsync("api/account")).EnsureSuccessStatusCode();
+        token.RevokedAt.Should().BeNull("only the sender's own session can revoke their token");
+        (await RowAsync(_owner.Id))!.RevokeRequestedAt.Should().BeNull("another account's sign-in must not queue it either");
+    }
+
     [Fact]
     public async Task A_failed_revoke_stays_queued_and_is_tried_again_and_never_breaks_the_page()
     {
@@ -500,6 +573,65 @@ public class SenderTokenTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFi
             (await o2.Client.PostAsync($"api/plans/{p2}/send/token", null)).StatusCode.Should().Be(HttpStatusCode.Created);
         }
         finally { if (Directory.Exists(keys)) Directory.Delete(keys, true); }
+    }
+
+    // ── Health reports the key ring (#1267, M1c review B1) ───────────────────────────────────────
+    // Production had no key folder, so nobody could send, and the release still went green. The health
+    // check is what publish.sh waits on, so it must go red for each way the ring can be unusable.
+
+    private static async Task<(HttpStatusCode Code, string? Keys)> HealthAsync(PlanningApiFactory f)
+    {
+        HttpResponseMessage res = await f.ClientWith(null).GetAsync("api/health");
+        System.Text.Json.JsonElement body = await res.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        return (res.StatusCode, body.GetProperty("keys").GetString());
+    }
+
+    [Fact]
+    public async Task Health_is_red_when_production_requires_keys_and_there_is_no_folder()
+    {
+        using var strict = new PlanningApiFactory(pg.ConnectionString, new Dictionary<string, string?> { ["DataProtection:RequirePersistentKeys"] = "true" });
+        (HttpStatusCode code, string? keys) = await HealthAsync(strict);
+        keys.Should().Be("notPersisted");
+        code.Should().Be(HttpStatusCode.ServiceUnavailable, "publish.sh must roll back a release that cannot seal a token");
+    }
+
+    [Fact]
+    public async Task Health_is_green_with_a_writable_key_folder_and_red_when_the_folder_cannot_be_written()
+    {
+        string keys = Path.Combine(Path.GetTempPath(), "planning-test-keys-" + Guid.NewGuid().ToString("N"));
+        string blocker = Path.Combine(Path.GetTempPath(), "planning-test-keyblock-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            // Control first: the same deployment with a folder is healthy, so the red below is the folder.
+            using (var ok = new PlanningApiFactory(pg.ConnectionString, new Dictionary<string, string?> { ["DataProtection:RequirePersistentKeys"] = "true", ["DataProtection:KeysPath"] = keys }))
+            {
+                (HttpStatusCode code, string? state) = await HealthAsync(ok);
+                state.Should().Be("ok");
+                code.Should().Be(HttpStatusCode.OK);
+                Directory.GetFiles(keys, ".probe-*").Should().BeEmpty("the probe cleans up after itself");
+            }
+
+            // A folder that cannot be made: its parent is a file. This is the shape of a volume the container's user cannot write.
+            File.WriteAllText(blocker, "not a folder");
+            using var bad = new PlanningApiFactory(pg.ConnectionString, new Dictionary<string, string?> { ["DataProtection:RequirePersistentKeys"] = "true", ["DataProtection:KeysPath"] = Path.Combine(blocker, "keys") });
+            (HttpStatusCode badCode, string? badState) = await HealthAsync(bad);
+            badState.Should().Be("notWritable");
+            badCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        }
+        finally
+        {
+            if (Directory.Exists(keys)) Directory.Delete(keys, true);
+            if (File.Exists(blocker)) File.Delete(blocker);
+        }
+    }
+
+    [Fact]
+    public async Task Health_stays_green_in_development_where_keys_are_not_required()
+    {
+        using var dev = new PlanningApiFactory(pg.ConnectionString);
+        (HttpStatusCode code, string? keys) = await HealthAsync(dev);
+        keys.Should().Be("memory");
+        code.Should().Be(HttpStatusCode.OK);
     }
 
     [Fact]

@@ -117,33 +117,6 @@ describe('Join states on the page (#1006)', () => {
     expect(await screen.findByTestId('state-lapsed')).toBeInTheDocument()
   })
 
-  it('joins the waitlist of a full side from the card', async () => {
-    saveTokens({ accessToken: 'tok', refreshToken: 'r', expiresIn: 3600 })
-    const joined: string[] = []
-    let calls = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(
-      routeFetch({
-        'GET /plan/api/account': () => new Response(null, { status: 401 }),
-        [API]: () => json(VIEW),
-        'GET /plan/api/join/raven-kestrel-ridge/me': () => {
-          calls += 1
-          return json(calls === 1
-            ? { ...MINE, planId: null, status: 'none', sideIsFull: true }
-            : { ...MINE, status: 'Waitlisted', waitlistPosition: 1 })
-        },
-        'POST /plan/api/join/raven-kestrel-ridge': () => {
-          joined.push('join')
-          return json({ planId: 'p1', status: 'Waitlisted', alreadyOnTheList: false })
-        },
-      }),
-    )
-    renderAt(ROUTE)
-
-    await userEvent.click(await screen.findByTestId('join-waitlist'))
-    await waitFor(() => { expect(joined).toEqual(['join']) })
-    expect(await screen.findByTestId('waitlist-position')).toHaveTextContent('#1')
-  })
-
   it('shows the form when nobody is signed in', async () => {
     /* The control, and the common case: most people arriving from a Facebook post have no
      * account, so that call fails and must change nothing. */

@@ -25,4 +25,6 @@ public sealed class RosterImportRow
     [Name("email")] public string Email { get; set; } = null!;
     [Name("callsign")][Optional] public string? Callsign { get; set; }
     [Name("team")][Optional] public string? TeamAffiliation { get; set; }
+    /// <summary>K02's friends (#1089): a ticket export's "play with" column. Read by the auto-balance.</summary>
+    [Name("play with", "playwith", "play_with", "play-with")][Optional] public string? PlayWith { get; set; }
 }

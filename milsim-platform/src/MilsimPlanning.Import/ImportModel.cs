@@ -201,6 +201,16 @@ public sealed record ImportPreview
     /// <summary>True when there is nothing to import and the reason is in <see cref="FatalMessage"/>.</summary>
     public bool IsFatal => FatalMessage is not null;
 
+    /// <summary>
+    /// Names in this import that match an OPEN place already on the side (#1147, board C03d).
+    ///
+    /// <para>The library cannot fill this: it does not know the side. The API sets it after the
+    /// parse. A leader who pastes the same Going list twice sees these names and chooses "Skip
+    /// these" (the default) or "Add them anyway". The commit does not trust this list, which comes
+    /// back from the browser; it matches again against the roster as it is then.</para>
+    /// </summary>
+    public IReadOnlyList<string> AlreadyOnList { get; init; } = [];
+
     internal IReadOnlyList<IReadOnlyList<string>> RawRows { get; init; } = [];
     internal IReadOnlyList<string> RawHeaders { get; init; } = [];
 

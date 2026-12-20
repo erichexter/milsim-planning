@@ -84,7 +84,7 @@ export function ShareRow({ url, sideName, eventName, startsOn }: Props) {
           type="button"
           data-testid="share-facebook"
           onClick={() => void copyThis('facebook', post)}
-          className="rounded-full border border-link px-3 py-1.5 text-[13px] text-link hover:bg-raised"
+          className="inline-flex min-h-11 items-center rounded-full border border-link px-3 py-1.5 md:min-h-8 text-[13px] text-link hover:bg-raised"
         >
           {copied === 'facebook' ? 'Copied. Paste it in your group' : 'Facebook group'}
         </button>
@@ -92,7 +92,7 @@ export function ShareRow({ url, sideName, eventName, startsOn }: Props) {
           type="button"
           data-testid="share-text"
           onClick={() => void shareByText()}
-          className="rounded-full border border-link px-3 py-1.5 text-[13px] text-link hover:bg-raised"
+          className="inline-flex min-h-11 items-center rounded-full border border-link px-3 py-1.5 md:min-h-8 text-[13px] text-link hover:bg-raised"
         >
           Group text
         </button>
@@ -100,7 +100,7 @@ export function ShareRow({ url, sideName, eventName, startsOn }: Props) {
           type="button"
           data-testid="share-copy"
           onClick={() => void copyThis('link', url)}
-          className="rounded-full border border-line px-3 py-1.5 text-[13px] text-fg hover:bg-raised"
+          className="inline-flex min-h-11 items-center rounded-full border border-line px-3 py-1.5 md:min-h-8 text-[13px] text-fg hover:bg-raised"
         >
           {copied === 'link' ? 'Copied' : 'Copy link'}
         </button>
@@ -116,7 +116,7 @@ export function ShareRow({ url, sideName, eventName, startsOn }: Props) {
         rows={4}
         /* GROWS TO FIT. At phone width the post wraps to six lines and a four row box clipped the
            last one, which is the link: the one line a leader most needs to see before sending. */
-        className="field-sizing-content w-full rounded-md border border-line bg-raised px-3 py-2 font-mono text-[12px] text-muted"
+        className="field-sizing-content w-full rounded-chip border border-line bg-raised px-3 py-2 font-mono text-[12px] text-muted"
       />
       <p className="text-[13px] text-muted">
         Each player claims their name from your list, or joins as new.

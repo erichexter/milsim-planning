@@ -94,7 +94,7 @@ export function ApiTokensPage() {
             </div>
             <div className="mt-4 text-[13.5px] leading-relaxed text-muted">
               In your assistant, add a connector with this server address:
-              <code className="mt-1 block break-all rounded-[8px] border border-line bg-ink px-3 py-2 text-[13px] text-fg">{mcpUrl()}</code>
+              <code className="mt-1 block break-all rounded-control border border-line bg-ink px-3 py-2 text-[13px] text-fg">{mcpUrl()}</code>
               and send the token as <code className="text-fg">Authorization: Bearer</code>.
             </div>
             <Button type="button" variant="ghost" className="mt-4" onClick={() => setMade(null)}>
@@ -132,7 +132,7 @@ export function ApiTokensPage() {
 
         <h2 className="mb-0 mt-8 text-[17px] font-semibold">Your tokens</h2>
         {tokens.isError && <LoadError error={tokens.error} onRetry={() => tokens.refetch()} what="Your tokens did not load" />}
-        {tokens.isPending && <div className="skeleton mt-3 h-24 w-full rounded-[12px]" aria-label="Loading your tokens" />}
+        {tokens.isPending && <div className="skeleton mt-3 h-24 w-full rounded-card" aria-label="Loading your tokens" />}
         {tokens.data && tokens.data.length === 0 && (
           <p className="mt-2 text-[14px] text-muted">No tokens yet. No assistant can act as you.</p>
         )}
@@ -162,7 +162,7 @@ function ScopeChoice({ value, current, onChange, title, text }: {
   return (
     <label
       htmlFor={id}
-      className={cn('flex cursor-pointer items-start gap-3 rounded-[10px] border px-3.5 py-3', current === value ? 'border-link bg-raised' : 'border-line')}
+      className={cn('flex cursor-pointer items-start gap-3 rounded-note border px-3.5 py-3', current === value ? 'border-link bg-raised' : 'border-line')}
     >
       <input id={id} type="radio" name="scope" value={value} checked={current === value} onChange={() => onChange(value)} className="mt-1" />
       <span>

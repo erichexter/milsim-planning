@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Check, Circle, Clock, Flag, Hourglass, Info, ListOrdered, Map as MapIcon, Minus, QrCode, RotateCw, Shield, Smartphone, Users, X, XCircle, type LucideIcon } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { AlertTriangle, BookOpen, Check, Circle, Clock, Flag, Hourglass, Info, ListOrdered, Map as MapIcon, Minus, QrCode, RotateCw, Shield, Smartphone, Users, X, XCircle, type LucideIcon } from 'lucide-react'
 import { Button, Card, Note } from '@/components/ui'
+import { MarkTracker } from '@/components/MarkTracker'
 import { ApiError, del, get, post, put, type MergePreview, type OwnedGame, type SendCheck, type SendCheckRow, type SendJobView, type SendScheduleView, type SendStepView, type TrackingRunnersSetting, type TrackingRunnersView } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
@@ -12,10 +13,14 @@ const PREVIEW_ICON: Record<string, LucideIcon> = {
   coLeaders: Shield,
   roster: Users,
   map: MapIcon,
+  briefing: BookOpen,
   runners: Smartphone,
   firstOrder: ListOrdered,
   emails: QrCode,
 }
+
+/** Tracking's help page "Download the map before you go" (T7). Same origin, outside Planning's /plan basename. */
+const HELP_DOWNLOAD_MAP = '/airsoft/help/download-map'
 
 const STATE_ICON = {
   ok: { Icon: Check, className: 'text-ok', label: 'Ready' },
@@ -144,7 +149,7 @@ function SendCheckPage({ planId }: { planId: string }) {
                 const Icon = PREVIEW_ICON[p.key] ?? Info
                 return (
                   <li key={p.key} className="flex gap-3 border-t border-line py-3 first:border-t-0 first:pt-0">
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[8px] bg-raised text-fg">
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-control bg-raised text-fg">
                       <Icon size={18} aria-hidden />
                     </span>
                     <div>
@@ -213,7 +218,7 @@ function ConfirmSend({ planId, check, into, when, onClose }: { planId: string; c
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 px-4 py-10">
-      <div role="dialog" aria-modal="true" aria-labelledby="g02-title" className="w-full max-w-[640px] rounded-[14px] border border-line bg-panel p-6" data-testid="confirm-dialog">
+      <div role="dialog" aria-modal="true" aria-labelledby="g02-title" className="w-full max-w-[640px] rounded-dialog border border-line bg-panel p-6" data-testid="confirm-dialog">
         <div className="flex items-start justify-between gap-4">
           <h2 id="g02-title" className="m-0 text-[22px] font-bold">{later ? `Send ${side} on ${evening ?? 'the evening before'}?` : `Send ${side} now?`}</h2>
           <button type="button" onClick={onClose} aria-label="Close" className="text-muted hover:text-fg">
@@ -228,12 +233,17 @@ function ConfirmSend({ planId, check, into, when, onClose }: { planId: string; c
 
         <Note tone="info" className="mt-4">
           <strong>Players must download the map in Tracking.</strong> There is little signal at the field. BLUFOR Planning is online only; the offline map, roster and Event briefing live in BLUFOR Tracking.
+          {/* Tracking's help page (T7, #1060) sits beside Planning at the site root, not under the /plan basename,
+              so a plain <a> to an absolute path, not a router Link. The first order carries the same address. */}
+          <a href={HELP_DOWNLOAD_MAP} target="_blank" rel="noreferrer" className="mt-2 block font-semibold underline" data-testid="help-download-map">
+            Help page: download the map before you go
+          </a>
         </Note>
 
         <h3 className="m-0 mt-5 text-[16px] font-bold">Players get</h3>
         <ul className="m-0 mt-2 list-disc pl-5 text-[14.5px]">
           <li>Our email: App Store and Google Play links, sign in with this email</li>
-          <li>The first order in {side}&rsquo;s game: &ldquo;Download the event map before you drive out&rdquo;</li>
+          <li>The first order in {side}&rsquo;s game: &ldquo;Download the event map before you drive out&rdquo;, with a link to the help page</li>
         </ul>
         {later && (
           <label className="mt-3 flex items-start gap-3 text-[14.5px]">
@@ -320,7 +330,7 @@ function MergePanel({ planId, game }: { planId: string; game: OwnedGame }) {
         {open ? 'Hide the roster merge' : 'Preview the roster merge'}
       </button>
       {open && (
-        <div className="mt-2 rounded-lg border border-line p-3 text-[14px]" data-testid={`merge-${game.id}`} aria-live="polite">
+        <div className="mt-2 rounded-control border border-line p-3 text-[14px]" data-testid={`merge-${game.id}`} aria-live="polite">
           {merge.isLoading && <p className="m-0 text-muted">Reading the game in Tracking.</p>}
           {merge.isError && <p className="m-0 text-muted">The roster of that game could not be read. Try again in a moment.</p>}
           {m && (
@@ -358,6 +368,11 @@ function RunnersSetting({ planId, side }: { planId: string; side: string }) {
   const qc = useQueryClient()
   const [error, setError] = useState<string | null>(null)
   const runners = useQuery({ queryKey: ['send-runners', planId], queryFn: () => get<TrackingRunnersView>(`/plans/${planId}/send/tracking-runners`), enabled: !!planId })
+  const mark = useMutation({
+    mutationFn: (a: { id: string; isTracker: boolean }) => put<TrackingRunnersView>(`/plans/${planId}/send/trackers/${a.id}`, { isTracker: a.isTracker }),
+    onSuccess: async (view) => { setError(null); qc.setQueryData(['send-runners', planId], view); await qc.invalidateQueries({ queryKey: ['send-check', planId] }) },
+    onError: (e) => setError(e instanceof ApiError ? e.message : 'The mark did not save. Try again.'),
+  })
   async function choose(setting: TrackingRunnersSetting) {
     setError(null)
     try {
@@ -379,6 +394,21 @@ function RunnersSetting({ planId, side }: { planId: string; side: string }) {
         ))
       ) : (
         <div className="h-16" aria-busy="true" aria-label="Loading the setting" />
+      )}
+      {/* Before the send: the send mails each tracker the app links, so this is the time to name them (M1c review M8). */}
+      {runners.data?.coverage && runners.data.coverage.squads.some((q) => !q.covered) && (
+        <div className="mt-3" data-testid="runners-squads">
+          <p className="m-0 mb-1 text-[13px] text-muted">Squads with no tracker yet. Mark a player, and the send mails them the app links.</p>
+          <ul className="m-0 list-none p-0 text-[14px]">
+            {runners.data.coverage.squads.filter((q) => !q.covered).map((q) => (
+              <li key={q.squadId} className="flex flex-wrap items-center gap-2 border-l-[3px] border-warn py-1 pl-3">
+                <span className="font-semibold">{q.squad}</span>
+                <span className="text-muted">· {q.platoon}</span>
+                <MarkTracker q={q} busy={mark.isPending} onMark={(id, isTracker) => mark.mutate({ id, isTracker })} />
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {error && <p role="alert" className="mt-1 text-[13px] text-err" data-testid="runners-error">{error}</p>}
     </div>
@@ -440,12 +470,39 @@ function SendProgress({ planId, job }: { planId: string; job: SendJobView }) {
     }
   }
 
+  /* AN UPDATE IS NOT A FIRST SEND (#1290, M8). Its parts may already have moved players in Tracking, and no invite or
+   * first order is waiting, so "Players have not been told yet" is false for it. It also has a way out: drop it. */
+  const update = job.kind === 'update'
+  const partsIn = job.steps.filter((s) => s.state === 'done').length
+  async function drop() {
+    setError(null)
+    setBusy(true)
+    try {
+      await del(`/plans/${planId}/send/update`)
+      qc.setQueryData(['send-job', planId], null)
+      qc.invalidateQueries({ queryKey: ['send-changes', planId] })
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'The update was not dropped. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const emailsFailed = job.steps.some((s) => s.key === 'emails' && s.state === 'failed')
+  const someEmailed = emailsFailed && job.emailed > 0
+  const told = someEmailed ? `${job.emailed === 1 ? '1 player was' : `${job.emailed} players were`} emailed.` : 'Players have not been told yet.'
   const heading =
-    job.state === 'stopped' ? `${failed === 1 ? '1 part' : `${failed} parts`} did not arrive. Players have not been told yet.`
+    update && job.state === 'stopped' ? `${partsIn} of ${job.steps.length} parts are in. The rest is not sent.`
+    : update && job.state === 'done' ? `The changes are in ${side}'s game.`
+    : job.state === 'stopped' ? `${failed === 1 ? '1 part' : `${failed} parts`} did not arrive. ${told}`
     : job.state === 'done' ? `${side} is in BLUFOR Tracking.`
     : `Sending ${side} to BLUFOR Tracking…`
   const sub =
-    job.state === 'stopped'
+    update && job.state === 'stopped'
+      ? job.mine
+        ? 'Retry, or leave it. Parts that arrived stay in Tracking. Nothing is made twice.'
+        : `${job.senderName}'s update stopped. ${job.senderName} can retry it${job.canDrop ? ', or you can drop it' : ''}.`
+      : job.state === 'stopped'
       ? job.mine
         ? 'Retry the failed part. The invites and the first order go out when every part is in; no game is created twice.'
         : `${job.senderName}'s send stopped on a part that did not arrive. ${job.senderName} can retry it.`
@@ -460,7 +517,7 @@ function SendProgress({ planId, job }: { planId: string; job: SendJobView }) {
       <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_300px]">
         <Card className={cn('p-5 md:p-6', job.state === 'stopped' && 'border-warn')} data-testid="send-card" data-state={job.state}>
           <div className="flex gap-4">
-            <div className={cn('grid h-12 w-12 shrink-0 place-items-center rounded-[10px]', job.state === 'stopped' ? 'bg-warn-bg text-warn' : job.state === 'done' ? 'bg-ok-bg text-ok' : 'bg-raised text-link')}>
+            <div className={cn('grid h-12 w-12 shrink-0 place-items-center rounded-note', job.state === 'stopped' ? 'bg-warn-bg text-warn' : job.state === 'done' ? 'bg-ok-bg text-ok' : 'bg-raised text-link')}>
               {job.state === 'stopped' ? <AlertTriangle size={24} aria-hidden /> : job.state === 'done' ? <Check size={24} aria-hidden /> : <RotateCw size={24} className="animate-spin" aria-hidden />}
             </div>
             <div>
@@ -482,8 +539,15 @@ function SendProgress({ planId, job }: { planId: string; job: SendJobView }) {
                   <RotateCw size={16} aria-hidden /> Retry the failed part
                 </Button>
               )}
+              {job.canDrop && (
+                <Button variant="ghost" onClick={drop} disabled={busy} data-testid="drop-update">Drop this update</Button>
+              )}
               <span className="text-[13.5px] text-muted">
-                {job.canRetry ? 'Players have not seen anything yet, so they do not need to download again.' : 'Only the person who started the send can retry it, because it runs as them.'}
+                {!job.canRetry
+                  ? 'Only the person who started the send can retry it, because it runs as them.'
+                  : update ? 'Dropping it frees the send lock. The changes stay on the list.'
+                  : someEmailed ? 'A retry mails only the players who have no email yet. Nobody is mailed twice.'
+                  : 'Players have not seen anything yet, so they do not need to download again.'}
               </span>
             </div>
           )}
@@ -513,6 +577,34 @@ function SendProgress({ planId, job }: { planId: string; job: SendJobView }) {
  * Send now is for the sender only (the send runs as them) and is off while the send is on hold.
  */
 function ScheduledSend({ planId, job, schedule, side }: { planId: string; job: SendJobView; schedule: SendScheduleView; side: string }) {
+  return (
+    <main className="mx-auto w-full max-w-[1120px] px-4 pb-16 pt-6 md:px-6 md:pt-8" data-testid="send-scheduled">
+      <HoldBanner planId={planId} schedule={schedule} className="mb-5" />
+      <h1 className="m-0 text-[28px] font-bold leading-tight md:text-[32px]">{side}</h1>
+      <ScheduledSendCard planId={planId} job={job} schedule={schedule} side={side} />
+    </main>
+  )
+}
+
+/** G02b's "on hold" banner. The board puts it on top of the page; the Overview shows it too (#1369). Nothing while the send only waits. */
+export function HoldBanner({ planId, schedule, className }: { planId: string; schedule: SendScheduleView; className?: string }) {
+  if (schedule.holdReason === null) return null
+  const needsSender = schedule.holdRow === 'sender'
+  return (
+    <div className={cn('flex items-center gap-3 rounded-note border border-warn bg-warn-bg px-4 py-3 text-[14.5px]', className)} role="status" data-testid="hold-banner">
+      <Hourglass size={18} className="shrink-0 text-warn" aria-hidden />
+      <span className="flex-1 font-semibold">On hold: {schedule.holdReason}</span>
+      {!needsSender && schedule.holdRow && (
+        <Link to={`/plans/${planId}/${schedule.holdRow === 'tileTest' ? 'map' : 'send'}`} className="rounded-control bg-link px-4 py-1.5 text-[14px] font-bold text-ink no-underline">
+          Fix it
+        </Link>
+      )}
+    </div>
+  )
+}
+
+/** G02b's "Sending … to BLUFOR Tracking" card: the time, the hold, and Change time, Send now and Cancel sending. The send page and the Overview (#1369) both show it. */
+export function ScheduledSendCard({ planId, job, schedule, side }: { planId: string; job: SendJobView; schedule: SendScheduleView; side: string }) {
   const qc = useQueryClient()
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -538,68 +630,53 @@ function ScheduledSend({ planId, job, schedule, side }: { planId: string; job: S
   }
 
   return (
-    <main className="mx-auto w-full max-w-[1120px] px-4 pb-16 pt-6 md:px-6 md:pt-8" data-testid="send-scheduled">
+    <Card className="mt-5 max-w-[640px] p-5 md:p-6" data-testid="send-card" data-state={held ? 'hold' : 'scheduled'}>
+      <h2 className="m-0 text-[18px] font-bold">Sending {side} to BLUFOR Tracking</h2>
+      <p className="m-0 mt-2 text-[15px]" data-testid="scheduled-line">
+        {schedule.dueLabel}{zone ? ` (${zone} time)` : ''} · scheduled by {schedule.scheduledBy}
+        {schedule.followsDate ? '. The time moves with the event date.' : ''}
+      </p>
+      <p className="m-0 mt-2 text-[13.5px] text-muted">Until then your edits go in automatically; nothing needs to be sent twice.</p>
+      {schedule.remindPlayers && <p className="m-0 mt-2 text-[13.5px] text-muted">A reminder to download the map goes to players at 20:00 the night before.</p>}
+
       {held && (
-        <div className="mb-5 flex items-center gap-3 rounded-[10px] border border-warn bg-warn-bg px-4 py-3 text-[14.5px]" role="status" data-testid="hold-banner">
-          <Hourglass size={18} className="shrink-0 text-warn" aria-hidden />
-          <span className="flex-1 font-semibold">On hold: {schedule.holdReason}</span>
-          {!needsSender && schedule.holdRow && (
-            <Link to={`/plans/${planId}/${schedule.holdRow === 'tileTest' ? 'map' : 'send'}`} className="rounded-[8px] bg-link px-4 py-1.5 text-[14px] font-bold text-ink no-underline">
-              Fix it
-            </Link>
-          )}
+        <div className="mt-4 rounded-note border border-err bg-err-bg p-3.5 text-[14px]" data-testid="hold-detail">
+          <div className="font-semibold">{needsSender ? 'The send needs its sender' : 'A required check failed'}</div>
+          <div className="mt-1 text-muted">{needsSender ? 'It runs with the sender’s own Tracking access. The sender confirms below.' : 'The send goes on by itself when the check passes again. We emailed the sender.'}</div>
         </div>
       )}
-      <h1 className="m-0 text-[28px] font-bold leading-tight md:text-[32px]">{side}</h1>
 
-      <Card className="mt-5 max-w-[640px] p-5 md:p-6" data-testid="send-card" data-state={held ? 'hold' : 'scheduled'}>
-        <h2 className="m-0 text-[18px] font-bold">Sending {side} to BLUFOR Tracking</h2>
-        <p className="m-0 mt-2 text-[15px]" data-testid="scheduled-line">
-          {schedule.dueLabel}{zone ? ` (${zone} time)` : ''} · scheduled by {schedule.scheduledBy}
-          {schedule.followsDate ? '. The time moves with the event date.' : ''}
-        </p>
-        <p className="m-0 mt-2 text-[13.5px] text-muted">Until then your edits go in automatically; nothing needs to be sent twice.</p>
-        {schedule.remindPlayers && <p className="m-0 mt-2 text-[13.5px] text-muted">A reminder to download the map goes to players at 20:00 the night before.</p>}
-
-        {held && (
-          <div className="mt-4 rounded-[10px] border border-err bg-err-bg p-3.5 text-[14px]" data-testid="hold-detail">
-            <div className="font-semibold">{needsSender ? 'The send needs its sender' : 'A required check failed'}</div>
-            <div className="mt-1 text-muted">{needsSender ? 'It runs with the sender’s own Tracking access. The sender confirms below.' : 'The send goes on by itself when the check passes again. We emailed the sender.'}</div>
-          </div>
-        )}
-
-        {editing && (
-          <div className="mt-4 flex flex-wrap items-end gap-3" data-testid="time-editor">
-            <label className="text-[13.5px]">
-              <span className="mb-1 block text-muted">New time (plan clock)</span>
-              <input type="datetime-local" value={picked} onChange={(e) => setPicked(e.target.value)} className="h-10 rounded-[8px] border border-control bg-ink px-3 text-[15px] text-fg" data-testid="time-input" />
-            </label>
-            <Button disabled={busy || !picked} onClick={() => act(() => put<SendJobView>(`/plans/${planId}/send/schedule`, { when: picked }), 'The time did not change.')} data-testid="time-save">Save time</Button>
-            <Button variant="ghost" disabled={busy} onClick={() => act(() => put<SendJobView>(`/plans/${planId}/send/schedule`, { when: 'evening' }), 'The time did not change.')}>The evening before</Button>
-          </div>
-        )}
-
-        <div className="mt-5 flex flex-wrap gap-3">
-          {needsSender && job.mine && (
-            <Button disabled={busy} onClick={() => act(() => post<SendJobView>(`/plans/${planId}/send/schedule/confirm-sender`), 'The send did not change hands.')} data-testid="confirm-sender">
-              Send as me
-            </Button>
-          )}
-          <Button variant="ghost" onClick={() => setEditing((e) => !e)} data-testid="change-time">Change time</Button>
-          <Button
-            variant="ghost"
-            disabled={busy || held || !job.mine}
-            title={!job.mine ? `Only ${job.senderName} can send this now, because it runs as them.` : held ? 'The send is on hold.' : undefined}
-            onClick={() => act(() => post<SendJobView>(`/plans/${planId}/send/schedule/send-now`), 'The send did not start.')}
-            data-testid="send-now"
-          >
-            Send now
-          </Button>
-          <Button variant="danger" disabled={busy} onClick={() => act(async () => { await del(`/plans/${planId}/send/schedule`) }, 'The send was not cancelled.')} data-testid="cancel-send">Cancel sending</Button>
+      {editing && (
+        <div className="mt-4 flex flex-wrap items-end gap-3" data-testid="time-editor">
+          <label className="text-[13.5px]">
+            <span className="mb-1 block text-muted">New time (plan clock)</span>
+            <input type="datetime-local" value={picked} onChange={(e) => setPicked(e.target.value)} className="h-10 rounded-control border border-control bg-ink px-3 text-[15px] text-fg" data-testid="time-input" />
+          </label>
+          <Button disabled={busy || !picked} onClick={() => act(() => put<SendJobView>(`/plans/${planId}/send/schedule`, { when: picked }), 'The time did not change.')} data-testid="time-save">Save time</Button>
+          <Button variant="ghost" disabled={busy} onClick={() => act(() => put<SendJobView>(`/plans/${planId}/send/schedule`, { when: 'evening' }), 'The time did not change.')}>The evening before</Button>
         </div>
-        {error && <Note tone="error" className="mt-4">{error}</Note>}
-      </Card>
-    </main>
+      )}
+
+      <div className="mt-5 flex flex-wrap gap-3">
+        {needsSender && job.mine && (
+          <Button disabled={busy} onClick={() => act(() => post<SendJobView>(`/plans/${planId}/send/schedule/confirm-sender`), 'The send did not change hands.')} data-testid="confirm-sender">
+            Send as me
+          </Button>
+        )}
+        <Button variant="ghost" onClick={() => setEditing((e) => !e)} data-testid="change-time">Change time</Button>
+        <Button
+          variant="ghost"
+          disabled={busy || held || !job.mine}
+          title={!job.mine ? `Only ${job.senderName} can send this now, because it runs as them.` : held ? 'The send is on hold.' : undefined}
+          onClick={() => act(() => post<SendJobView>(`/plans/${planId}/send/schedule/send-now`), 'The send did not start.')}
+          data-testid="send-now"
+        >
+          Send now
+        </Button>
+        <Button variant="danger" disabled={busy} onClick={() => act(async () => { await del(`/plans/${planId}/send/schedule`) }, 'The send was not cancelled.')} data-testid="cancel-send">Cancel sending</Button>
+      </div>
+      {error && <Note tone="error" className="mt-4">{error}</Note>}
+    </Card>
   )
 }
 

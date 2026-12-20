@@ -58,6 +58,10 @@ public class TrackingApiClientTests
             async api => { var r = await api.GetRosterAsync(Token, Game, default); r.Should().ContainSingle().Which.Callsign.Should().Be("BARON"); }),
         new(nameof(ITrackingApi.RevokeMemberAsync), $"POST events/{EventId}/members/4/revoke", 200, Revoked, Fields("reason"),
             async api => { var r = await api.RevokeMemberAsync(Token, Game, 4, "Left the side", default); r.WireId.Should().Be(4); r.Reason.Should().Be("Left the side"); }),
+        new(nameof(ITrackingApi.UnrevokeMemberAsync), $"POST events/{EventId}/members/4/unrevoke", 200, "{}", null,
+            api => api.UnrevokeMemberAsync(Token, Game, 4, default)),
+        new(nameof(ITrackingApi.SetMemberRoleAsync), $"PUT events/{EventId}/members/4/role", 200, "{}", Fields("role"),
+            api => api.SetMemberRoleAsync(Token, Game, 4, "SquadLeader", default), Meta: MetaWithMembersRole),
         new(nameof(ITrackingApi.GetAoConfigAsync), $"GET events/{EventId}/ao-config", 200, AoConfig, null,
             async api => { var r = await api.GetAoConfigAsync(Token, Game, default); r.Boundary!.Value.GetProperty("type").GetString().Should().Be("Polygon"); r.Grid.CellMeters.Should().Be(100); }),
         new(nameof(ITrackingApi.SetBoundaryAsync), $"PUT events/{EventId}/boundary", 200, AoConfig, Fields("type", "coordinates"),
@@ -88,9 +92,9 @@ public class TrackingApiClientTests
                 r.Should().ContainSingle(); r[0].Uses.Should().Be(22); r[0].MaxUses.Should().Be(300); r[0].Hint.Should().Be("…92XM"); r[0].Usable.Should().BeTrue(); }),
         new(nameof(ITrackingApi.RevokeJoinCodeAsync), "DELETE join-codes/5e1f6a52-4a9e-4d1d-9a3e-0c6f1f0a4004", 204, null, null,
             api => api.RevokeJoinCodeAsync(Token, Guid.Parse("5e1f6a52-4a9e-4d1d-9a3e-0c6f1f0a4004"), default)),
-        new(nameof(ITrackingApi.PutBriefingAsync), $"PUT events/{EventId}/briefing", 200, BriefingVersion, Fields("sections", "fileIds"),
+        new(nameof(ITrackingApi.PutBriefingAsync), $"PUT events/{EventId}/briefing", 200, BriefingVersion, Fields("sections", "files"),
             async api => { var r = await api.PutBriefingAsync(Token, Game, [new("Situation", "Hold the ridge.", "all")], [], default); r.Version.Should().Be(1); }, Meta: MetaWithBriefing),
-        new(nameof(ITrackingApi.UploadBriefingFileAsync), $"POST events/{EventId}/briefing/files", 201, BriefingFile, null,
+        new(nameof(ITrackingApi.UploadBriefingFileAsync), $"POST events/{EventId}/briefing/files", 200, BriefingFile, null,
             async api => { var r = await api.UploadBriefingFileAsync(Token, Game, "map.pdf", "application/pdf", [1, 2, 3, 4], default); r.Name.Should().Be("map.pdf"); r.Sha256.Should().Be("abc123"); }, Meta: MetaWithBriefing),
         new(nameof(ITrackingApi.CreateApiTokenAsync), "POST auth/tokens", 201, ApiTokenMade, Fields("name", "scope"),
             async api => { var r = await api.CreateApiTokenAsync(Token, "BLUFOR Planning: Task Force Raven · OP: KESTREL RIDGE", "write", default);
@@ -134,6 +138,24 @@ public class TrackingApiClientTests
         string[] methods = typeof(ITrackingApi).GetMethods(BindingFlags.Public | BindingFlags.Instance).Select(m => m.Name).OrderBy(n => n).ToArray();
         methods.Length.Should().BeGreaterThan(20, "the interface was read, not empty");
         CaseList.Select(c => c.Name).OrderBy(n => n).Should().Equal(methods);
+    }
+
+    [Fact]
+    public async Task A_role_change_on_a_Tracking_without_the_route_is_refused_before_it_is_sent_and_a_bad_role_sends_nothing()
+    {
+        // No members.role in /meta: the refusal is "not supported", and the PUT is never made.
+        var old = new FakeTrackingApiServer().On("GET meta", 200, MetaWithRename);
+        (TrackingApiClient client, _) = old.Client();
+        await FluentActions.Awaiting(() => client.SetMemberRoleAsync(Token, Game, 4, "SquadLeader", default)).Should().ThrowAsync<TrackingFeatureMissingException>();
+        old.Requests.Should().NotContain(r => r.Method == "PUT");
+
+        // Control: with the feature listed the same call goes out.
+        var current = new FakeTrackingApiServer().On("GET meta", 200, MetaWithMembersRole).On($"PUT events/{EventId}/members/4/role", 200, "{}");
+        (TrackingApiClient ok, _) = current.Client();
+        await ok.SetMemberRoleAsync(Token, Game, 4, "SquadLeader", default);
+        current.Requests.Should().Contain(r => r.Method == "PUT");
+
+        (await CapAsync(new FakeTrackingApiServer(), api => api.SetMemberRoleAsync(Token, Game, 4, "General", default))).Violations.Should().ContainSingle().Which.Field.Should().Be("role");
     }
 
     // ── The caps: caught before anything is sent ───────────────────────────────────────────────

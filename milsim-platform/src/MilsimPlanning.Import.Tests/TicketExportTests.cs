@@ -172,6 +172,36 @@ public class TicketExportTests
         preview.Summary.AfterSideFilter.Should().Be(164);
     }
 
+    [Theory]
+    [InlineData("BLUFOR", 164)]
+    [InlineData("Blue Force", 164)]
+    [InlineData("OPFOR", 136)]
+    [InlineData(null, 0)]
+    public void A_known_side_in_the_synonyms_selects_that_side(string? playsAs, int expected)
+    {
+        // #1374: the filter is the side's own short name, which the Team column never says. The side's
+        // known side comes in as a synonym, in any of its spellings.
+        using var stream = Fixtures.Open("kestrel-ridge-tickets.csv");
+        var opts = new ImportOptions
+        {
+            SideFilter = "WAS",
+            SideSynonyms = new[] { "Wolf Acceptance Side", "WAS", playsAs }.OfType<string>().ToList(),
+        };
+        var preview = ImportEngine.Parse(stream, "kestrel-ridge-tickets.csv", opts);
+
+        preview.Summary.SourceRowCount.Should().Be(300);
+        preview.Summary.AfterSideFilter.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("Task Force Raven", null)]
+    [InlineData("blue force", "BLUFOR")]
+    [InlineData("Red Team", "OPFOR")]
+    [InlineData("Militia", "GREEN")]
+    [InlineData(null, null)]
+    public void Known_side_of_a_name(string? name, string? expected) =>
+        MilsimPlanning.Import.Rules.SideMatcher.KnownSideOf(name).Should().Be(expected);
+
     [Fact]
     public void The_same_data_as_a_real_xlsx_gives_the_same_answer()
     {

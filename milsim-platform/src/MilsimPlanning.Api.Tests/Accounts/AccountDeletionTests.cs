@@ -101,6 +101,51 @@ public class AccountDeletionTests(PostgreSqlFixture pg) : IClassFixture<PostgreS
     }
 
     [Fact]
+    public async Task A_roster_row_on_another_leaders_plan_keeps_the_typed_name_and_loses_the_email_and_link()
+    {
+        (Person owner, Guid planId) = await _f.NewPlanAsync();
+        (Person player, Guid rowId) = await _f.NewPlayerAsync(planId, name: "Dana Ruiz");
+        (Person stays, Guid stayRowId) = await _f.NewPlayerAsync(planId, name: "Sam Okoye");
+
+        // Controls: the row holds the email and the link before the delete, and a second person's row exists.
+        EventPlayer before = await _f.RowAsync(rowId);
+        before.Email.Should().NotBeNull();
+        before.AccountId.Should().Be(player.Id);
+
+        (await player.Client.DeleteAsync("api/account")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        EventPlayer row = await _f.RowAsync(rowId);
+        row.Name.Should().Be("Dana Ruiz", "the leader typed this name and keeps it");
+        row.Email.Should().BeNull("the email identifies the person");
+        row.AccountId.Should().BeNull();
+        (await _f.DbAsync(db => db.EventPlayers.AnyAsync(p => p.Id == rowId))).Should().BeTrue("the row stays on the plan");
+
+        // Another person's row is not touched.
+        EventPlayer other = await _f.RowAsync(stayRowId);
+        other.Email.Should().NotBeNull();
+        other.AccountId.Should().Be(stays.Id);
+    }
+
+    [Fact]
+    public async Task Deletion_removes_the_MCP_call_records_for_the_account_on_any_plan()
+    {
+        (Person owner, Guid planId) = await _f.NewPlanAsync();
+        (Person player, _) = await _f.NewPlayerAsync(planId, name: "Dana Ruiz");
+        await _f.DbAsync(async db =>
+        {
+            foreach ((Guid acct, Guid? plan) in new (Guid, Guid?)[] { (player.Id, planId), (player.Id, null), (owner.Id, planId) })
+                db.McpToolCalls.Add(new McpToolCall { Id = Guid.NewGuid(), AccountId = acct, FactionPlanId = plan, Tool = "whoami", Via = "AI assistant (test)", Ok = true, At = DateTimeOffset.UtcNow });
+            await db.SaveChangesAsync();
+            return 0;
+        });
+
+        (await player.Client.DeleteAsync("api/account")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        (await _f.DbAsync(db => db.McpToolCalls.CountAsync(c => c.AccountId == player.Id))).Should().Be(0);
+        (await _f.DbAsync(db => db.McpToolCalls.CountAsync(c => c.AccountId == owner.Id))).Should().Be(1, "another account's records stay");
+    }
+
+    [Fact]
     public async Task Deletion_revokes_every_AI_assistant_token_and_the_next_call_gets_401()
     {
         Person me = await _f.PersonAsync();

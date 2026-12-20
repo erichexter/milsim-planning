@@ -25,7 +25,7 @@ public class SendCheckTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
     private Person _owner = null!;
     private Guid _planId;
 
-    private static readonly string[] RequiredKeys = ["ao", "facts", "coLeaders", "tileTest", "pack", "callsigns", "names", "walkUp"];
+    private static readonly string[] RequiredKeys = ["ao", "facts", "coLeaders", "tileTest", "pack", "callsigns", "names", "walkUp", "storeLinks"];
 
     private const string Square = """{"type":"Polygon","coordinates":[[[-97.753,30.247],[-97.744,30.2462],[-97.7448,30.253],[-97.753,30.247]]]}""";
 
@@ -35,7 +35,7 @@ public class SendCheckTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
         (_owner, _planId) = await _f.NewPlanAsync();
     }
 
-    public async Task DisposeAsync() => await _f.DisposeAsync();
+    public async Task DisposeAsync() => await SendFixture.DisposeSettledAsync(_f);
 
     private string Route(string path) => $"api/plans/{_planId}/{path}";
 
@@ -95,7 +95,7 @@ public class SendCheckTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
     // ── The control, and the shape ───────────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task A_ready_side_passes_all_eight_required_rows_and_may_send()
+    public async Task A_ready_side_passes_all_nine_required_rows_and_may_send()
     {
         await ReadyAsync();
         JsonElement check = await CheckAsync();
@@ -106,7 +106,7 @@ public class SendCheckTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
         check.GetProperty("recommended").GetArrayLength().Should().Be(0);
         JsonElement readiness = check.GetProperty("readiness");
         (readiness.GetProperty("requiredTotal").GetInt32(), readiness.GetProperty("requiredReady").GetInt32(), readiness.GetProperty("toLookAt").GetInt32(), readiness.GetProperty("text").GetString())
-            .Should().Be((8, 8, 0, "Ready"));
+            .Should().Be((9, 9, 0, "Ready"));
 
         // The board's own words.
         RowOf(check, "facts").GetProperty("detail").GetString().Should().Be("Sat Dec 12, 09:00 – Sun Dec 13, 13:00, Central");
@@ -179,7 +179,7 @@ public class SendCheckTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
         State(check, "pack").Should().Be("warn");
         check.GetProperty("canSend").GetBoolean().Should().BeTrue("Tracking warns a large pack; it does not refuse one");
         JsonElement r = check.GetProperty("readiness");
-        (r.GetProperty("requiredReady").GetInt32(), r.GetProperty("toLookAt").GetInt32(), r.GetProperty("text").GetString()).Should().Be((8, 1, "Ready · 1 to look at"));
+        (r.GetProperty("requiredReady").GetInt32(), r.GetProperty("toLookAt").GetInt32(), r.GetProperty("text").GetString()).Should().Be((9, 1, "Ready · 1 to look at"));
     }
 
     // ── Callsigns ────────────────────────────────────────────────────────────────────────────────
@@ -325,7 +325,7 @@ public class SendCheckTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
         JsonElement check = await CheckAsync();
         JsonElement row = RowOf(check, "unconfirmed");
         row.GetProperty("title").GetString().Should().Be("2 emails not confirmed");
-        row.GetProperty("detail").GetString().Should().Be("Sent as players with no role until they confirm.");
+        row.GetProperty("detail").GetString().Should().Be("Sent as players with no role, and we send them no email, until they confirm.");
         row.GetProperty("items").EnumerateArray().Select(i => i.GetString()).Should().BeEquivalentTo("VIPER", "MAKO");
         row.GetProperty("state").GetString().Should().Be("warn");
         check.GetProperty("canSend").GetBoolean().Should().BeTrue("an unconfirmed email is sent with no role; it does not block");
@@ -379,6 +379,37 @@ public class SendCheckTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
         JsonElement check = await CheckAsync();
         check.GetProperty("recommended").GetArrayLength().Should().Be(0, check.GetProperty("recommended").ToString());
         check.GetProperty("readiness").GetProperty("text").GetString().Should().Be("Ready");
+    }
+
+    // ── The store links (#1274) ──────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Before this row, a server with no store links answered canSend true. The send then built the whole
+    /// game in Tracking and stopped on the last part. The control is a side that is otherwise ready: with
+    /// both good links (the other tests) every row is ok, so only this row can be the cause.
+    /// </summary>
+    [Theory]
+    [InlineData("", "")]                                              // neither set
+    [InlineData("https://apps.example.invalid/blufor", "")]           // one of two
+    [InlineData("", "https://play.example.invalid/blufor")]
+    [InlineData("http://apps.example.invalid/blufor", "https://play.example.invalid/blufor")]   // not https
+    [InlineData("not a link", "https://play.example.invalid/blufor")]
+    public async Task A_missing_or_unsafe_store_link_blocks_the_send_and_nothing_is_built(string apple, string play)
+    {
+        await SendFixture.DisposeSettledAsync(_f);
+        _f = new PlanningApiFactory(pg.ConnectionString, new Dictionary<string, string?> { ["Send:Enabled"] = "true", ["Send:AppStoreUrl"] = apple, ["Send:PlayStoreUrl"] = play });
+        var game = new FakeTrackingGame();
+        _f.TrackingApi.Game = game;
+        (_owner, _planId) = await _f.NewPlanAsync();
+        await ReadyAsync();
+
+        JsonElement check = await CheckAsync();
+        OnlyThisFails(check, "storeLinks");
+        RowOf(check, "storeLinks").GetProperty("detail").GetString().Should().Contain("Tell support");
+
+        HttpResponseMessage send = await _owner.Client.PostAsJsonAsync(Route("send"), new { });
+        send.StatusCode.Should().Be(HttpStatusCode.Conflict, "the start is refused, so no game is made first");
+        game.GameIds().Should().BeEmpty();
     }
 
     // ── One wording ──────────────────────────────────────────────────────────────────────────────
@@ -471,16 +502,50 @@ public class SendCheckTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
         JsonElement check = await CheckAsync();
         JsonElement[] preview = check.GetProperty("preview").EnumerateArray().ToArray();
 
-        preview.Select(p => p.GetProperty("key").GetString()).Should().Equal("game", "start", "coLeaders", "roster", "map", "runners", "firstOrder", "emails");
+        preview.Select(p => p.GetProperty("key").GetString()).Should().Equal("game", "start", "coLeaders", "roster", "map", "briefing", "runners", "firstOrder", "emails");
         string Detail(string key) => preview.Single(p => p.GetProperty("key").GetString() == key).GetProperty("detail").GetString()!;
         preview[0].GetProperty("title").GetString().Should().Be("1 game: OP: KESTREL RIDGE · Raven");
         Detail("game").Should().Contain("Only Raven (Task Force Raven): OPFOR is not in it");
         Detail("start").Should().Be("Sat Dec 12, 09:00. The end time and the time zone stay in Planning.");
         Detail("roster").Should().Be("Raven's platoons and squads; 1 player with callsign and unit. Leader roles only for confirmed emails.");
         Detail("firstOrder").Should().Contain("Download the event map before you drive out.");
+        Detail("firstOrder").Should().Contain("link to the help page");
         Detail("emails").Should().Contain("until Sun Dec 13, 09:00");
-        // No briefing line (nothing marks a section "in Tracking" yet) and no "no BLUFOR account" row (Tracking owns accounts).
-        check.GetRawText().Should().NotContainEquivalentOf("briefing").And.NotContainEquivalentOf("no BLUFOR account");
+        // No section is marked, so the briefing row says nothing is sent. No "no BLUFOR account" row (Tracking owns accounts).
+        Detail("briefing").Should().Be("Nothing: no section is marked \"In the Event briefing\".");
+        check.GetRawText().Should().NotContainEquivalentOf("no BLUFOR account");
+    }
+
+    /// <summary>
+    /// REVIEW-M1C m12: since #1249 the first send carries the Event briefing, so G01 must list it. The row counts
+    /// the sections the send job reads: marked, published, never "co-leaders only". Each section below tests one
+    /// part of that filter; drop one condition from the query and the count goes wrong.
+    /// </summary>
+    [Fact]
+    public async Task The_preview_lists_the_Event_briefing_the_first_send_carries()
+    {
+        await ReadyAsync();
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        await _f.DbAsync(async db =>
+        {
+            Guid everyone = Guid.NewGuid();
+            db.InfoSections.AddRange(
+                new InfoSection { Id = everyone, FactionPlanId = _planId, Title = "Schedule", PublishedTitle = "Schedule", PublishedBodyMarkdown = "Gate 06:30", PublishedAt = now, InTracking = true, Order = 1 },
+                new InfoSection { Id = Guid.NewGuid(), FactionPlanId = _planId, Title = "Leaders", PublishedTitle = "Leaders", PublishedBodyMarkdown = "x", PublishedAt = now, Audience = BriefingAudience.Leaders, PublishedAudience = BriefingAudience.Leaders, InTracking = true, Order = 2 },
+                // Not sent: co-leaders only, not marked, and not published.
+                new InfoSection { Id = Guid.NewGuid(), FactionPlanId = _planId, Title = "Co", PublishedTitle = "Co", PublishedBodyMarkdown = "x", PublishedAt = now, Audience = BriefingAudience.CoLeaders, PublishedAudience = BriefingAudience.CoLeaders, InTracking = true, Order = 3 },
+                new InfoSection { Id = Guid.NewGuid(), FactionPlanId = _planId, Title = "Planning only", PublishedTitle = "Planning only", PublishedBodyMarkdown = "x", PublishedAt = now, InTracking = false, Order = 4 },
+                new InfoSection { Id = Guid.NewGuid(), FactionPlanId = _planId, Title = "Draft", InTracking = true, Order = 5 });
+            db.InfoSectionAttachments.Add(new InfoSectionAttachment { Id = Guid.NewGuid(), InfoSectionId = everyone, FriendlyName = "map.pdf", ContentType = "application/pdf", R2Key = "k", FileSizeBytes = 1 });
+            await db.SaveChangesAsync();
+            return 0;
+        });
+
+        JsonElement preview = (await CheckAsync()).GetProperty("preview");
+        JsonElement row = preview.EnumerateArray().Single(p => p.GetProperty("key").GetString() == "briefing");
+        row.GetProperty("title").GetString().Should().Be("Event briefing");
+        row.GetProperty("detail").GetString().Should().Be(
+            "2 sections: 1 for everyone, 1 for leaders only. 1 file from the sections for everyone. 1 marked section not published, so not sent.");
     }
 
     [Fact]

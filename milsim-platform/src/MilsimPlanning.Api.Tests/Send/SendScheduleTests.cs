@@ -52,7 +52,7 @@ public class SendScheduleTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlF
     public async Task DisposeAsync()
     {
         await _f.DbAsync(async db => await db.SendJobs.Where(j => j.State == SendJobState.Scheduled).ExecuteDeleteAsync());
-        await _f.DisposeAsync();
+        await SendFixture.DisposeSettledAsync(_f);
     }
 
     private string Route(string path = "") => $"api/plans/{_planId}/send{path}";
@@ -410,6 +410,25 @@ public class SendScheduleTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlF
         await _f.Email.WaitForAsync(m => m.To == _side.Dana.Email && m.Subject.Contains("download the map"));
         List<string> to = _f.Email.Sent.Where(m => m.Subject.Contains("download the map")).Select(m => m.To).ToList();
         to.Should().ContainSingle("Dana is the only confirmed player; the reminder goes once").Which.Should().Be(_side.Dana.Email);
+    }
+
+    [Fact]
+    public async Task No_reminder_goes_for_a_side_that_was_withdrawn_in_between()
+    {
+        await ScheduleAsync(new { when = "evening", remindPlayers = true });
+        ClockTo(EveningOfDec11);
+        await TickAsync();
+        (await WaitAsync("done", "stopped")).GetProperty("state").GetString().Should().Be("done");
+
+        // The leader withdraws the side. (Review M1d M2, #1289.)
+        string side = await _f.DbAsync(db => db.FactionPlans.Where(p => p.Id == _planId).Select(p => p.ShortName ?? p.SideName).SingleAsync());
+        (await _owner.Client.PostAsJsonAsync($"api/plans/{_planId}/withdraw", new { confirmName = side })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        ClockTo(ReminderTime);
+        await TickAsync(); await TickAsync();
+        await Task.Delay(500);
+        _f.Email.Sent.Should().NotContain(m => m.Subject.Contains("download the map"), "the game ended; a map reminder after that is wrong");
+        (await _f.DbAsync(db => db.SendLog.CountAsync(l => l.Text.Contains("map reminder sent") && db.SendJobs.Any(j => j.Id == l.SendJobId && j.FactionPlanId == _planId)))).Should().Be(0);
     }
 
     [Fact]

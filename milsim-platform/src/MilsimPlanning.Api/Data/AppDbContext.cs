@@ -15,6 +15,9 @@ public class AppDbContext : DbContext
     public DbSet<EmailConfirmationCode> EmailConfirmationCodes => Set<EmailConfirmationCode>();
     public DbSet<FactionPlan> FactionPlans => Set<FactionPlan>();
     public DbSet<FactionStaff> FactionStaff => Set<FactionStaff>();
+    public DbSet<Field> Fields => Set<Field>();
+    public DbSet<FieldStaff> FieldStaff => Set<FieldStaff>();
+    public DbSet<FieldEvent> FieldEvents => Set<FieldEvent>();
     public DbSet<StaffInvite> StaffInvites => Set<StaffInvite>();
     public DbSet<TakeoverRequest> TakeoverRequests => Set<TakeoverRequest>();
     public DbSet<PlanActivity> PlanActivities => Set<PlanActivity>();
@@ -112,6 +115,43 @@ public class AppDbContext : DbContext
             e.HasOne(s => s.FactionPlan).WithMany(p => p.Staff).HasForeignKey(s => s.FactionPlanId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(s => s.Account).WithMany().HasForeignKey(s => s.AccountId).OnDelete(DeleteBehavior.Restrict);
         });
+
+        // ── The field (path B, #1087) ────────────────────────────────────────
+        builder.Entity<Field>(e =>
+        {
+            e.Property(f => f.Name).HasMaxLength(200);
+            e.Property(f => f.Location).HasMaxLength(200);
+            e.Property(f => f.FpsLimits).HasMaxLength(300);
+            e.Property(f => f.EyeProtection).HasMaxLength(300);
+            e.Property(f => f.WaiverUrl).HasMaxLength(500);
+        });
+
+        builder.Entity<FieldStaff>(e =>
+        {
+            e.HasIndex(s => new { s.FieldId, s.AccountId }).IsUnique();
+            // One owner per field, as IX_FactionStaff_OneOwner does for a plan.
+            e.HasIndex(s => s.FieldId).IsUnique().HasFilter("\"Role\" = 2").HasDatabaseName("IX_FieldStaff_OneOwner");
+            e.HasIndex(s => s.AccountId);
+            e.HasOne(s => s.Field).WithMany(f => f.Staff).HasForeignKey(s => s.FieldId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(s => s.Account).WithMany().HasForeignKey(s => s.AccountId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        /* An event outlives its field: deleting a field leaves last year's plan in place, with no field. */
+        builder.Entity<FactionPlan>()
+            .HasOne<Field>().WithMany().HasForeignKey(p => p.FieldId).OnDelete(DeleteBehavior.SetNull);
+
+        /* One year's event at the field (#1088). Both links SET NULL for the same reason as the line
+         * above: deleting a field or an event row must never delete a side's plan. */
+        builder.Entity<FieldEvent>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(200);
+            e.Property(x => x.TimeZone).HasMaxLength(64);
+            e.HasIndex(x => x.FieldId);
+            e.HasOne<Field>().WithMany().HasForeignKey(x => x.FieldId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<FieldEvent>().WithMany().HasForeignKey(x => x.CopiedFromId).OnDelete(DeleteBehavior.SetNull);
+        });
+        builder.Entity<FactionPlan>()
+            .HasOne<FieldEvent>().WithMany().HasForeignKey(p => p.FieldEventId).OnDelete(DeleteBehavior.SetNull);
 
         builder.Entity<StaffInvite>(e =>
         {
@@ -280,6 +320,7 @@ public class AppDbContext : DbContext
              * looks a place up BY HASH, so two rows sharing one would make which place you claim a
              * matter of row order. Filtered, because every real player has no token. */
             e.Property(ep => ep.ImportSource).HasMaxLength(64);
+            e.Property(ep => ep.PlayWith).HasMaxLength(200);
 
             e.HasIndex(ep => ep.ClaimTokenHash)
                 .IsUnique()

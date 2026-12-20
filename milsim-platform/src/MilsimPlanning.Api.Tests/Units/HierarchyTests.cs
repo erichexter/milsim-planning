@@ -261,6 +261,54 @@ public class HierarchyTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixt
         (await stranger.Client.GetAsync(P("units"))).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
+    /// <summary>
+    /// M3 (#1248): the units list names only people who hold a place. A declined, waiting, wait-listed or
+    /// offered row is not on the side, and everyone else could read their names here. One row for each
+    /// status, so adding a status later has to decide; the OnTheSide row is the control, so "nobody is
+    /// listed" cannot pass. Staff get the same list: the roster page is where they handle the others.
+    /// </summary>
+    [Fact]
+    public async Task The_units_list_names_only_people_who_hold_a_place()
+    {
+        (_, Guid squadId) = await _f.AddUnitsAsync(_planId, "1st Platoon", "1-1 Viper");
+        (Person viper, Guid viperRow) = await _f.NewPlayerAsync(_planId, "Dana Ruiz", "VIPER");
+        await _owner.Client.PutAsJsonAsync(P($"players/{viperRow}/squad"), new { squadId });
+        await _f.AddRosterRowAsync(_planId, "kai@test.com", "Kai Lund");
+        var byStatus = new Dictionary<Api.Data.Entities.RosterStatus, string>
+        {
+            [Api.Data.Entities.RosterStatus.WaitingForApproval] = "Waiting Wes",
+            [Api.Data.Entities.RosterStatus.Waitlisted] = "Waitlisted Wil",
+            [Api.Data.Entities.RosterStatus.Offered] = "Offered Olive",
+            [Api.Data.Entities.RosterStatus.Lapsed] = "Declined Dee",
+            [Api.Data.Entities.RosterStatus.Declined] = "Refused Rae",
+        };
+        // Every status the enum has must be in the table above, or the list below proves less than it says.
+        byStatus.Keys.Append(Api.Data.Entities.RosterStatus.OnTheSide).Should()
+            .BeEquivalentTo(Enum.GetValues<Api.Data.Entities.RosterStatus>());
+        foreach ((Api.Data.Entities.RosterStatus status, string name) in byStatus)
+        {
+            Guid id = await _f.AddRosterRowAsync(_planId, $"{status}@test.com".ToLowerInvariant(), name);
+            // Placed in a squad as well: a row that kept its squad after it lapsed must not show there either.
+            await _f.DbAsync(async db =>
+            {
+                var row = await db.EventPlayers.FirstAsync(r => r.Id == id);
+                row.Status = status;
+                if (status is Api.Data.Entities.RosterStatus.Lapsed or Api.Data.Entities.RosterStatus.Declined) row.SquadId = squadId;
+                return await db.SaveChangesAsync();
+            });
+        }
+
+        foreach (HttpClient c in new[] { viper.Client, _owner.Client })
+        {
+            JsonElement tree = await (await c.GetAsync(P("units"))).JsonAsync();
+            tree.GetProperty("unassignedPlayers").EnumerateArray().Select(p => p.GetProperty("name").GetString())
+                .Should().Equal("Kai Lund");
+            tree.GetProperty("platoons")[0].GetProperty("squads")[0].GetProperty("players").EnumerateArray()
+                .Select(p => p.GetProperty("name").GetString()).Should().Equal("Dana Ruiz");
+            foreach (string name in byStatus.Values) tree.ToString().Should().NotContain(name);
+        }
+    }
+
     // ── My assignment ────────────────────────────────────────────────────────
 
     [Fact]

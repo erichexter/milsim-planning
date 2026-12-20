@@ -70,6 +70,7 @@ export function PlanStepSidePage() {
         gateOpensAtTime: apiTime(event.gateOpensAtTime),
         timeZone: event.timeZone || null,
         fieldName: event.fieldName || null,
+        fieldId: event.fieldId ?? null,
         eventSiteUrl: normalizeSiteUrl(event.eventSiteUrl),
         sideName: side.sideName.trim(),
         shortName: side.shortName.trim() || null,
@@ -265,7 +266,7 @@ function Swatches({
               aria-hidden
               style={{ backgroundColor: c }}
               className={cn(
-                'block h-7 w-7 rounded-[7px] ring-offset-2 ring-offset-panel peer-focus-visible:ring-2',
+                'block h-7 w-7 rounded-chip ring-offset-2 ring-offset-panel peer-focus-visible:ring-2',
                 value === c ? 'ring-2 ring-fg' : 'ring-1 ring-line',
               )}
             />

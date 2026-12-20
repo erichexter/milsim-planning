@@ -53,6 +53,10 @@ public interface ITrackingApi
     Task<TrackingRosterResult> ImportRosterAsync(TrackingToken token, Guid eventId, IReadOnlyList<TrackingRosterRow> rows, CancellationToken ct);
     Task<IReadOnlyList<TrackingMember>> GetRosterAsync(TrackingToken token, Guid eventId, CancellationToken ct);
     Task<TrackingRevoked> RevokeMemberAsync(TrackingToken token, Guid eventId, uint memberWireId, string? reason, CancellationToken ct);
+    /// <summary>Takes a removal back (#1291). Needs the game's admin, which the sender is. A member who is not revoked is a 409.</summary>
+    Task UnrevokeMemberAsync(TrackingToken token, Guid eventId, uint memberWireId, CancellationToken ct);
+    /// <summary>T11. Needs the <c>members.role</c> feature. Changes the role only: unit and callsign are not in the call.</summary>
+    Task SetMemberRoleAsync(TrackingToken token, Guid eventId, uint memberWireId, string role, CancellationToken ct);
 
     // Map
     Task<TrackingAoConfig> GetAoConfigAsync(TrackingToken token, Guid eventId, CancellationToken ct);
@@ -99,6 +103,7 @@ public sealed class TrackingApiClient(HttpClient http, TrackingMeta meta, Tracki
             TrackingCaps.Optional("location", r.Location, TrackingCaps.LocationMax, "the location"),
             TrackingCaps.Start("startsAt", r.StartsAt),
             string.IsNullOrWhiteSpace(r.Callsign) ? null : TrackingCaps.Callsign("callsign", r.Callsign),
+            r.Link is { } l ? TrackingCaps.PlanningLink(l) : null,
         ]);
 
         int attempts = Math.Max(1, options.CreateEventAttempts);
@@ -121,6 +126,7 @@ public sealed class TrackingApiClient(HttpClient http, TrackingMeta meta, Tracki
             TrackingCaps.Optional("location", r.Location, TrackingCaps.LocationMax, "the location"),
             r.StartsAt is { } s ? TrackingCaps.Start("startsAt", s) : null,
             r.SessionCount is < 1 ? new CapViolation("sessionCount", 1, "A game has at least one session.") : null,
+            r.Link is { } l ? TrackingCaps.PlanningLink(l) : null,
         ]);
         return SendAsync<TrackingEventSummary>(HttpMethod.Put, $"events/{eventId}", token, r, ct);
     }
@@ -186,11 +192,21 @@ public sealed class TrackingApiClient(HttpClient http, TrackingMeta meta, Tracki
     public Task<IReadOnlyList<TrackingMember>> GetRosterAsync(TrackingToken token, Guid eventId, CancellationToken ct) =>
         SendAsync<IReadOnlyList<TrackingMember>>(HttpMethod.Get, $"events/{eventId}/roster", token, null, ct);
 
+    public async Task SetMemberRoleAsync(TrackingToken token, Guid eventId, uint memberWireId, string role, CancellationToken ct)
+    {
+        TrackingCapException.ThrowIf([TrackingCaps.OneOf("role", role, TrackingCaps.Roles)]);
+        await RequireFeatureAsync(TrackingFeatures.MembersRole, ct);
+        await SendAsync<JsonElement?>(HttpMethod.Put, $"events/{eventId}/members/{memberWireId}/role", token, new { role }, ct);
+    }
+
     public Task<TrackingRevoked> RevokeMemberAsync(TrackingToken token, Guid eventId, uint memberWireId, string? reason, CancellationToken ct)
     {
         TrackingCapException.ThrowIf([TrackingCaps.Optional("reason", reason, 500, "the reason")]);
         return SendAsync<TrackingRevoked>(HttpMethod.Post, $"events/{eventId}/members/{memberWireId}/revoke", token, new { reason }, ct);
     }
+
+    public async Task UnrevokeMemberAsync(TrackingToken token, Guid eventId, uint memberWireId, CancellationToken ct) =>
+        await SendAsync<JsonElement?>(HttpMethod.Post, $"events/{eventId}/members/{memberWireId}/unrevoke", token, null, ct);
 
     // ── Map ─────────────────────────────────────────────────────────────────────────────────────
 
@@ -284,7 +300,14 @@ public sealed class TrackingApiClient(HttpClient http, TrackingMeta meta, Tracki
         TrackingCapException.ThrowIf(found);
         await RequireFeatureAsync(TrackingFeatures.Briefing, ct);
         return await SendAsync<TrackingBriefingVersion>(HttpMethod.Put, $"events/{eventId}/briefing", token,
-            new { sections = sections.Select((s, i) => new { order = i + 1, title = s.Title.Trim(), bodyMarkdown = s.BodyMarkdown, audience = s.Audience.ToLowerInvariant() }), fileIds }, ct);
+            new
+            {
+                sections = sections.Select((s, i) => new { order = i + 1, title = s.Title.Trim(), bodyMarkdown = s.BodyMarkdown, audience = s.Audience.ToLowerInvariant() }),
+                // Tracking reads `files`, a list of { id, audience } (airsoft-app Briefing.cs, PutBriefing). It ignores an
+                // unknown name, so the old `fileIds` list published every version with no files. Planning sends only the
+                // files of sections for everyone (SendJobExecutor.BriefingAsync), so each file is "all".
+                files = fileIds.Select(id => new { id, audience = "all" }),
+            }, ct);
     }
 
     public async Task<TrackingBriefingFile> UploadBriefingFileAsync(TrackingToken token, Guid eventId, string fileName, string contentType,

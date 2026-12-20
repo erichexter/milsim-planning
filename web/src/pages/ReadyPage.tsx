@@ -64,13 +64,16 @@ export function ReadyPage() {
       {url && (
         <Card className="mt-6 flex flex-col gap-4 p-5" data-testid="ready-link">
           <h2 className="text-[15px] font-semibold text-fg">Share {short}'s link where your people are</h2>
-          <div className="flex items-center gap-2 rounded-[10px] border border-line bg-raised px-3 py-2">
+          <div className="flex items-center gap-2 rounded-note border border-line bg-raised px-3 py-2">
             <code className="min-w-0 flex-1 truncate font-mono text-[13px]" data-testid="ready-url">{url}</code>
             <button
               type="button"
               onClick={() => void copy()}
               aria-label="Copy the join link"
-              className="shrink-0 rounded-md p-1.5 text-muted hover:text-fg"
+              /* A TOUCH TARGET, not just an icon (#1084, M2 review M3; WCAG 2.2 2.5.8). 16 px of icon plus
+                 padding was 28 px square. 32 px with a mouse (the rule asks for 24), 44 px on a phone,
+                 the same as the E04 copy button. */
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-chip text-muted hover:bg-raised hover:text-fg md:h-8 md:w-8"
             >
               {copied ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}
             </button>
@@ -106,7 +109,7 @@ function NextRow({ title, body, to, action, testId }: {
   title: string; body: string; to: string; action: string; testId: string
 }) {
   return (
-    <li className="flex items-center justify-between gap-4 rounded-lg border border-line bg-raised p-4" data-testid={testId}>
+    <li className="flex items-center justify-between gap-4 rounded-control border border-line bg-raised p-4" data-testid={testId}>
       <span>
         <span className="block font-medium text-fg">{title}</span>
         <span className="block text-sm text-muted">{body}</span>

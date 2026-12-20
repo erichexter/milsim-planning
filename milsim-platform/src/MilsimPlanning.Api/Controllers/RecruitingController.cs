@@ -39,6 +39,11 @@ public sealed class RecruitingController(RecruitingService recruiting) : Control
         return NoContent();
     }
 
+    /// <summary>A new claim link for one open place. The old link stops working. Shown once.</summary>
+    [HttpPost("places/{placeId:guid}/link")]
+    public Task<ClaimLink> NewPlaceLink(Guid planId, Guid placeId, CancellationToken ct) =>
+        recruiting.NewPlaceLinkAsync(planId, placeId, ct);
+
     [HttpPost("approvals/{rowId:guid}")]
     public async Task<IActionResult> Approve(Guid planId, Guid rowId, CancellationToken ct)
     {
@@ -70,9 +75,13 @@ public sealed class JoinController(RecruitingService recruiting, ClaimService cl
     [AllowAnonymous]
     public Task<JoinPageView> Page(string slug, CancellationToken ct) => recruiting.JoinPageAsync(slug, ct);
 
-    /// <summary>The open places on this side, by name only. Open to whoever holds the link.</summary>
+    /// <summary>
+    /// The open places on this side, by name only. Signed in and confirmed (M7): these are the
+    /// names of players a leader pasted in, so a link in a public group must not show them to a
+    /// stranger. The check is inside the service, through the #990 gate.
+    /// </summary>
     [HttpGet("{slug}/places")]
-    [AllowAnonymous]
+    [Authorize]
     public Task<IReadOnlyList<OpenPlace>> Places(string slug, CancellationToken ct) =>
         claims.OpenPlacesAsync(slug, ct);
 
@@ -91,7 +100,7 @@ public sealed class JoinController(RecruitingService recruiting, ClaimService cl
     [HttpPost("{slug}")]
     [Authorize]
     public Task<JoinOutcome> Join(string slug, [FromBody] JoinRequest? body, CancellationToken ct) =>
-        recruiting.JoinAsync(slug, body?.Name, body?.Callsign, ct);
+        recruiting.JoinAsync(slug, body?.Name, body?.Callsign, body?.Team, ct);
 
     /// <summary>Take a place that is being held for you after a waitlist offer.</summary>
     /// <summary>"No thanks" on an offer, or "Leave the waitlist" (#1006).</summary>
@@ -109,6 +118,7 @@ public sealed class JoinController(RecruitingService recruiting, ClaimService cl
         recruiting.AcceptOfferAsync(planId, ct);
 }
 
-public sealed record JoinRequest(string? Name, string? Callsign);
+/// <summary>P01's form. Team is optional; the form always sent it, and the API dropped it until #1382.</summary>
+public sealed record JoinRequest(string? Name, string? Callsign, string? Team = null);
 
 public sealed record ClaimByNameRequest(string? Callsign);

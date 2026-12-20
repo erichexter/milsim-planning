@@ -328,6 +328,93 @@ public class RecruitingTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFix
             "the place moves to the next person rather than sitting empty");
     }
 
+    // ── #1224, review B1: a person turned away does not rejoin by tapping the link ─────────────
+
+    [Fact]
+    public async Task A_declined_person_who_taps_the_link_again_stays_declined_and_the_cap_holds()
+    {
+        // The issue's own case: cap 1, waitlist off, approval on.
+        await SettingsAsync(new { cap = 1, waitlistWhenFull = false });
+        string slug = await OpenLinkAsync();
+
+        Person sam = await ConfirmedPersonAsync();
+        await sam.Client.PostAsJsonAsync($"api/join/{slug}", new { name = "Sam" });
+        Person ann = await ConfirmedPersonAsync();
+        await ann.Client.PostAsJsonAsync($"api/join/{slug}", new { name = "Ann" });
+
+        (await _owner.Client.DeleteAsync($"api/plans/{_planId}/recruiting/approvals/{(await RowAsync(sam.Email)).Id}"))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await _owner.Client.PostAsync($"api/plans/{_planId}/recruiting/approvals/{(await RowAsync(ann.Email)).Id}", null))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        HttpResponseMessage again = await sam.Client.PostAsJsonAsync($"api/join/{slug}", new { name = "Sam" });
+
+        again.StatusCode.Should().Be(HttpStatusCode.Conflict, "a leader said no");
+        (await RowAsync(sam.Email)).Status.Should().Be(RosterStatus.Declined);
+        int onSide = await _f.DbAsync(async db => await db.EventPlayers.CountAsync(
+            p => p.FactionPlanId == _planId && p.Status == RosterStatus.OnTheSide));
+        onSide.Should().Be(1, "the cap is one");
+    }
+
+    [Fact]
+    public async Task A_person_whose_offer_ran_out_joins_again_through_the_same_rules_as_anybody()
+    {
+        // Control for the test above: Lapsed may come back, but into the waitlist, not past it.
+        await SettingsAsync(new { cap = 1, approveOffListJoins = false });
+        string slug = await OpenLinkAsync();
+
+        Person holder = await ConfirmedPersonAsync();
+        await holder.Client.PostAsJsonAsync($"api/join/{slug}", new { name = "Holder" });   // takes the one place
+        Person lapsed = await ConfirmedPersonAsync();
+        await lapsed.Client.PostAsJsonAsync($"api/join/{slug}", new { name = "Lapsed" });   // waitlisted
+        await _f.DbAsync(async db =>
+        {
+            EventPlayer row = await db.EventPlayers.FirstAsync(p => p.FactionPlanId == _planId && p.Email == lapsed.Email);
+            row.Status = RosterStatus.Lapsed;
+            row.JoinedByLinkAt = _f.Clock.GetUtcNow().AddDays(-3);
+            return await db.SaveChangesAsync();
+        });
+
+        HttpResponseMessage res = await lapsed.Client.PostAsJsonAsync($"api/join/{slug}", new { name = "Lapsed" });
+
+        res.StatusCode.Should().Be(HttpStatusCode.OK);
+        EventPlayer after = await RowAsync(lapsed.Email);
+        after.Status.Should().Be(RosterStatus.Waitlisted, "the side is full, so a lapsed person waits like anybody");
+        after.JoinedByLinkAt.Should().BeAfter(_f.Clock.GetUtcNow().AddDays(-1), "the wait clock restarts, so no jumping the waitlist");
+    }
+
+    [Fact]
+    public async Task A_person_who_left_the_waitlist_and_joins_again_waits_for_approval_when_it_is_on()
+    {
+        string slug = await OpenLinkAsync();   // approval on by default
+        Person p = await ConfirmedPersonAsync();
+        await p.Client.PostAsJsonAsync($"api/join/{slug}", new { name = "P" });
+        await _f.DbAsync(async db =>
+        {
+            EventPlayer row = await db.EventPlayers.FirstAsync(x => x.FactionPlanId == _planId && x.Email == p.Email);
+            row.Status = RosterStatus.Lapsed;
+            return await db.SaveChangesAsync();
+        });
+
+        await p.Client.PostAsJsonAsync($"api/join/{slug}", new { name = "P" });
+
+        (await RowAsync(p.Email)).Status.Should().Be(RosterStatus.WaitingForApproval,
+            "a lapsed row used to go straight to OnTheSide, past approval");
+    }
+
+    [Fact]
+    public async Task A_declined_person_sees_declined_and_holds_no_place()
+    {
+        string slug = await OpenLinkAsync();
+        Person sam = await ConfirmedPersonAsync();
+        await sam.Client.PostAsJsonAsync($"api/join/{slug}", new { name = "Sam" });
+        await _owner.Client.DeleteAsync($"api/plans/{_planId}/recruiting/approvals/{(await RowAsync(sam.Email)).Id}");
+
+        JsonElement me = await sam.Client.GetFromJsonAsync<JsonElement>($"api/join/{slug}/me");
+        me.GetProperty("status").GetString().Should().Be("Declined");
+        (await RowAsync(sam.Email)).HoldsAPlace.Should().BeFalse();
+    }
+
     [Fact]
     public async Task Accepting_an_offer_puts_you_on_the_side()
     {

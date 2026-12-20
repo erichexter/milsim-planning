@@ -60,13 +60,13 @@ public sealed record OwnedGame(Guid Id, string Name, DateTimeOffset StartsAt, st
 /// uses, and the limits from <see cref="TrackingCaps"/>, which the Tracking client enforces on send.
 /// So a check that passes here is a send that Tracking's limits will not refuse.</para>
 ///
-/// <para><b>WHAT IS LEFT OUT ON PURPOSE</b> (a number Planning cannot compute is not shown): the Event
-/// briefing (no section has a "in Tracking" mark yet) and "players with no BLUFOR account" (Tracking owns
-/// the accounts; Planning only knows who signed in to Planning).</para>
+/// <para><b>WHAT IS LEFT OUT ON PURPOSE</b> (a number Planning cannot compute is not shown): "players with no
+/// BLUFOR account" (Tracking owns the accounts; Planning only knows who signed in to Planning). The Event
+/// briefing IS listed: since #1249 the first send carries it, and a preview that leaves out a sent part is wrong.</para>
 /// </summary>
 public sealed class SendCheckService(
     AppDbContext db, IPlanAccess access, MapCheckService mapCheck, RadioService radio, ITrackingApi tracking,
-    IHttpContextAccessor http, ICurrentUser me, TimeProvider clock)
+    IHttpContextAccessor http, ICurrentUser me, TimeProvider clock, PlayerEmailService playerEmails)
 {
     /// <summary>Tracking's cap on a code's uses, and the walk-up allowance on top of the roster (README step 7).</summary>
     public const int WalkUpMaxUses = TrackingCaps.JoinCodeMaxUses;
@@ -131,8 +131,15 @@ public sealed class SendCheckService(
             .FirstOrDefault(g => g.Id == gameId && g.OwnerIsMe && !string.Equals(g.State, "Ended", StringComparison.OrdinalIgnoreCase))
             ?? throw new ApiProblemException(400, "notYourGame", "That Tracking game is not one you own, or it has ended.");
         (List<TrackingRosterRow> rows, List<string> problems) = await SendRosterRows.BuildAsync(db, planId, me.Email, ct);
-        TrackingSendPlan.RosterMerge m = TrackingSendPlan.MergeRoster(rows, await tracking.GetRosterAsync(token, gameId, ct), game.MyWireId);
-        return new MergePreview(game.Id, game.Name, m.Added, m.Updated, m.Unchanged, m.KeptHigherRole, m.OnlyInTracking, m.OwnerSkipped, problems);
+        IReadOnlyList<TrackingMember> roster = await TrackingUnitLabels.ReadRosterAsync(tracking, token, gameId, ct);
+        // The co-leaders go through the same merge as the job runs on them (#1269), so a co-leader the send would
+        // change shows here. Two merges, as in the job: a co-leader row keeps its callsign and unit at a higher role.
+        List<TrackingRosterRow> coRows = SendRosterRows.CoLeaderRows((await SendRosterRows.CoLeadersAsync(db, planId, me.AccountId, me.Email, ct)).Select(c => (c.Email, c.Callsign)));
+        TrackingSendPlan.RosterMerge m = TrackingSendPlan.MergeRoster(rows, roster, game.MyWireId);
+        TrackingSendPlan.RosterMerge c = TrackingSendPlan.MergeRoster(coRows, roster, game.MyWireId, keepNameAndUnitOnHigherRole: true);
+        int onlyInTracking = TrackingSendPlan.MergeRoster([.. rows, .. coRows], roster, game.MyWireId).OnlyInTracking;
+        return new MergePreview(game.Id, game.Name, m.Added + c.Added, m.Updated + c.Updated, m.Unchanged + c.Unchanged,
+            m.KeptHigherRole + c.KeptHigherRole, onlyInTracking, m.OwnerSkipped, problems);
     }
 
     // ── The check ────────────────────────────────────────────────────────────────────────────────
@@ -170,6 +177,7 @@ public sealed class SendCheckService(
             CallsignsRow(sent),
             FromMap("names", "Open units", "roster"),
             WalkUpRow(players.Count),
+            StoreLinksRow(),
         ];
 
         var recommended = new List<SendCheckRow>();
@@ -180,7 +188,7 @@ public sealed class SendCheckService(
         List<Player> unconfirmed = sent.Where(p => !Confirmed(p)).ToList();
         if (unconfirmed.Count > 0)
             recommended.Add(new("unconfirmed", "warn", $"{Count(unconfirmed.Count, "email")} not confirmed",
-                "Sent as players with no role until they confirm.", "Remind", "roster", Names(unconfirmed)));
+                "Sent as players with no role, and we send them no email, until they confirm.", "Remind", "roster", Names(unconfirmed)));
         if (await TrackersRowAsync(plan, sent, ct) is { } trackers) recommended.Add(trackers);
         if (places > 0)
             recommended.Add(new("places", "warn", $"{Count(places, "place")} not claimed", "Names with no email are not sent.", "Claims", "recruiting/places", []));
@@ -313,6 +321,20 @@ public sealed class SendCheckService(
         return new("walkUp", "ok", title, wanted > WalkUpMaxUses ? $"{detail}. The side is bigger than that; the rest sign in with their emails." : detail, null, null, []);
     }
 
+    /// <summary>
+    /// The two store links the player email carries (#1274). The last part of a send mails the players and
+    /// stops with no links, AFTER the game is in Tracking. So the check refuses first: a send that cannot
+    /// finish must not start. A leader cannot set the links (they are server settings), so there is no
+    /// action button; the detail says who can.
+    /// </summary>
+    private SendCheckRow StoreLinksRow()
+    {
+        const string title = "App Store and Google Play links set";
+        return playerEmails.StoreLinks() is not null
+            ? new("storeLinks", "ok", title, "The player email carries both store links.", null, null, [])
+            : new("storeLinks", "fail", title, "The player email needs the App Store and Google Play links, and the server has none. Tell support to set them.", null, null, []);
+    }
+
     // ── The preview ──────────────────────────────────────────────────────────────────────────────
 
     private async Task<IReadOnlyList<SendPreviewItem>> PreviewAsync(FactionPlan p, string side, List<Player> sent, CancellationToken ct)
@@ -323,6 +345,26 @@ public sealed class SendCheckService(
         int points = await db.MapPois.CountAsync(x => x.FactionPlanId == p.Id && !x.LeadersOnly, ct);
         int zones = await db.MapZones.CountAsync(x => x.FactionPlanId == p.Id && !x.LeadersOnly, ct);
         string layer = p.BasemapJson is null ? "Satellite" : "your event map";
+        // The same sections the send job's briefing part reads (SendJobExecutor.BriefingAsync): marked "In the Event
+        // briefing", never "co-leaders only", and only the published ones are sent.
+        var marked = await db.InfoSections.AsNoTracking()
+            .Where(s => s.FactionPlanId == p.Id && s.InTracking && s.PublishedAudience != BriefingAudience.CoLeaders)
+            .Select(s => new { Published = s.PublishedAt != null, s.PublishedAudience, Files = s.Attachments.Count }).ToListAsync(ct);
+        var sentSections = marked.Where(s => s.Published).ToList();
+        int forEveryone = sentSections.Count(s => s.PublishedAudience == BriefingAudience.Everyone);
+        int forLeaders = sentSections.Count - forEveryone;
+        int files = sentSections.Where(s => s.PublishedAudience == BriefingAudience.Everyone).Sum(s => s.Files);
+        int unpublished = marked.Count - sentSections.Count;
+        string briefing = sentSections.Count == 0
+            ? marked.Count == 0
+                ? "Nothing: no section is marked \"In the Event briefing\"."
+                : $"Nothing: {Count(marked.Count, "section")} marked \"In the Event briefing\" but not published."
+            : string.Join(" ", new[]
+            {
+                $"{Count(sentSections.Count, "section")}: {forEveryone} for everyone, {forLeaders} for leaders only.",
+                files > 0 ? $"{Count(files, "file")} from the sections for everyone." : null,
+                unpublished > 0 ? $"{Count(unpublished, "marked section")} not published, so not sent." : null,
+            }.OfType<string>());
 
         return
         [
@@ -334,13 +376,14 @@ public sealed class SendCheckService(
             new("map", "Map", hasMap
                 ? $"{side}'s AO, {layer} base layer, {Count(points, "point")} and {Count(zones, "zone")} for everyone, a platoon or a squad."
                 : "No AO drawn yet."),
+            new("briefing", "Event briefing", briefing),
             new("runners", "Who runs Tracking", p.TrackingRunners switch
             {
                 TrackingRunners.EveryPlayer => "Every player.",
                 TrackingRunners.LeadersOnly => "Leaders only: squad leaders and up.",
                 _ => "At least one per squad: squad leaders, and anyone you mark as a tracker.",
             }),
-            new("firstOrder", "First order", "\"Download the event map before you drive out.\" A plain order, sent after everything else."),
+            new("firstOrder", "First order", $"\"{TrackingSendPlan.FirstOrderLead}\" A plain order with a link to the help page, sent after everything else."),
             new("emails", "Emails and walk-up code",
                 (p.TrackingRunners == TrackingRunners.EveryPlayer
                     ? "Planning emails each player: app links and how to sign in (resend for each player)."

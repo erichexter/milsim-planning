@@ -2,7 +2,9 @@ using Microsoft.EntityFrameworkCore;
 using MilsimPlanning.Api.Auth;
 using MilsimPlanning.Api.Data;
 using MilsimPlanning.Api.Data.Entities;
+using MilsimPlanning.Api.Import;
 using MilsimPlanning.Api.Infrastructure;
+using MilsimPlanning.Api.Notifications;
 using MilsimPlanning.Api.Plans;
 
 namespace MilsimPlanning.Api.Recruiting;
@@ -16,7 +18,8 @@ namespace MilsimPlanning.Api.Recruiting;
 /// </summary>
 public sealed class RecruitingService(
     AppDbContext db, IPlanAccess access, ConfirmedEmailGate gate, ICurrentUser me,
-    IActivityLog activity, TimeProvider clock)
+    IActivityLog activity, TimeProvider clock, INotificationQueue notifications, IConfiguration config,
+    ILogger<RecruitingService> log)
 {
     /// <summary>
     /// How long a held place lasts. The board: "An offer lasts 48 hours, or until the link closes
@@ -70,7 +73,8 @@ public sealed class RecruitingService(
             WaitlistWhenFull: plan.WaitlistWhenFull,
             ApproveOffListJoins: plan.ApproveOffListJoins,
             EventName: plan.EventName,
-            StartsOn: plan.StartsOn);
+            StartsOn: plan.StartsOn,
+            ClosesFollowsEvent: plan.JoinLinkClosesAt is not null && plan.JoinLinkClosesAt == DefaultCloseFor(plan));
     }
 
     /// <summary>Make the link, or return the one that exists. Idempotent on purpose.</summary>
@@ -240,9 +244,11 @@ public sealed class RecruitingService(
     /// <para>The #990 gate runs first: joining puts a real address on a roster a leader reads and
     /// sends mail to.</para>
     /// </summary>
-    public async Task<JoinOutcome> JoinAsync(string slug, string? name, string? callsign, CancellationToken ct)
+    public async Task<JoinOutcome> JoinAsync(string slug, string? name, string? callsign, string? team, CancellationToken ct)
     {
         Account account = await gate.RequireAsync(ct);
+        /* The same limit as K03's sign-up, checked before anything is written. */
+        string? teamClean = Problems.Optional(team, "team", 100);
 
         FactionPlan? plan = await db.FactionPlans.FirstOrDefaultAsync(p => p.JoinSlug == slug, ct);
         if (plan is null) throw new ApiProblemException(404, "noSuchLink", "That link does not work.");
@@ -254,15 +260,28 @@ public sealed class RecruitingService(
         EventPlayer? existing = await db.EventPlayers
             .FirstOrDefaultAsync(p => p.FactionPlanId == plan.Id && p.Email == account.Email, ct);
 
-        if (existing is not null)
+        if (existing is not null && existing.Status == RosterStatus.Declined)
+        {
+            /* A LEADER SAID NO, AND A SECOND TAP DOES NOT UNDO IT (#1224, review B1). Before this,
+             * the decline wrote Lapsed and a join moved Lapsed back to OnTheSide, past the cap and
+             * past approval. */
+            throw new ApiProblemException(409, "declined", "A leader did not accept your join.");
+        }
+
+        if (existing is not null && existing.Status != RosterStatus.Lapsed)
         {
             /* ONE LIST. They were imported, or they joined already. Either way this is the same
              * person, so the link binds the row to their account instead of making a second one. */
             existing.AccountId ??= account.Id;
-            if (existing.Status == RosterStatus.Lapsed) existing.Status = RosterStatus.OnTheSide;
             await db.SaveChangesAsync(ct);
             return new JoinOutcome(plan.Id, existing.Status, AlreadyOnTheList: true);
         }
+
+        /* A LAPSED ROW (offer ran out, or they left the waitlist or gave up a place) JOINS AGAIN
+         * THROUGH THE SAME RULES AS A NEW PERSON. Moving it straight to OnTheSide skipped the cap,
+         * the waitlist and approval (#1224, review B1). The wait clock restarts: keeping the old
+         * JoinedByLinkAt would let somebody whose offer ran out jump the waitlist. */
+        bool wasImported = existing is not null && existing.JoinedByLinkAt is null;
 
         /* NOT on the imported list. The two switches decide what happens now, in this order: a full
          * side waitlists before approval is considered, because a place they cannot have is not
@@ -274,8 +293,18 @@ public sealed class RecruitingService(
         RosterStatus status =
             full && plan.WaitlistWhenFull ? RosterStatus.Waitlisted
             : full ? throw new ApiProblemException(409, "sideFull", "This side is full.")
-            : plan.ApproveOffListJoins ? RosterStatus.WaitingForApproval
+            : plan.ApproveOffListJoins && !wasImported ? RosterStatus.WaitingForApproval
             : RosterStatus.OnTheSide;
+
+        if (existing is not null)
+        {
+            existing.AccountId ??= account.Id;
+            existing.Status = status;
+            existing.OfferExpiresAt = null;
+            existing.JoinedByLinkAt = wasImported ? null : now;
+            await db.SaveChangesAsync(ct);
+            return new JoinOutcome(plan.Id, status, AlreadyOnTheList: true);
+        }
 
         EventPlayer row = new()
         {
@@ -283,6 +312,7 @@ public sealed class RecruitingService(
             Email = account.Email,
             Name = Clean(name) ?? account.Email,
             Callsign = Clean(callsign),
+            TeamAffiliation = teamClean,
             AccountId = account.Id,
             Status = status,
             JoinedByLinkAt = now,
@@ -290,6 +320,10 @@ public sealed class RecruitingService(
 
         db.EventPlayers.Add(row);
         await db.SaveChangesAsync(ct);
+        /* BUILT-IN DIAGNOSTICS (#1382). Codes and yes/no flags only, never the name, callsign, team or email.
+         * name=False is the signature of a join that lost the form: the row fell back to the email. */
+        log.LogInformation("join.rowAdded plan={Plan} status={Status} name={HasName} callsign={HasCallsign} team={HasTeam}",
+            plan.Id, status, Clean(name) is not null, row.Callsign is not null, row.TeamAffiliation is not null);
         return new JoinOutcome(plan.Id, status, AlreadyOnTheList: false);
     }
 
@@ -318,6 +352,7 @@ public sealed class RecruitingService(
                 throw new ApiProblemException(409, "sideFull", "The side filled up while they were waiting.");
             row.Status = RosterStatus.Waitlisted;
             await db.SaveChangesAsync(ct);
+            await TellAsync(plan, row, "waitlisted", ct);
             return;
         }
 
@@ -325,12 +360,14 @@ public sealed class RecruitingService(
         row.ApprovedAt = clock.GetUtcNow();
         row.ApprovedByAccountId = me.AccountId;
         await db.SaveChangesAsync(ct);
+        await TellAsync(plan, row, "approved", ct);
     }
 
     /// <summary>Turn an off-list joiner away.</summary>
     public async Task DeclineAsync(Guid planId, Guid rowId, CancellationToken ct)
     {
         await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+        FactionPlan plan = await PlanAsync(planId, ct);
 
         EventPlayer row = await db.EventPlayers
             .FirstOrDefaultAsync(p => p.Id == rowId && p.FactionPlanId == planId, ct)
@@ -339,8 +376,28 @@ public sealed class RecruitingService(
         if (row.Status is not (RosterStatus.WaitingForApproval or RosterStatus.Waitlisted))
             throw new ApiProblemException(409, "notWaiting", "That person is not waiting.");
 
-        row.Status = RosterStatus.Lapsed;
+        row.Status = RosterStatus.Declined;
         await db.SaveChangesAsync(ct);
+        await TellAsync(plan, row, "declined", ct);
+    }
+
+    /// <summary>
+    /// The email that the join screens promise (#1232, M9). Queued after the save, so a failed save
+    /// never tells somebody something that did not happen. A row with no address (an unclaimed
+    /// place) has nobody to tell, and is skipped.
+    /// </summary>
+    private async Task TellAsync(FactionPlan plan, EventPlayer row, string kind, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(row.Email)) return;
+
+        string baseUrl = PublicUrls.PlanBase(config);   // one "/plan", whatever shape the setting has (#1381)
+        string? url = baseUrl.Length == 0 || plan.JoinSlug is null
+            ? null
+            : PublicUrls.JoinPage(baseUrl, plan.JoinSlug);
+
+        await notifications.EnqueueAsync(new JoinDecisionJob(
+            row.Email, row.Name, plan.ShortName ?? plan.SideName, plan.EventName,
+            kind, kind == "offered" ? row.OfferExpiresAt : null, url), ct);
     }
 
     // ── Offers ────────────────────────────────────────────────────────────────────────────────
@@ -375,6 +432,7 @@ public sealed class RecruitingService(
                 o.OfferExpiresAt = null;
             }
 
+        List<EventPlayer> newlyOffered = [];
         if (plan.WaitlistWhenFull && plan.Cap is { } cap && !recruitingOver)
         {
             int held = await db.EventPlayers.CountAsync(
@@ -397,6 +455,7 @@ public sealed class RecruitingService(
                 foreach (EventPlayer person in next)
                 {
                     person.Status = RosterStatus.Offered;
+                    newlyOffered.Add(person);
 
                     /* The soonest of the three the board names: 48 hours, the link closing, or the
                      * side going to Tracking. The third has no date, so it is handled above by
@@ -409,6 +468,11 @@ public sealed class RecruitingService(
         }
 
         await db.SaveChangesAsync(ct);
+
+        /* TELL EACH PERSON ONCE. Settling runs on every read of the leader's page, but a person is
+         * only in this list the one time their status flips to Offered. A repeat read finds them
+         * already Offered and queues nothing. */
+        foreach (EventPlayer person in newlyOffered) await TellAsync(plan, person, "offered", ct);
     }
 
     /// <summary>Take an offered place.</summary>
@@ -536,6 +600,17 @@ public sealed class RecruitingService(
             .FirstOrDefaultAsync(p => p.Id == placeId && p.FactionPlanId == planId, ct)
             ?? throw new ApiProblemException(404, "noSuchPlace", "That place is not on this side.");
 
+        /* A CLOSED PLACE comes back too (#1226, M2). A place closed by hand or by the old bug is
+         * revoked and was never claimed. Nothing else undoes that, and its person has not stopped
+         * existing. */
+        if (place.ClaimedAt is null && place.ClaimRevokedAt is not null && place.Email is null)
+        {
+            place.ClaimRevokedAt = null;
+            activity.Record(planId, "roster.placeReopened", place.Name);
+            await db.SaveChangesAsync(ct);
+            return;
+        }
+
         if (!place.ClaimedByName || place.Status != RosterStatus.WaitingForApproval)
             throw new ApiProblemException(409, "notWaiting", "That place is not waiting for you.");
 
@@ -546,6 +621,37 @@ public sealed class RecruitingService(
         place.Status = RosterStatus.OnTheSide;
         activity.Record(planId, "roster.placeReopened", place.Name);
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// A new claim link for one place that nobody has taken (#1228, review M3).
+    ///
+    /// <para>The old token is stored as a hash only, so it can never be shown again. A leader who
+    /// lost the import page, or whose link expired, needs a fresh one. This replaces the hash, so the
+    /// old link stops working at once: two live links for one place would be two ways in.</para>
+    ///
+    /// <para>Refused for a place that is already taken or waiting for approval. A new link there
+    /// would let a second person claim a place that has an owner.</para>
+    /// </summary>
+    public async Task<ClaimLink> NewPlaceLinkAsync(Guid planId, Guid placeId, CancellationToken ct)
+    {
+        await access.RequireAsync(planId, PlanRole.CoLeader, ct);
+
+        EventPlayer place = await db.EventPlayers
+            .FirstOrDefaultAsync(p => p.Id == placeId && p.FactionPlanId == planId && p.ClaimTokenHash != null, ct)
+            ?? throw new ApiProblemException(404, "noSuchPlace", "That place is not on this side.");
+
+        if (place.ClaimedAt is not null || place.Email is not null)
+            throw new ApiProblemException(409, "placeTaken", "Somebody has taken that place already.");
+
+        string token = EventPlayerClaim.NewToken();
+        place.ClaimTokenHash = EventPlayerClaim.Hash(token);
+        place.ClaimTokenExpiresAt = clock.GetUtcNow() + EventPlayerClaim.Lifetime;
+        place.ClaimRevokedAt = null;
+        activity.Record(planId, "roster.placeLinkRenewed", place.Name);
+        await db.SaveChangesAsync(ct);
+
+        return new ClaimLink(place.Name, token);
     }
 
     // ── Shared rules ──────────────────────────────────────────────────────────────────────────
@@ -571,8 +677,9 @@ public sealed class RecruitingService(
         && plan.Status != PlanStatus.Ended;
 
     /// <summary>
-    /// The link closes the night before the event starts, in the plan's own zone. The board shows
-    /// "link closes Thu Dec 10, 23:59" for an event on Dec 12, so this moves when the event does.
+    /// The link closes at 23:59 two days before the event starts, in the plan's own zone. The board
+    /// shows "link closes Thu Dec 10, 23:59" for an event on Dec 12. FactionPlanService moves the
+    /// close time with the event when the leader has not set it by hand (#1232).
     /// </summary>
     public static DateTimeOffset? DefaultCloseFor(FactionPlan plan)
     {
@@ -610,7 +717,8 @@ public sealed record RecruitingView(
     int? Cap, bool WaitlistWhenFull, bool ApproveOffListJoins,
     /* C04's ready-to-paste post names the event and the date, because a Facebook group sees a
      * dozen posts a day and "we are recruiting" tells nobody which game. */
-    string? EventName = null, DateOnly? StartsOn = null);
+    string? EventName = null, DateOnly? StartsOn = null,
+    bool ClosesFollowsEvent = false);
 
 /// <summary>
 /// The public join page, P01 (#1005).

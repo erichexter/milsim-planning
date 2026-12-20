@@ -11,7 +11,7 @@ import { saveTokens } from '@/lib/session'
 const ROUTE = '/plans/p1/units'
 
 const player = (id: string, callsign: string, name: string, role: string | null = null) =>
-  ({ id, callsign, name, teamAffiliation: null, role })
+  ({ id, callsign, name, teamAffiliation: null, role, unitRole: role === 'Squad leader' ? 'SquadLeader' : role === 'Platoon leader' ? 'PlatoonLeader' : 'Player' })
 
 const TREE = {
   platoons: [

@@ -70,12 +70,17 @@ public sealed class ClaimService(AppDbContext db, ConfirmedEmailGate gate, TimeP
     /// <summary>
     /// The open places on a side, by name only.
     ///
-    /// <para>NAMES ONLY, and that is the design. This list is reachable from a link in a Facebook
-    /// group, so it must not show who has claimed already, their address, or anything else about
-    /// the side.</para>
+    /// <para>NAMES ONLY, and that is the design. The link may sit in a Facebook group, so the list
+    /// must not show who has claimed already, their address, or anything else about the side. It
+    /// is also for confirmed accounts only (M7).</para>
     /// </summary>
     public async Task<IReadOnlyList<OpenPlace>> OpenPlacesAsync(string slug, CancellationToken ct)
     {
+        /* GATE FIRST, before the slug is looked up, so an unconfirmed caller learns nothing about
+         * whether a slug exists. The list is pasted player names, and a link in a public group
+         * must not hand them to a stranger (M7). */
+        await gate.RequireAsync(ct);
+
         FactionPlan plan = await db.FactionPlans.FirstOrDefaultAsync(p => p.JoinSlug == slug, ct)
             ?? throw new ApiProblemException(404, "noSuchLink", "That link does not work.");
 
@@ -117,12 +122,13 @@ public sealed class ClaimService(AppDbContext db, ConfirmedEmailGate gate, TimeP
         bool alreadyOnPlan = await db.EventPlayers
             .AnyAsync(p => p.FactionPlanId == plan.Id && p.Email == account.Email, ct);
 
+        /* CHANGE NOTHING. The place list is public, so every place id is known. The first version
+         * revoked the place for any caller already on the plan, which let one joined account close
+         * every open place in a loop (#1226, M2). Only a person holding the place's own claim link
+         * proves the place is theirs, and that path closes its own token. A request here proves
+         * nothing about the place, so it must never change it. */
         if (alreadyOnPlan)
-        {
-            place.ClaimRevokedAt = now;
-            await db.SaveChangesAsync(ct);
             return new ClaimOutcome(plan.Id, AlreadyOnPlan: true);
-        }
 
         place.Email = account.Email;
         place.AccountId = account.Id;

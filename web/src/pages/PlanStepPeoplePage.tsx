@@ -4,9 +4,10 @@ import { useQuery } from '@tanstack/react-query'
 import { Check, Filter, FileText, Upload, Users, AlertTriangle, Type, Bot } from 'lucide-react'
 import { Button, Card, Note } from '@/components/ui'
 import { ColumnsMatched, ColumnMatchTable } from '@/components/ColumnMatch'
+import { AlreadyOnListChoice } from '@/components/AlreadyOnList'
 import { ApiError, get, post, type RecruitingView } from '@/lib/api'
 import {
-  commitImport, previewFile, previewText,
+  alreadyListedRows, commitImport, previewFile, previewText,
   type ImportPreview, type Overrides, type PlayerRow, type RosterField,
 } from '@/lib/importApi'
 import { cn } from '@/lib/utils'
@@ -109,6 +110,9 @@ export function PlanStepPeoplePage() {
   /* UNTICKED, and it stays unticked on every re-render. An import that mails a ticket list because
    * a default was true cannot be taken back. */
   const [emailNow, setEmailNow] = useState(false)
+  /* C03d (#1147): "Skip these" is the default. Every new preview starts there again, so a leader
+     who edits the paste is asked about the names in front of them, not the last ones. */
+  const [addAnyway, setAddAnyway] = useState(false)
 
   const [preview, setPreview] = useState<ImportPreview | null>(null)
   const [reading, setReading] = useState(false)
@@ -146,7 +150,7 @@ export function PlanStepPeoplePage() {
         ? previewFile(planId, file, overrides, allSides)
         : previewText(planId, pasted, overrides, allSides)
       run
-        .then((p) => { if (!dropped) setPreview(p) })
+        .then((p) => { if (!dropped) { setPreview(p); setAddAnyway(false) } })
         .catch((e: unknown) => {
           if (dropped) return
           setPreview(null)
@@ -187,7 +191,7 @@ export function PlanStepPeoplePage() {
     setSaving(true)
     setFailed(null)
     try {
-      if (withImport && preview && !preview.isFatal) await commitImport(planId, preview, emailNow)
+      if (withImport && preview && !preview.isFatal) await commitImport(planId, preview, emailNow, addAnyway)
       /* C04 PROMISES A LIVE LINK, so there has to be one. The link used to be made only when a
          leader pressed "Open the link" on the Recruiting page, so a new account reached C04 with
          no link card at all.
@@ -214,6 +218,20 @@ export function PlanStepPeoplePage() {
   const canFilter = !!preview && option.kind === 'file'
     && preview.columns.some((c) => c.field === 'Side' || c.field === 'Team')
   const emptyAfterFilter = canFilter && !!summary && summary.sourceRowCount > 0 && summary.afterSideFilter === 0
+  /* The places this import really makes: the server skips the matches unless the leader says
+     "Add them anyway", so the count on the screen follows the choice. */
+  const skippedRows = preview && !addAnyway ? alreadyListedRows(preview) : 0
+  const places = summary ? summary.placesToClaim - skippedRows : 0
+  const alreadyOnList = preview && !preview.isFatal ? (
+    <AlreadyOnListChoice
+      names={preview.alreadyOnList ?? []}
+      side={short}
+      newCount={summary ? summary.placesToClaim - alreadyListedRows(preview) : 0}
+      totalCount={summary?.placesToClaim ?? 0}
+      addAnyway={addAnyway}
+      onChange={setAddAnyway}
+    />
+  ) : null
 
   return (
     <main data-testid="plan-step-people" className="mx-auto w-full max-w-[1000px] px-4 pb-16 pt-8 md:px-6 md:pt-10">
@@ -234,7 +252,7 @@ export function PlanStepPeoplePage() {
             data-testid={`source-${s.id}`}
             onClick={() => { pick(s.id) }}
             className={cn(
-              'flex items-start gap-3 rounded-[12px] border p-4 text-left transition-colors',
+              'flex items-start gap-3 rounded-card border p-4 text-left transition-colors',
               source === s.id ? 'border-link bg-info-bg' : 'border-line bg-panel hover:bg-raised',
             )}
           >
@@ -289,7 +307,7 @@ export function PlanStepPeoplePage() {
               </div>
               <div className="mt-4">
                 {matching ? (
-                  <div className="overflow-x-auto">
+                  <div className="relative overflow-x-auto">
                     <ColumnMatchTable columns={preview.columns} overrides={overrides} onChange={override} />
                   </div>
                 ) : (
@@ -302,7 +320,7 @@ export function PlanStepPeoplePage() {
           {canFilter && (
             <div
               data-testid="side-filter"
-              className={cn('mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border px-4 py-3',
+              className={cn('mt-4 flex flex-wrap items-center justify-between gap-3 rounded-card border px-4 py-3',
                 emptyAfterFilter ? 'border-warn-line bg-warn-bg' : 'border-link bg-info-bg')}
             >
               <span className="flex items-center gap-2.5 text-[14px]">
@@ -325,6 +343,8 @@ export function PlanStepPeoplePage() {
             </Note>
           )}
 
+          {alreadyOnList}
+
           {option.kind === 'file' ? (
             <>
               <BuyerExample preview={preview} />
@@ -333,7 +353,7 @@ export function PlanStepPeoplePage() {
                   {summary.afterSideFilter} {allSides ? 'rows' : `${short} rows`} &rarr; {preview.players.length} players
                 </h2>
                 <p className="mt-2 m-0 text-[13.5px] leading-relaxed">
-                  {summary.withEmail} with their own email · {summary.placesToClaim} with no attendee
+                  {summary.withEmail} with their own email · {places} with no attendee
                   email become places to claim (we never use the buyer&apos;s email for them)
                   {summary.callsignsToFix > 0 && ` · ${summary.callsignsToFix} callsigns to pick later`}.
                 </p>
@@ -344,7 +364,7 @@ export function PlanStepPeoplePage() {
               </Card>
             </>
           ) : (
-            <PasteSummary preview={preview} short={short} lines={countLines(pasted)} />
+            <PasteSummary preview={preview} short={short} lines={countLines(pasted)} places={places} />
           )}
 
           {summary.newWithEmail > 0 && (
@@ -420,7 +440,7 @@ function FilePicker({
       ) : (
         <Card className="mt-4 p-5">
           <p className="m-0 text-[13.5px] text-muted">{option.exampleLead}</p>
-          <pre className="mt-2 overflow-x-auto rounded-[8px] bg-ink px-3 py-2 font-mono text-[12.5px] text-muted">{option.example}</pre>
+          <pre className="mt-2 relative overflow-x-auto rounded-control bg-ink px-3 py-2 font-mono text-[12.5px] text-muted">{option.example}</pre>
           <Button className="mt-4" onClick={() => inputRef.current?.click()}>Choose a file</Button>
         </Card>
       )}
@@ -455,7 +475,7 @@ function PasteBox({
           onChange={(e) => { onText(e.target.value) }}
           placeholder={option.example}
           rows={10}
-          className="w-full rounded-[10px] border border-control bg-ink px-3 py-2.5 font-mono text-[13px] text-fg outline-none focus:border-link"
+          className="w-full rounded-note border border-control bg-ink px-3 py-2.5 font-mono text-[13px] text-fg outline-none focus:border-link"
         />
         {kept.length > 0 ? (
           <Card className="p-5" data-testid="kept-names">
@@ -475,7 +495,7 @@ function PasteBox({
         ) : (
           <Card className="p-5">
             <p className="m-0 text-[13.5px] text-muted">{option.exampleLead}</p>
-            <pre className="mt-2 overflow-x-auto rounded-[8px] bg-ink px-3 py-2 font-mono text-[12.5px] text-muted">{option.example}</pre>
+            <pre className="mt-2 relative overflow-x-auto rounded-control bg-ink px-3 py-2 font-mono text-[12.5px] text-muted">{option.example}</pre>
           </Card>
         )}
       </div>
@@ -492,7 +512,7 @@ function PasteBox({
           onChange={(e) => { onEmails(e.target.value) }}
           placeholder={'Dana Ruiz, dana.ruiz@example.com\nSam Patel, sam.patel@example.com'}
           rows={4}
-          className="mt-2 w-full rounded-[10px] border border-control bg-ink px-3 py-2.5 font-mono text-[13px] text-fg outline-none focus:border-link"
+          className="mt-2 w-full rounded-note border border-control bg-ink px-3 py-2.5 font-mono text-[13px] text-fg outline-none focus:border-link"
         />
       )}
       <p className="mt-2 m-0 text-[12.5px] text-muted">
@@ -532,8 +552,11 @@ function countLines(text: string): number {
  * reader's row count is what survived it, so using that number printed "4 lines → 4 names" over a
  * paste of eleven lines and hid the whole point of the screen: most of a Going list is not names.</p>
  */
-function PasteSummary({ preview, short, lines }: { preview: ImportPreview; short: string; lines: number }) {
-  const { summary } = preview
+function PasteSummary({ preview, short, lines, places }: {
+  preview: ImportPreview; short: string; lines: number
+  /** Places this import makes, after the C03d choice. */
+  places: number
+}) {
   const repeats = preview.issues.filter((i) => i.kind === 'MergedRepeat')
   return (
     <Card className="mt-4 flex flex-col gap-3 p-5" data-testid="people-counts">
@@ -542,7 +565,9 @@ function PasteSummary({ preview, short, lines }: { preview: ImportPreview; short
       </h2>
       <p className="m-0 flex items-start gap-2.5 text-[13.5px]">
         <Check size={16} aria-hidden className="mt-0.5 shrink-0 text-ok" />
-        {summary.placesToClaim} places on {short}, one per name. No emails needed from you.
+        {(preview.alreadyOnList ?? []).length > 0
+          ? `${places} new ${places === 1 ? 'place' : 'places'} on ${short}, one per name. No emails needed from you.`
+          : `${places} places on ${short}, one per name. No emails needed from you.`}
       </p>
       <p className="m-0 flex items-start gap-2.5 text-[13.5px]">
         <Users size={16} aria-hidden className="mt-0.5 shrink-0 text-link" />
@@ -599,7 +624,7 @@ function BuyerExample({ preview }: { preview: ImportPreview }) {
       </p>
       <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {group.list.map((p, i) => (
-          <div key={`${p.name ?? ''}-${String(i)}`} className="rounded-[10px] border border-line bg-ink p-3">
+          <div key={`${p.name ?? ''}-${String(i)}`} className="rounded-note border border-line bg-ink p-3">
             <p className="m-0 text-[14px] font-semibold">{p.name}</p>
             <p className={cn('mt-0.5 m-0 text-[12.5px]', p.isPlaceToClaim ? 'text-warn' : 'text-muted')}>
               {p.isPlaceToClaim ? 'no attendee email · place to claim' : `${p.email ?? ''} · player`}

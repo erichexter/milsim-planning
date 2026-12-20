@@ -36,6 +36,8 @@ export interface MapFile {
   friendlyName: string | null
   contentType: string | null
   isFile: boolean
+  /** Only a squad leader and up ever gets one of these: the API leaves them out for a plain player. */
+  leadersOnly?: boolean
 }
 
 /*

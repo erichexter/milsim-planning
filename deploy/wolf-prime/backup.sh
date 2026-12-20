@@ -21,12 +21,17 @@ PGC="${PLANNING_PG_CONTAINER:-blufor-planning-planning-pg-1}"
 PGUSER="${PLANNING_PG_USER:-planning}"
 PGDB="${PLANNING_PG_DB:-planning}"
 FILES_DIR="${PLANNING_FILES_DIR:-/srv/blufor-planning/files}"
+KEYS_DIR="${PLANNING_KEYS_DIR:-/srv/blufor-planning/keys}"
 # The NAS is the cifs mount at /data/docker/volumes/hex-data/_data on wolf-prime -- NOT
 # /mnt/hex-data, which does not exist there. A default that points at a path which is merely absent
 # would be caught by the mount check below; one that points at a path which exists on the root disk
 # would not, which is why the default names the real thing.
 NAS="${PLANNING_NAS_DIR:-/data/docker/volumes/hex-data/_data/backups/blufor-planning}"
 KEEP="${PLANNING_BACKUP_KEEP:-14}"
+# The Data Protection key ring goes to its OWN folder, a sibling of $NAS and not inside it (M1c review B1).
+# It is a secret: whoever holds both the database dump and the ring can open every sender's Tracking
+# token. Keeping them in different places means a leaked database backup alone opens nothing.
+NAS_KEYS="${PLANNING_KEYS_NAS_DIR:-$(dirname "$NAS")/blufor-planning-keys}"
 
 # How to shout. Left as a hook rather than wired to one notifier: this script should not decide
 # what the fleet uses, and a wrong guess here is an alert nobody receives. Unset means stderr,
@@ -91,7 +96,10 @@ verify_dump() {
   tables="$(gzip -dc "$f" | grep -cE '^CREATE TABLE ' || true)"
   [ "$tables" -ge 5 ] || { alert "$f has only $tables CREATE TABLE statements; that is not the Planning schema"; return 1; }
 
-  gzip -dc "$f" | grep -q '"Accounts"' \
+  # grep -c, not grep -q: -q exits at the first match, gzip then dies of SIGPIPE, and pipefail turns that
+  # into a failed check on a GOOD dump (false alarm 2026-12-09 15:51Z). -c reads the whole stream.
+  accounts="$(gzip -dc "$f" | grep -c '"Accounts"' || true)"
+  [ "${accounts:-0}" -ge 1 ] \
     || { alert "$f has no Accounts table; it is not the Planning database"; return 1; }
 
   log "dump verified: $(du -h "$f" | cut -f1), $tables tables"
@@ -119,7 +127,32 @@ docker exec "$PGC" pg_dump -U "$PGUSER" -d "$PGDB" | gzip > "$dump" \
 verify_dump "$dump" || { rm -f "$dump"; exit 4; }
 sha256sum "$dump" > "$dump.sha256"
 
-# ── 2. The uploads ─────────────────────────────────────────────────────────────────────────────
+# ── 2. The key ring ──────────────────────────────────────────────────────────────────────────────
+#
+# Without it every stored sender token is unreadable after a restore, and every scheduled send goes on
+# hold. NO --delete, on purpose: an old key may still open an old token, so a key that vanished from the
+# source must stay in the backup. Mode 700 because it is a secret. The folder holds nothing until the
+# first sender token is sealed, so an empty source is normal and is not an error.
+# BEFORE the uploads (#1387): the uploads guard can refuse, and from 2026-12-10 to 12-13 each refusal
+# also skipped this step, so the key ring copy on the NAS went four days stale.
+if [ -d "$KEYS_DIR" ]; then
+  mkdir -p "$NAS_KEYS" && chmod 700 "$NAS_KEYS"
+  # Never inside the database backup folder: that is the point of the separate place.
+  case "$(realpath -m "$NAS_KEYS")/" in
+    "$(realpath -m "$NAS")"/*) alert "$NAS_KEYS is inside $NAS; the key ring must be kept apart from the database dumps"; exit 5 ;;
+  esac
+  rsync -a --numeric-ids "$KEYS_DIR/" "$NAS_KEYS/" \
+    || { alert "rsync of the key ring $KEYS_DIR failed"; exit 5; }
+  chmod 700 "$NAS_KEYS"   # rsync -a copied the source folder's mode onto it
+  # Read it back: every key file in the source must now be in the copy.
+  missing="$(cd "$KEYS_DIR" && find . -type f ! -name '.probe*' ! -name '.publish-probe' | while read -r f; do [ -f "$NAS_KEYS/$f" ] || echo "$f"; done)"
+  [ -z "$missing" ] || { alert "the key ring copy is missing: $missing"; exit 5; }
+  log "key ring mirrored to $NAS_KEYS ($(find "$NAS_KEYS" -type f | wc -l) files)"
+else
+  log "no key folder at $KEYS_DIR; skipping"
+fi
+
+# ── 2b. The uploads ───────────────────────────────────────────────────────────────────────────────
 #
 # Mirrored rather than snapshotted: these are write-once attachments, and fourteen copies of the
 # same briefing PDFs would fill the NAS to protect against nothing. --delete is deliberate but
@@ -141,17 +174,39 @@ if [ -d "$FILES_DIR" ]; then
     exit 5
   fi
 
-  # And the blunt check that catches everything else: a source with nothing in it, against a NAS
-  # copy that has something. There is no innocent reading of that.
-  src_count="$(find "$FILES_DIR" -type f 2>/dev/null | head -1 | wc -l)"
-  nas_count="$(find "$NAS/files" -type f 2>/dev/null | head -1 | wc -l)"
-  if [ "$src_count" = 0 ] && [ "$nas_count" != 0 ]; then
-    alert "$FILES_DIR is empty but the NAS copy is not; refusing to delete the backup of the uploads"
+  # And the check that catches everything else: the DATABASE says these uploads exist, and the disk
+  # does not have them. That is a wiped or swapped volume, and mirroring it would empty the NAS copy.
+  #
+  # Compare against the database, NOT against the NAS mirror (#1387). The mirror only says what WAS
+  # there. On 2026-12-09 the last upload (a test briefing PDF) was deleted on purpose; the disk had 0,
+  # the mirror had 1, and a mirror-based guard refused every night from 12-10 to 12-13 -- four nights of
+  # failed backups for a correct delete. When the database ALSO says 0, the deletes are real: mirror
+  # them, and the --backup-dir below keeps every removed file in the attic.
+  #
+  # One row is at least one file: an attachment or a map file is one file, a trace layer is a source
+  # plus images and tiles. "Far fewer" is fewer than half, not "one short": a map row gets its key
+  # when the upload slot is issued, before the bytes arrive, so an abandoned upload is a row with no
+  # file. One stray row must not stop the backup; a wiped disk is far below half.
+  #
+  # Fail closed: if the count cannot be read, nothing can tell a delete from a wipe.
+  db_files="$(docker exec "$PGC" psql -U "$PGUSER" -d "$PGDB" -tAq -v ON_ERROR_STOP=1 -c '
+    SELECT (SELECT count(*) FROM "InfoSectionAttachments")
+         + (SELECT count(*) FROM "MapResources" WHERE "R2Key" IS NOT NULL)
+         + (SELECT count(*) FROM "MapTraceLayers");' 2>/dev/null | tr -d '[:space:]' || true)"
+  case "$db_files" in
+    ''|*[!0-9]*) alert "cannot read the count of uploads from the database ($PGDB in $PGC); refusing to mirror, because a delete and a wiped disk look the same without it"; exit 5 ;;
+  esac
+  # The app's health probe and publish.sh's probe are not uploads.
+  disk_files="$(find "$FILES_DIR" -type f ! -path "$FILES_DIR/.health/*" ! -name '.publish-probe' 2>/dev/null | wc -l)"
+  log "uploads: the database lists $db_files, the disk holds $disk_files files"
+  if [ "$db_files" -gt 0 ] && [ $((disk_files * 2)) -lt "$db_files" ]; then
+    alert "the database lists $db_files uploads but $FILES_DIR holds only $disk_files files; the uploads volume looks wiped or replaced; refusing to mirror it over the NAS copy"
     exit 5
   fi
 
   # Deletions go somewhere recoverable rather than nowhere. If the guards above are ever wrong,
-  # this is the difference between a bad night and a lost briefing.
+  # this is the difference between a bad night and a lost briefing. The attic is never pruned: this
+  # script only ever removes tonight's folder, and only when it is empty.
   attic="$NAS/files-removed/$stamp"
   log "mirroring uploads"
   rsync -a --delete --numeric-ids --backup --backup-dir="$attic" "$FILES_DIR/" "$NAS/files/" \

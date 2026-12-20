@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { useParams } from 'react-router'
+import { Link, useParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowDown, ArrowUp, Bold, File as FileIcon, Heading, Link2, List, Lock, Plus } from 'lucide-react'
+import { ArrowDown, ArrowUp, Bold, Eye, File as FileIcon, Heading, Link2, List, Lock, Plus } from 'lucide-react'
 import { Button, Card, Chip, Field, Input, Note } from '@/components/ui'
 import { LeaveDialog } from '@/components/UnsavedChanges'
 import { usePlan } from '@/hooks/usePlan'
@@ -268,7 +268,13 @@ export function BriefingEditorPage() {
 
   return frame(
     <>
-      <h1 className="text-[28px] font-bold leading-tight text-fg">Briefing</h1>
+      <div className="flex items-start justify-between gap-4">
+        <h1 className="text-[28px] font-bold leading-tight text-fg">Briefing</h1>
+        {/* B02 (#1024, #1246): staff reach the reader here, because the sidebar link opens this editor. */}
+        <Link to={`/plans/${planId}/briefing/read`} className="inline-flex items-center gap-2 rounded-control border border-line px-3.5 py-2 text-[14px] font-semibold text-fg no-underline">
+          <Eye size={16} aria-hidden /> Read as a player
+        </Link>
+      </div>
       <p className="mt-1 max-w-[900px] text-[14.5px] text-muted">
         {side} reads this on the web before the event. Sections marked “In Tracking” are also in {side}&rsquo;s Event briefing in BLUFOR Tracking.
       </p>
@@ -287,7 +293,9 @@ export function BriefingEditorPage() {
           </div>
         </Card>
       ) : (
-        <div className="mt-6 grid gap-4 lg:grid-cols-[300px_minmax(0,1fr)_320px]">
+        <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-[300px_minmax(0,1fr)_320px]">
+          {/* grid-cols-1 is minmax(0, 1fr). Without it the phone's one column grows to the widest card's
+              min-content, and the page scrolls sideways (#1375: 395 px at 390, 343 px at 320). */}
           {/* ── the list of sections ── */}
           <Card className="p-3" aria-label="Sections">
             <div className="flex items-center justify-between px-1 pb-2 pt-1">
@@ -301,8 +309,8 @@ export function BriefingEditorPage() {
                 const on = s.id === selectedId
                 const other = !!s.lock && !s.lock.mine
                 return (
-                  <li key={s.id} className={cn('flex items-center gap-1 rounded-lg border p-1', on ? 'border-link bg-panel' : 'border-transparent')}>
-                    <button type="button" onClick={() => switchTo(s.id)} aria-current={on ? 'true' : undefined} className="min-w-0 flex-1 rounded-md px-2 py-1.5 text-left">
+                  <li key={s.id} className={cn('flex items-center gap-1 rounded-control border p-1', on ? 'border-link bg-panel' : 'border-transparent')}>
+                    <button type="button" onClick={() => switchTo(s.id)} aria-current={on ? 'true' : undefined} className="min-w-0 flex-1 rounded-chip px-2 py-1.5 text-left">
                       <span className="block truncate text-sm font-semibold text-fg">{s.title}</span>
                       <span className={cn('block text-xs', s.audience === 'leaders' ? 'text-warn' : 'text-muted')}>{audienceLabel(s.audience)}</span>
                     </button>
@@ -343,13 +351,13 @@ export function BriefingEditorPage() {
                   onChange={(e) => setForm({ ...form, title: e.target.value })} />
               </Field>
 
-              <div className="mt-4 flex items-center gap-1 rounded-lg border border-line bg-ink px-2 py-1.5" role="toolbar" aria-label="Formatting">
+              <div className="mt-4 flex flex-wrap items-center gap-1 rounded-control border border-line bg-ink px-2 py-1.5" role="toolbar" aria-label="Formatting">
                 {([['heading', Heading, 'Heading'], ['bold', Bold, 'Bold'], ['list', List, 'Bulleted list'], ['link', Link2, 'Link']] as const).map(([k, Icon, label]) => (
-                  <button key={k} type="button" aria-label={label} title={label} disabled={disabled || mode === 'preview'} onClick={() => edit(k)} className="rounded p-1.5 text-muted hover:text-fg disabled:opacity-40">
+                  <button key={k} type="button" aria-label={label} title={label} disabled={disabled || mode === 'preview'} onClick={() => edit(k)} className="rounded-tag p-1.5 text-muted hover:text-fg disabled:opacity-40">
                     <Icon size={18} aria-hidden />
                   </button>
                 ))}
-                <button type="button" aria-label="Attach a file" title="Attach a file" disabled={disabled} onClick={() => fileRef.current?.click()} className="rounded p-1.5 text-muted hover:text-fg disabled:opacity-40">
+                <button type="button" aria-label="Attach a file" title="Attach a file" disabled={disabled} onClick={() => fileRef.current?.click()} className="rounded-tag p-1.5 text-muted hover:text-fg disabled:opacity-40">
                   <FileIcon size={18} aria-hidden />
                 </button>
                 <span className="ml-auto flex gap-3 text-[13px] font-semibold" role="group" aria-label="View">
@@ -366,10 +374,10 @@ export function BriefingEditorPage() {
                   disabled={disabled}
                   maxLength={100_000}
                   onChange={(e) => setForm({ ...form, body: e.target.value })}
-                  className="mt-3 block min-h-[360px] w-full rounded-lg border-2 border-link bg-panel p-4 text-[14.5px] leading-relaxed text-fg disabled:opacity-70"
+                  className="mt-3 block min-h-[360px] w-full rounded-control border-2 border-link bg-panel p-4 text-[14.5px] leading-relaxed text-fg disabled:opacity-70"
                 />
               ) : (
-                <div className="mt-3 min-h-[360px] rounded-lg border border-line bg-panel p-4" aria-label="Preview">
+                <div className="mt-3 min-h-[360px] rounded-control border border-line bg-panel p-4" aria-label="Preview">
                   {form.body.trim() ? <Markdown source={form.body} /> : <p className="text-muted">Nothing to preview yet.</p>}
                 </div>
               )}
@@ -377,7 +385,7 @@ export function BriefingEditorPage() {
               <h3 className="mt-6 text-sm font-bold text-fg">Attachments</h3>
               <ul className="mt-2 space-y-2">
                 {sel.attachments.map((a) => (
-                  <li key={a.id} className="flex items-center gap-3 rounded-lg border border-line bg-ink px-3 py-2.5 text-[13.5px] text-fg">
+                  <li key={a.id} className="flex items-center gap-3 rounded-control border border-line bg-ink px-3 py-2.5 text-[13.5px] text-fg">
                     <FileIcon size={18} className="text-muted" aria-hidden />
                     <span className="min-w-0 flex-1 truncate">{a.friendlyName} · {kb(a.fileSizeBytes)}</span>
                     <button type="button" disabled={disabled} onClick={() => onRemoveFile(a)} aria-label={`Remove ${a.friendlyName}`} className="font-semibold text-err disabled:opacity-40">Remove</button>

@@ -66,6 +66,26 @@ public class RadioPlannerTests
     }
 
     [Fact]
+    public void Two_nets_with_one_name_on_one_channel_are_a_conflict_and_both_are_marked()
+    {
+        // #1251 (M6): both "Command", both FRS 1. Folding by name made them one net and showed no conflict.
+        var nets = new[] { Net("Command", "FRS1"), Net("Command", "FRS1"), Net("Anvil", "FRS3") };
+        IReadOnlyList<RadioConflict> conflicts = RadioPlanner.Conflicts(RadioChannels.Us, null, nets);
+
+        conflicts.Should().ContainSingle().Which.NetIds.Should().BeEquivalentTo(new[] { nets[0].Id, nets[1].Id });
+        RadioPlanner.Check(RadioChannels.Us, nets[0], conflicts).Should().Be(RadioPlanner.Conflict);
+        RadioPlanner.Check(RadioChannels.Us, nets[1], conflicts).Should().Be(RadioPlanner.Conflict);
+        RadioPlanner.Check(RadioChannels.Us, nets[2], conflicts).Should().Be(RadioPlanner.Ok);   // control: a clean net stays ok
+    }
+
+    [Fact]
+    public void One_net_with_one_channel_as_primary_and_alternate_is_not_a_conflict_with_itself()
+    {
+        var nets = new[] { Net("Command", "FRS1", "FRS1") };
+        RadioPlanner.Conflicts(RadioChannels.Us, null, nets).Should().BeEmpty();
+    }
+
+    [Fact]
     public void A_conflict_is_by_frequency_so_FRS_3_and_GMRS_3_clash()
     {
         var nets = new[] { Net("Anvil", "FRS3"), Net("Command", "GMRS3") };

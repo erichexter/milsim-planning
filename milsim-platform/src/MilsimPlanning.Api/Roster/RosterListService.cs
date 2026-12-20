@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Linq.Expressions;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using MilsimPlanning.Api.Auth;
@@ -10,22 +11,42 @@ namespace MilsimPlanning.Api.Roster;
 /// <summary>
 /// The roster screen, R01/R02/R06 (#1007).
 /// </summary>
-public sealed class RosterListService(AppDbContext db, IPlanAccess access)
+public sealed class RosterListService(AppDbContext db, IPlanAccess access, ICurrentUser me)
 {
     /// <summary>
     /// R01 says it plainly under the heading: "Emails are shown to co-leaders and unit leaders
-    /// only."
+    /// only." S03 narrows it: a unit leader sees the addresses of their OWN unit (#1226, M5).
     ///
     /// <para>A side has hundreds of players and every one of them can read the roster. Handing all
     /// of them every address turns a roster into a mailing list for whoever asks.</para>
     /// </summary>
-    private static bool MaySeeEmails(PlanRole role) => role >= PlanRole.SquadLeader;
+    private static bool MaySeeAnyEmail(PlanRole role) => role >= PlanRole.SquadLeader;
 
     public async Task<RosterPage> ListAsync(
-        Guid planId, string? tab, string? search, int page, int perPage, CancellationToken ct)
+        Guid planId, string? tab, string? search, int page, int perPage, CancellationToken ct,
+        string? sort = null, string? dir = null)
     {
         PlanRole role = await access.RequireAsync(planId, PlanRole.Player, ct);
-        bool emails = MaySeeEmails(role);
+        bool staffView = PlanAccess.IsStaff(role);
+        bool emails = MaySeeAnyEmail(role);
+
+        /* WHOSE ADDRESS THIS CALLER MAY READ. Staff: all. A platoon leader: their platoon. A squad
+         * leader: their squad. Anybody else, or a leader not yet put in a unit: nobody's. One
+         * predicate, used for the column and for the search, so the search cannot read what the
+         * column hides. */
+        Guid? myPlatoon = null, mySquad = null;
+        if (emails && !staffView)
+        {
+            Guid accountId = me.AccountId;
+            var mine = await db.EventPlayers.AsNoTracking()
+                .Where(p => p.FactionPlanId == planId && p.AccountId == accountId
+                            && p.Status == RosterStatus.OnTheSide)
+                .Select(p => new { p.PlatoonId, p.SquadId })
+                .FirstOrDefaultAsync(ct);
+            myPlatoon = mine?.PlatoonId;
+            mySquad = mine?.SquadId;
+        }
+        bool platoonLeader = role == PlanRole.PlatoonLeader;
 
         IQueryable<EventPlayer> all = db.EventPlayers.AsNoTracking()
             .Where(p => p.FactionPlanId == planId);
@@ -34,21 +55,35 @@ public sealed class RosterListService(AppDbContext db, IPlanAccess access)
          * not on the roster: a leader counting heads must not count names nobody has taken. */
         all = all.Where(p => p.Email != null);
 
+        /* A PLAYER SEES ONLY WHO HOLDS A PLACE (#1226, M4). Somebody a leader turned away, somebody
+         * waiting for approval and somebody on the waitlist are not on the side. The board's P02b
+         * promises a waiting player "sees nothing of the plan", and the same must hold for
+         * everybody else's view of them. Staff keep every row: they decide those cases. */
+        if (!staffView) all = all.Where(p => p.Status == RosterStatus.OnTheSide);
+
+        /* The four working counts are staff business too: "waiting 1" tells a player somebody is
+         * being held back, and "email not confirmed" tells them whose address is unchecked. */
         var counts = new RosterCounts(
             All: await all.CountAsync(ct),
+            /* "ON THE SIDE" HAS ONE MEANING: holding a place (OnTheSide or Offered), the same rule
+             * Recruiting and the overview use. `All` also counts waiting, waitlisted, declined and
+             * lapsed rows, so printing it as "on the side" showed BARON 230 here against 200 of 200
+             * on the overview (M6, #1229). `All` stays for the empty state and the tab. */
+            OnTheSide: await all.CountAsync(
+                p => p.Status == RosterStatus.OnTheSide || p.Status == RosterStatus.Offered, ct),
             NotAssigned: await all.CountAsync(p => p.SquadId == null, ct),
-            EmailNotConfirmed: await all.CountAsync(p => p.AccountId == null, ct),
-            JoinedByLink: await all.CountAsync(p => p.JoinedByLinkAt != null, ct),
-            WaitingApproval: await all.CountAsync(p => p.Status == RosterStatus.WaitingForApproval, ct),
-            Waitlisted: await all.CountAsync(p => p.Status == RosterStatus.Waitlisted, ct));
+            EmailNotConfirmed: staffView ? await all.CountAsync(p => p.AccountId == null, ct) : 0,
+            JoinedByLink: staffView ? await all.CountAsync(p => p.JoinedByLinkAt != null, ct) : 0,
+            WaitingApproval: staffView ? await all.CountAsync(p => p.Status == RosterStatus.WaitingForApproval, ct) : 0,
+            Waitlisted: staffView ? await all.CountAsync(p => p.Status == RosterStatus.Waitlisted, ct) : 0);
 
         IQueryable<EventPlayer> rows = tab switch
         {
             "notAssigned" => all.Where(p => p.SquadId == null),
-            "emailNotConfirmed" => all.Where(p => p.AccountId == null),
-            "joinedByLink" => all.Where(p => p.JoinedByLinkAt != null),
-            "waitingApproval" => all.Where(p => p.Status == RosterStatus.WaitingForApproval),
-            "waitlisted" => all.Where(p => p.Status == RosterStatus.Waitlisted),
+            "emailNotConfirmed" when staffView => all.Where(p => p.AccountId == null),
+            "joinedByLink" when staffView => all.Where(p => p.JoinedByLinkAt != null),
+            "waitingApproval" when staffView => all.Where(p => p.Status == RosterStatus.WaitingForApproval),
+            "waitlisted" when staffView => all.Where(p => p.Status == RosterStatus.Waitlisted),
             _ => all,
         };
 
@@ -57,14 +92,14 @@ public sealed class RosterListService(AppDbContext db, IPlanAccess access)
             string q = search.Trim().ToLowerInvariant();
             /* Searching an address is a STAFF search. Letting a player type a guess and watch the
              * count change would hand them the addresses the column already hides. */
-            rows = emails
-                ? rows.Where(p => p.Name.ToLower().Contains(q)
-                                  || (p.Callsign != null && p.Callsign.ToLower().Contains(q))
-                                  || (p.TeamAffiliation != null && p.TeamAffiliation.ToLower().Contains(q))
-                                  || (p.Email != null && p.Email.ToLower().Contains(q)))
-                : rows.Where(p => p.Name.ToLower().Contains(q)
-                                  || (p.Callsign != null && p.Callsign.ToLower().Contains(q))
-                                  || (p.TeamAffiliation != null && p.TeamAffiliation.ToLower().Contains(q)));
+            rows = rows.Where(p => p.Name.ToLower().Contains(q)
+                                   || (p.Callsign != null && p.Callsign.ToLower().Contains(q))
+                                   || (p.TeamAffiliation != null && p.TeamAffiliation.ToLower().Contains(q))
+                                   || (emails && p.Email != null && p.Email.ToLower().Contains(q)
+                                       && (staffView
+                                           || (platoonLeader
+                                               ? myPlatoon != null && p.PlatoonId == myPlatoon
+                                               : mySquad != null && p.SquadId == mySquad))));
         }
 
         /* R01 and R06 both show ONE role column, and for staff it shows their plan role, not
@@ -80,30 +115,110 @@ public sealed class RosterListService(AppDbContext db, IPlanAccess access)
         perPage = Math.Clamp(perPage, 1, 200);
         page = Math.Max(1, page);
 
-        var items = await rows
-            .OrderBy(p => p.Name)
+        var items = await Sorted(rows, planId, sort, dir == "desc", staffView)
             .Skip((page - 1) * perPage)
             .Take(perPage)
             .Select(p => new RosterRow(
                 p.Id,
                 p.Name,
-                emails ? p.Email : null,
+                emails && (staffView
+                           || (platoonLeader
+                               ? myPlatoon != null && p.PlatoonId == myPlatoon
+                               : mySquad != null && p.SquadId == mySquad))
+                    ? p.Email : null,
                 p.Callsign,
                 p.TeamAffiliation,
                 p.Platoon != null ? p.Platoon.Name : null,
                 p.Squad != null ? p.Squad.Name : null,
                 p.UnitRole.ToString(),
-                p.AccountId != null,
-                p.JoinedByLinkAt != null,
-                p.Status.ToString(),
+                staffView && p.AccountId != null,
+                staffView && p.JoinedByLinkAt != null,
+                staffView ? p.Status.ToString() : null,
                 p.AccountId))
             .ToListAsync(ct);
 
         var withRole = items
-            .Select(r => r with { UnitRole = StaffOrUnitRole(r, staff) })
+            .Select(r => r with
+            {
+                UnitRole = StaffOrUnitRole(r, staff),
+                /* THE ACCOUNT ID IS TRACKING'S USER ID. It was only here to work out the role above,
+                 * and it went to every player (#1226, M4). Staff keep it; nobody else gets it. */
+                AccountIdForRole = staffView ? r.AccountIdForRole : null,
+            })
             .ToList();
 
         return new RosterPage(withRole, counts, matching, page, perPage, emails);
+    }
+
+    /// <summary>
+    /// R01 column sort (#1082, Review 2 Minor 24).
+    ///
+    /// <para>THE SERVER SORTS, NOT THE BROWSER. The roster comes 50 to a page, and a side has 300
+    /// and more. Sorting one page in the browser would show "A to Z" that is only A to Z of the
+    /// first 50 names.</para>
+    ///
+    /// <para>STABLE: every order ends on the name and then the row id. Two players with the same
+    /// team keep the same places on every load and on every page, so paging never skips or
+    /// repeats a row.</para>
+    ///
+    /// <para>EMPTY LAST: "Not assigned" and "—" go to the bottom in both directions. A leader who
+    /// sorts by unit wants the units, not 26 blanks at the top.</para>
+    ///
+    /// <para>CASE DOES NOT COUNT. Postgres on Alpine (dev, CI and production) compares text byte by
+    /// byte, so "Zulu" came before "alpha" and a pasted "mike smith" went below every capital
+    /// letter. Each text key is compared in lower case (second review of #1082).</para>
+    /// </summary>
+    private IOrderedQueryable<EventPlayer> Sorted(
+        IQueryable<EventPlayer> rows, Guid planId, string? sort, bool desc, bool staffView)
+    {
+        IOrderedQueryable<EventPlayer> ordered;
+        switch (sort)
+        {
+            case "callsign":
+                ordered = rows.OrderBy(p => p.Callsign == null);
+                ordered = desc ? ordered.ThenByDescending(p => p.Callsign!.ToLower()) : ordered.ThenBy(p => p.Callsign!.ToLower());
+                break;
+            case "team":
+                ordered = rows.OrderBy(p => p.TeamAffiliation == null);
+                ordered = desc ? ordered.ThenByDescending(p => p.TeamAffiliation!.ToLower()) : ordered.ThenBy(p => p.TeamAffiliation!.ToLower());
+                break;
+            case "unit":
+                /* The order the leader gave the units on H01, not the alphabet: "10th Plt" must
+                 * not come before "2nd Plt". The squad comes after its platoon. */
+                ordered = rows.OrderBy(p => p.Platoon == null);
+                ordered = desc
+                    ? ordered.ThenByDescending(p => p.Platoon!.Order).ThenByDescending(p => p.Platoon!.Name.ToLower())
+                             .ThenBy(p => p.Squad == null)
+                             .ThenByDescending(p => p.Squad!.Order).ThenByDescending(p => p.Squad!.Name.ToLower())
+                    : ordered.ThenBy(p => p.Platoon!.Order).ThenBy(p => p.Platoon!.Name.ToLower())
+                             .ThenBy(p => p.Squad == null)
+                             .ThenBy(p => p.Squad!.Order).ThenBy(p => p.Squad!.Name.ToLower());
+                break;
+            case "role":
+                /* The role the column SHOWS: faction leader, co-leader, platoon leader, squad
+                 * leader, player. A staff row is ranked by its plan role, the same rule as
+                 * StaffOrUnitRole, so the sort agrees with what is printed. Ascending is the
+                 * chain of command from the top. */
+                Expression<Func<EventPlayer, int>> rank = p =>
+                    db.FactionStaff
+                        .Where(f => f.FactionPlanId == planId && f.AccountId == p.AccountId)
+                        .Select(f => (int?)(10 + (int)f.Role))
+                        .FirstOrDefault() ?? (int)p.UnitRole;
+                ordered = desc ? rows.OrderBy(rank) : rows.OrderByDescending(rank);
+                break;
+            /* STAFF ONLY. A player's view prints no email state, so a sort on it would hand them
+             * what the column hides: who has confirmed, read off the row order. A player who asks
+             * for it gets the plain name order. Ascending puts the unconfirmed first, because
+             * those are the rows a leader has to chase. */
+            case "email" when staffView:
+                ordered = desc ? rows.OrderBy(p => p.AccountId == null) : rows.OrderByDescending(p => p.AccountId == null);
+                break;
+            default:
+                return desc
+                    ? rows.OrderByDescending(p => p.Name.ToLower()).ThenByDescending(p => p.Id)
+                    : rows.OrderBy(p => p.Name.ToLower()).ThenBy(p => p.Id);
+        }
+        return ordered.ThenBy(p => p.Name.ToLower()).ThenBy(p => p.Id);
     }
 
     /// <summary>
@@ -175,10 +290,10 @@ public sealed class RosterListService(AppDbContext db, IPlanAccess access)
 public sealed record RosterRow(
     Guid Id, string Name, string? Email, string? Callsign, string? Team,
     string? Platoon, string? Squad, string UnitRole,
-    bool EmailConfirmed, bool JoinedByLink, string Status, Guid? AccountIdForRole = null);
+    bool EmailConfirmed, bool JoinedByLink, string? Status, Guid? AccountIdForRole = null);
 
 public sealed record RosterCounts(
-    int All, int NotAssigned, int EmailNotConfirmed, int JoinedByLink, int WaitingApproval, int Waitlisted);
+    int All, int OnTheSide, int NotAssigned, int EmailNotConfirmed, int JoinedByLink, int WaitingApproval, int Waitlisted);
 
 public sealed record RosterPage(
     IReadOnlyList<RosterRow> Players, RosterCounts Counts,

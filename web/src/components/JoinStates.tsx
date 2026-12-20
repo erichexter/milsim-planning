@@ -5,13 +5,13 @@ import type { MyJoinState } from '../lib/api'
 export function JoinStates({ state, invitedBy, onAction }: {
   state: MyJoinState
   invitedBy: string | null
-  onAction?: (what: 'accept' | 'leave' | 'join') => Promise<void> | void
+  onAction?: (what: 'accept' | 'leave') => Promise<void> | void
 }) {
   const side = state.shortName ?? state.sideName
   const leader = invitedBy ?? 'a leader'
   const [busy, setBusy] = useState(false)
 
-  async function act(what: 'accept' | 'leave' | 'join') {
+  async function act(what: 'accept' | 'leave') {
     if (!onAction) return
     setBusy(true)
     try { await onAction(what) } finally { setBusy(false) }
@@ -34,10 +34,19 @@ export function JoinStates({ state, invitedBy, onAction }: {
   /* LAPSED IS ITS OWN SCREEN, not a silent fall-through to the waitlist card. Somebody whose
      offer ran out needs to know that is what happened, and where they are now. */
   if (state.status === 'Lapsed') return <Lapsed state={state} side={side} />
+  /* DECLINED IS NOT LAPSED (#1224). A leader said no, so the page offers no way back in. */
+  if (state.status === 'Declined') {
+    return (
+      <Card tone="neutral" testId="state-declined">
+        <h2 className="text-lg font-semibold text-fg">Not accepted</h2>
+        <p className="mt-1 text-sm text-muted">{`A leader of ${side} did not accept your join. Ask ${leader} if you think this is a mistake.`}</p>
+      </Card>
+    )
+  }
   if (state.status === 'WaitingForApproval') return <Waiting leader={leader} />
   if (!state.linkIsOpen) return <Closed state={state} side={side} leader={leader} />
   if (state.sideIsFull) {
-    return <Full state={state} side={side} leader={leader} busy={busy} onJoin={() => void act('join')} />
+    return <Full state={state} side={side} leader={leader} />
   }
   return null
 }
@@ -49,7 +58,7 @@ function Card({ tone, children, testId }: {
 }) {
   const edge = tone === 'ok' ? 'border-l-ok' : tone === 'warn' ? 'border-l-warn' : 'border-l-line'
   return (
-    <section className={`rounded-lg border border-line border-l-4 ${edge} bg-raised p-4`} data-testid={testId}>
+    <section className={`rounded-control border border-line border-l-4 ${edge} bg-raised p-4`} data-testid={testId}>
       {children}
     </section>
   )
@@ -82,7 +91,7 @@ function Joined({ state, side, leader }: { state: MyJoinState; side: string; lea
           <span className="block text-muted">
             {state.sentToTracking
               ? `${side} is open in BLUFOR Tracking now.`
-              : `${side} opens in BLUFOR Tracking; we email you.`}
+              : `${side} opens in BLUFOR Tracking when it is sent.`}
           </span>
         </li>
       </ul>
@@ -166,7 +175,7 @@ function Offered({ state, onAccept, onDecline, busy }: {
           onClick={onAccept}
           disabled={busy}
           data-testid="confirm-place"
-          className="rounded-md bg-button px-4 py-2 text-sm font-medium text-ink disabled:opacity-50"
+          className="rounded-chip bg-button px-4 py-2 text-sm font-medium text-ink disabled:opacity-50"
         >
           Confirm my place
         </button>
@@ -220,9 +229,7 @@ function Closed({ state, side, leader }: { state: MyJoinState; side: string; lea
 }
 
 /** P03, every place taken. */
-function Full({ state, side, leader, busy, onJoin }: {
-  state: MyJoinState; side: string; leader: string; busy: boolean; onJoin: () => void
-}) {
+function Full({ state, side, leader }: { state: MyJoinState; side: string; leader: string }) {
   /* "A leader" is the fallback when the side has no named owner, and it starts a sentence. */
   const who = leader.charAt(0).toUpperCase() + leader.slice(1)
   return (
@@ -230,22 +237,10 @@ function Full({ state, side, leader, busy, onJoin }: {
       <h2 className="text-lg font-semibold text-fg">{side} is full</h2>
       <p className="mt-1 text-sm text-muted">
         {who} capped {side} and all the places are taken.
-        {state.waitlistWhenFull && ` Join ${side}'s waitlist and we email you if a place opens.`}
+        {state.waitlistWhenFull && ` Join ${side}'s waitlist with the form below, and we email you if a place opens.`}
       </p>
-      {/* THE CARD OFFERS THE WAITLIST, SO IT HAS TO HAVE A BUTTON. A state replaces the sign-up
-          form, so on a full side there was nothing to press: the card said "join the waitlist"
-          and gave a person no way to do it. Only shown when the side keeps a waitlist. */}
-      {state.waitlistWhenFull && (
-        <button
-          type="button"
-          onClick={onJoin}
-          disabled={busy}
-          data-testid="join-waitlist"
-          className="mt-3 w-full rounded-md bg-button px-4 py-2.5 text-sm font-medium text-ink disabled:opacity-50"
-        >
-          Join {side}'s waitlist
-        </button>
-      )}
+      {/* THE WAITLIST GOES THROUGH THE JOIN FORM (#1401), shown under this card by the join page. A bare button
+          here joined with no name and no callsign, and the roster row got the email as the name. */}
       {/* SAID ON EVERY SCREEN THAT LOOKS LIKE A REFUSAL. Somebody who has paid for a ticket
           and then reads "full" needs to know the two are not connected. */}
       <p className="mt-3 text-sm text-muted">Your event ticket is not affected.</p>

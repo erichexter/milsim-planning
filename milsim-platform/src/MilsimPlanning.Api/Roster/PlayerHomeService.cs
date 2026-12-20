@@ -121,7 +121,9 @@ public sealed class PlayerHomeService(
         EventPlayer row = await MyRowAsync(planId, ct, tracked: true);
 
         /* "They turned the place down" is exactly this, so the existing status is used: a lapsed row
-         * holds no place, grants no access, and is never offered or claimed again. */
+         * holds no place, grants no access, and is not offered again. The person MAY join again, but
+         * only through the join rules (cap, waitlist, approval), so giving up a place cannot be
+         * undone past the cap (#1250, review M4; the rules came with #1224). */
         row.Status = RosterStatus.Lapsed;
         row.SquadId = null;
         row.PlatoonId = null;

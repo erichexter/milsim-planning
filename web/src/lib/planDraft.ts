@@ -17,6 +17,8 @@ export interface PlanDraft {
   timeZone: string
   fieldName: string
   eventSiteUrl: string
+  /** Set when the plan is started from a field page (K00, #1087). The API checks the caller is on its staff. */
+  fieldId?: string
 }
 
 export const EMPTY_DRAFT: PlanDraft = {

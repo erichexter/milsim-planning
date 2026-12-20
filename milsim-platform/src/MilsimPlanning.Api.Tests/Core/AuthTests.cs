@@ -150,6 +150,40 @@ public class AuthTests(PostgreSqlFixture pg) : IClassFixture<PostgreSqlFixture>,
     }
 
     /// <summary>
+    /// Cloudflare puts its analytics script into HTML it is allowed to change, and the CSP then
+    /// blocks it (#1109). Every way Planning serves a page must say "no-transform", and keep the
+    /// "no-cache" it already chose. The API answer is the control: JSON is never changed, so it
+    /// keeps its own "no-store" and gets nothing added.
+    /// </summary>
+    [Fact]
+    public async Task Every_page_tells_the_proxy_not_to_change_it()
+    {
+        HttpClient anon = _f.ClientWith(null);
+        // The index (default file), a deep link (the fallback) and a join link (its own route).
+        foreach (string path in new[] { "", "some/page", "join/no-such-link" })
+        {
+            HttpResponseMessage page = await anon.GetAsync(path);
+            page.StatusCode.Should().Be(HttpStatusCode.OK, path);
+            page.Content.Headers.ContentType!.MediaType.Should().Be("text/html", path);
+            page.Headers.CacheControl!.NoTransform.Should().BeTrue(path);
+            page.Headers.CacheControl.NoCache.Should().BeTrue(path);
+        }
+
+        string token = _f.Tracking.Session(Guid.NewGuid(), "no-transform@example.com");
+        HttpResponseMessage api = await _f.ClientWith(token).GetAsync("api/account");
+        api.StatusCode.Should().Be(HttpStatusCode.OK);
+        api.Headers.CacheControl!.NoStore.Should().BeTrue();
+        api.Headers.CacheControl.NoTransform.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("", "no-transform")]
+    [InlineData("no-cache", "no-cache, no-transform")]
+    [InlineData("no-cache, No-Transform", "no-cache, No-Transform")]
+    public void No_transform_is_added_once(string before, string after) =>
+        Middleware.WithNoTransform(before).Should().Be(after);
+
+    /// <summary>
     /// The map's one exception, and nothing more (#1028): the tile host may serve images and answer
     /// fetches, and appears nowhere else. Each directive is compared whole, so a second host, a wildcard
     /// "https:", or a blob: worker would fail here.

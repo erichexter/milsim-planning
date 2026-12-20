@@ -38,6 +38,16 @@
       "callsign": "VIPER",
       "role": "Squad leader",
       "note": "A unit leader, not staff. Signs in to shoot E03 (#1009): a squad leader opens an edit route and sees the no-access card."
+    },
+    {
+      "key": "SHADE",
+      "id": "44444444-4444-4444-8444-444444444444",
+      "email": "ed.cole@example.com",
+      "password": "raven-shade-2026",
+      "displayName": "Ed Cole",
+      "callsign": "SHADE",
+      "role": "Player",
+      "note": "A plain player in 1-1 Viper: no staff role and no unit role. Signs in to shoot the player boards (#1047): P05, P06, P08, B02, B03 and MP3."
     }
   ],
   "plans": [

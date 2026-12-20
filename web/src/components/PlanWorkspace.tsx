@@ -8,6 +8,7 @@ import {
   QrCode,
   Layers,
   Map,
+  GitPullRequest,
   Megaphone,
   Radio,
   Settings,
@@ -32,7 +33,7 @@ import { cn } from '@/lib/utils'
  * (the API answers Player and above); editing routes guard themselves with {@link RequireStaff}.
  */
 
-type NavItem = { to: string; label: string; icon: LucideIcon; end?: boolean }
+type NavItem = { to: string; label: string; icon: LucideIcon; end?: boolean; badge?: (v: OverviewView) => number }
 
 /* M1a ships Overview, Recruiting and Roster. The later features (Change requests, Units, Briefing,
  * Map, Radio, Announcements, Send to Tracking) are drawn on the board but not built yet, so they are
@@ -42,30 +43,52 @@ const NAV: NavItem[] = [
   { to: '', label: 'Overview', icon: Home, end: true },
   { to: 'recruiting', label: 'Recruiting', icon: UserPlus },
   { to: 'roster', label: 'Roster', icon: Users },
+  /* R05 (#1038, #1246): the board draws "Change requests 3". The count is the one the overview already holds. */
+  { to: 'change-requests', label: 'Change requests', icon: GitPullRequest, badge: (v) => v.counts.changeRequestsWaiting },
   /* H01, the Units builder (#1020). Editing is staff only (RequireStaff on the route); the link shows
    * for everyone on the side because H03 (#1021) adds a read-only view for a unit leader. */
   { to: 'units', label: 'Units', icon: Layers },
   { to: 'map', label: 'Map', icon: Map },
   { to: 'send', label: 'Send to Tracking', icon: Send },
   { to: 'briefing', label: 'Briefing', icon: BookOpen },
+  /* CM2 (#1032) and CM1 (#1034). Both pages are built, and the API filters them by role, so every role may open them (#1246). */
+  { to: 'radio', label: 'Radio', icon: Radio },
+  { to: 'announcements', label: 'Announcements', icon: Megaphone },
 ]
 
-/** Drawn greyed, not linked: it tells a leader the feature is coming without offering a dead link. */
-const SOON: { label: string; icon: LucideIcon }[] = [
-  { label: 'Radio', icon: Radio },
-  { label: 'Announcements', icon: Megaphone },
+/* What a plain player sees (#1245): their own pages only. The staff rows (Overview, Recruiting, Roster,
+ * Units, Send, Settings) would lead to pages the API refuses, so they are not drawn at all. */
+const PLAYER_NAV: NavItem[] = [
+  { to: 'home', label: 'My place', icon: Home },
+  { to: 'briefing/read', label: 'Briefing', icon: BookOpen },
+  { to: 'map/player', label: 'Map', icon: Map },
+  { to: 'radio', label: 'Radio', icon: Radio },
+  { to: 'announcements', label: 'Announcements', icon: Megaphone },
 ]
 
 export function PlanWorkspace() {
   const { planId = '' } = useParams()
-  const { data, isError, error } = useQuery({
+  /* #1245: the staff overview refuses a plain player (403), and every plan page sits inside this shell,
+   * so a player could open none of them. Load the small shell view first (it answers any role on the
+   * side), and load the staff overview only when that view says the reader is a unit leader or staff. */
+  const shell = useQuery({
+    queryKey: ['overview-shell', planId],
+    queryFn: () => get<OverviewView>(`/plans/${planId}/overview/player`),
+    enabled: !!planId,
+    staleTime: 15_000,
+  })
+  const isPlayer = shell.data?.myRole === 'player'
+  const full = useQuery({
     queryKey: ['overview', planId],
     queryFn: () => get<OverviewView>(`/plans/${planId}/overview`),
-    enabled: !!planId,
+    enabled: !!planId && !!shell.data && !isPlayer,
     // The shell stays mounted across the plan's sub-pages, so one fetch serves them all. A mutation
     // on another page invalidates this key when it changes a count.
     staleTime: 15_000,
   })
+  const data = isPlayer ? shell.data : full.data
+  const isError = shell.isError || (!isPlayer && full.isError)
+  const error = shell.isError ? shell.error : full.error
 
   if (isError) {
     const notFound = error instanceof ApiError && error.status === 404
@@ -109,9 +132,21 @@ function statusChip(view: OverviewView) {
   }
 }
 
+/** The waiting count beside a nav label. Nothing is drawn for zero, so a quiet side shows no badge. The words are for a screen reader. */
+function NavBadge({ n }: { n?: number }) {
+  if (!n) return null
+  return (
+    <span data-testid="nav-badge" className="ml-auto rounded-full bg-warn px-1.5 text-[11.5px] font-bold leading-[18px] text-ink">
+      {n}
+      <span className="sr-only"> waiting</span>
+    </span>
+  )
+}
+
 function PlanSidebar({ planId, view }: { planId: string; view: OverviewView }) {
   const chip = statusChip(view)
   const link = (to: string) => (to ? `/plans/${planId}/${to}` : `/plans/${planId}`)
+  const isPlayer = view.myRole === 'player'
 
   return (
     <aside data-print-hide className="sticky top-14 hidden h-[calc(100vh-56px)] w-60 shrink-0 flex-col gap-1 overflow-y-auto border-r border-line px-3 py-5 md:flex">
@@ -126,29 +161,30 @@ function PlanSidebar({ planId, view }: { planId: string; view: OverviewView }) {
         </span>
       </div>
 
-      {NAV.filter((n) => n.to !== 'send').map(({ to, label, icon: Icon, end }) => (
+      {(isPlayer ? PLAYER_NAV : NAV.filter((n) => n.to !== 'send')).map(({ to, label, icon: Icon, end, badge }) => (
         <NavLink
           key={label}
           to={link(to)}
           end={end}
           className={({ isActive }) =>
             cn(
-              'flex items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-[14px] no-underline',
+              'flex items-center gap-2.5 rounded-control px-2.5 py-2 text-[14px] no-underline',
               isActive ? 'bg-raised font-semibold text-fg' : 'text-muted hover:bg-raised hover:text-fg',
             )
           }
         >
           <Icon size={17} aria-hidden /> {label}
+          <NavBadge n={badge?.(view)} />
         </NavLink>
       ))}
 
       {/* G05 (#1069): the check-in list exists only once the side is in Tracking. */}
-      {view.facts.status === 'InTracking' && (
+      {!isPlayer && view.facts.status === 'InTracking' && (
         <NavLink
           to={link('game-day')}
           className={({ isActive }) =>
             cn(
-              'flex items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-[14px] no-underline',
+              'flex items-center gap-2.5 rounded-control px-2.5 py-2 text-[14px] no-underline',
               isActive ? 'bg-raised font-semibold text-fg' : 'text-muted hover:bg-raised hover:text-fg',
             )
           }
@@ -157,22 +193,14 @@ function PlanSidebar({ planId, view }: { planId: string; view: OverviewView }) {
         </NavLink>
       )}
 
-      {SOON.map(({ label, icon: Icon }) => (
-        <span
-          key={label}
-          className="flex cursor-default items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-[14px] text-muted/45"
-          title="Coming soon"
-        >
-          <Icon size={17} aria-hidden /> {label}
-        </span>
-      ))}
-
+      {!isPlayer && (
+        <>
       {/* The handoff gets its own place under the sections, as the board draws it (#1050). */}
       <NavLink
         to={link(view.facts.status === 'InTracking' ? 'tracking' : 'send')}
         className={({ isActive }) =>
           cn(
-            'mt-1 flex items-center gap-2.5 rounded-[8px] border px-2.5 py-2 text-[14px] font-semibold no-underline',
+            'mt-1 flex items-center gap-2.5 rounded-control border px-2.5 py-2 text-[14px] font-semibold no-underline',
             isActive ? 'border-ok bg-ok-bg text-ok' : 'border-transparent text-ok hover:bg-ok-bg',
           )
         }
@@ -185,7 +213,7 @@ function PlanSidebar({ planId, view }: { planId: string; view: OverviewView }) {
           to={link('settings')}
           className={({ isActive }) =>
             cn(
-              'flex items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-[14px] no-underline',
+              'flex items-center gap-2.5 rounded-control px-2.5 py-2 text-[14px] no-underline',
               isActive ? 'bg-raised font-semibold text-fg' : 'text-muted hover:bg-raised hover:text-fg',
             )
           }
@@ -193,6 +221,8 @@ function PlanSidebar({ planId, view }: { planId: string; view: OverviewView }) {
           <Settings size={17} aria-hidden /> Faction settings
         </NavLink>
       </div>
+        </>
+      )}
     </aside>
   )
 }
@@ -210,8 +240,10 @@ function PlanTabs({ planId, view }: { planId: string; view: OverviewView }) {
           <span className={cn('h-1.5 w-1.5 rounded-full', chip.dot)} aria-hidden /> {chip.label}
         </span>
       </div>
-      <nav aria-label="Plan sections" className="mt-3 flex gap-5 overflow-x-auto">
-        {NAV.map(({ to, label, end }) => (
+      {/* `relative` is load-bearing: the badge's sr-only text is position:absolute. Without a positioned
+          ancestor inside this scroller it escapes the clip and the whole page scrolls sideways at 390. */}
+      <nav aria-label="Plan sections" className="relative mt-3 flex gap-5 overflow-x-auto">
+        {(view.myRole === 'player' ? PLAYER_NAV : NAV).map(({ to, label, end, badge }) => (
           <NavLink
             key={label}
             to={link(to)}
@@ -224,6 +256,7 @@ function PlanTabs({ planId, view }: { planId: string; view: OverviewView }) {
             }
           >
             {label}
+            <NavBadge n={badge?.(view)} />
           </NavLink>
         ))}
       </nav>

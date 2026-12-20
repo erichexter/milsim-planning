@@ -7,7 +7,11 @@ namespace MilsimPlanning.Api.Radio;
 public sealed record NetChannels(Guid Id, string Name, string Primary, string? Alternate);
 
 /// <summary>Two or more nets on one frequency, or a net on the event's marshal net.</summary>
-public sealed record RadioConflict(string ChannelLabel, decimal FrequencyMHz, IReadOnlyList<string> Nets, bool Marshal);
+public sealed record RadioConflict(string ChannelLabel, decimal FrequencyMHz, IReadOnlyList<string> Nets, bool Marshal)
+{
+    /// <summary>The ids of the nets involved. Two nets can share a NAME, so a net is matched by id (#1251, M6).</summary>
+    public IReadOnlyList<Guid> NetIds { get; init; } = [];
+}
 
 /// <summary>
 /// The CM2 checks, as pure functions so they can be tested without a plan (#1032).
@@ -40,13 +44,16 @@ public static class RadioPlanner
         var found = new List<RadioConflict>();
         foreach (var group in byFrequency)
         {
-            string[] names = group.Select(x => x.Net.Name).Distinct().ToArray();
+            /* GROUP BY NET ID, NOT NAME (#1251, M6). Two nets both named "Command" on one channel are two
+             * nets talking over each other. Folding by name made them one net and hid the conflict. */
+            Guid[] ids = group.Select(x => x.Net.Id).Distinct().ToArray();
+            string[] names = group.Select(x => x.Net).DistinctBy(n => n.Id).Select(n => n.Name).ToArray();
             string label = string.Join(" / ", group.Select(x => x.Channel.Label).Distinct());
             bool onMarshal = marshal is not null && marshal.FrequencyMHz == group.Key;
             // One net with the same frequency as its own primary and alternate is a typo, not two nets
             // talking over each other; the service refuses it on save.
-            if (names.Length >= 2 || onMarshal)
-                found.Add(new RadioConflict(label, group.Key, names, onMarshal));
+            if (ids.Length >= 2 || onMarshal)
+                found.Add(new RadioConflict(label, group.Key, names, onMarshal) { NetIds = ids });
         }
         return found.OrderBy(c => c.FrequencyMHz).ToList();
     }
@@ -57,7 +64,7 @@ public static class RadioPlanner
         if (RadioChannels.Find(region, net.Primary) is null
             || (net.Alternate is not null && RadioChannels.Find(region, net.Alternate) is null))
             return NotInRegion;
-        if (conflicts.Any(c => c.Nets.Contains(net.Name))) return Conflict;
+        if (conflicts.Any(c => c.NetIds.Contains(net.Id))) return Conflict;
         if (ChannelsOf(region, net).Any(c => c.NeedsLicense)) return License;
         return Ok;
     }

@@ -34,7 +34,7 @@ function DateTile({ on }: { on: string | null }) {
   const d = new Date(`${on}T00:00:00`)
   return (
     <span
-      className="hidden h-[72px] w-[72px] shrink-0 flex-col items-center justify-center rounded-[10px] bg-raised md:flex"
+      className="hidden h-[72px] w-[72px] shrink-0 flex-col items-center justify-center rounded-note bg-raised md:flex"
       aria-hidden
     >
       <span className="text-[11.5px] font-bold uppercase tracking-wider text-muted">
@@ -72,12 +72,15 @@ function PlanCard({ plan }: { plan: PlanSummary }) {
   const status = STATUS[plan.status]
   return (
     <li>
-      <Card className="flex flex-wrap items-center gap-x-4 gap-y-3 p-4 md:flex-nowrap md:p-5">
+      <Card className="relative flex flex-wrap items-center gap-x-4 gap-y-3 p-4 md:flex-nowrap md:p-5">
         <DateTile on={plan.startsOn} />
         <span className="h-14 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: plan.sideColor }} aria-hidden />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-3">
-            <span className="truncate text-[17px] font-semibold">{plan.sideName}</span>
+            {/* The whole card is the target (O03): the link's ::after covers the card. The Open button below reaches the same page (O01). */}
+            <Link to={`/plans/${plan.id}`} className="truncate text-[17px] font-semibold text-fg no-underline after:absolute after:inset-0 after:content-['']">
+              {plan.sideName}
+            </Link>
             <Chip tone={status.tone}>{status.label}</Chip>
           </div>
           <div className="truncate text-[14px] text-muted">
@@ -104,9 +107,13 @@ function PlanCard({ plan }: { plan: PlanSummary }) {
         {plan.readiness && <ReadinessBar readiness={plan.readiness} />}
         {/* O01 puts an Open button on each row. O03 does not: there the whole card is the target,
           * so the button is desktop-only rather than shrunk down. */}
-        <Button variant="ghost" className="hidden md:inline-flex" disabled title="Opens in the next release">
+        <Link
+          to={`/plans/${plan.id}`}
+          aria-label={`Open ${plan.sideName}`}
+          className="relative z-10 hidden h-9 items-center rounded-control px-4 text-[14px] font-semibold text-fg no-underline hover:bg-raised md:inline-flex"
+        >
           Open
-        </Button>
+        </Link>
       </Card>
     </li>
   )
@@ -134,7 +141,7 @@ function FirstRun() {
 
       <Card className="flex flex-col gap-4 border-button p-6">
         <div className="flex items-start gap-4">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] bg-raised" aria-hidden>
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-note bg-raised" aria-hidden>
             <Flag size={20} className="text-link" />
           </span>
           <div className="flex flex-col gap-1">
@@ -215,14 +222,14 @@ function Loading() {
     <div aria-busy="true" aria-label="Loading your plans" className="mt-6 flex flex-col gap-3">
       {[0, 1, 2].map((i) => (
         <Card key={i} className="flex items-center gap-5 p-5">
-          <div className="skeleton h-20 w-16 shrink-0 rounded-[10px]" />
+          <div className="skeleton h-20 w-16 shrink-0 rounded-note" />
           <div className="flex flex-1 flex-col gap-3">
             <div className="skeleton h-4 w-[30%] max-w-64" />
             <div className="skeleton h-3 w-[50%] max-w-[420px]" />
             <div className="skeleton h-3 w-[25%] max-w-56" />
           </div>
           <div className="skeleton hidden h-2.5 w-48 md:block" />
-          <div className="skeleton hidden h-10 w-24 rounded-[10px] md:block" />
+          <div className="skeleton hidden h-10 w-24 rounded-note md:block" />
         </Card>
       ))}
       <p className="mt-4 text-[14px] text-muted" role="status">
@@ -238,7 +245,7 @@ export function LoadError({ error, onRetry, what = 'Your plans did not load' }: 
   return (
     <Card className="mt-6 border-err-line-dim p-6 md:p-8">
       <div className="flex gap-5">
-        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[10px] bg-err-bg text-err" aria-hidden>
+        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-note bg-err-bg text-err" aria-hidden>
           <AlertTriangle size={20} />
         </span>
         <div className="min-w-0">
@@ -344,7 +351,7 @@ export function MyPlansPage() {
       <div
         role="tablist"
         aria-label="When"
-        className="mt-6 flex gap-1 rounded-[10px] bg-raised p-1 md:gap-7 md:rounded-none md:border-b md:border-line md:bg-transparent md:p-0"
+        className="mt-6 flex gap-1 rounded-note bg-raised p-1 md:gap-7 md:rounded-none md:border-b md:border-line md:bg-transparent md:p-0"
       >
         {(['upcoming', 'past'] as const).map((t) => (
           <button
@@ -353,7 +360,7 @@ export function MyPlansPage() {
             aria-selected={tab === t}
             onClick={() => setTab(t)}
             className={cn(
-              'relative flex-1 rounded-[8px] py-2 text-[15.5px] md:-mb-px md:flex-none md:rounded-none md:py-0 md:pb-3',
+              'relative flex-1 rounded-control py-2 text-[15.5px] md:-mb-px md:flex-none md:rounded-none md:py-0 md:pb-3',
               tab === t
                 ? 'bg-panel font-semibold text-fg md:bg-transparent md:after:absolute md:after:inset-x-0 md:after:bottom-0 md:after:h-[3px] md:after:rounded-full md:after:bg-button'
                 : 'text-muted hover:text-fg',

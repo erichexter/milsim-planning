@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
-import { useQueryClient } from '@tanstack/react-query'
-import { Bell, ChevronDown, ChevronsUpDown, LayoutList, LifeBuoy, LogOut, Settings } from 'lucide-react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Bell, ChevronDown, ChevronsUpDown, LayoutList, LifeBuoy, LogOut, MapPin, Settings } from 'lucide-react'
 import { BluforMark } from './ui'
 import { OfflineBanner } from './OfflineBanner'
 import { useAccount } from '@/hooks/useAccount'
 import { useSession } from '@/hooks/useSession'
+import { get, type MyField } from '@/lib/api'
 import { clearSession, lastEmail } from '@/lib/session'
 import { cn, initials } from '@/lib/utils'
 
@@ -50,11 +51,11 @@ export function ProductSwitcher() {
           Planning <ChevronsUpDown size={15} aria-hidden />
         </button>
         {open && (
-          <div role="menu" className="absolute left-0 top-8 z-30 w-44 rounded-[10px] border border-line bg-panel p-1 shadow-xl">
-            <span role="menuitem" aria-current="page" className="block rounded-[8px] bg-raised px-3 py-2 text-fg">
+          <div role="menu" className="absolute left-0 top-8 z-30 w-44 rounded-note border border-line bg-panel p-1 shadow-xl">
+            <span role="menuitem" aria-current="page" className="block rounded-control bg-raised px-3 py-2 text-fg">
               Planning
             </span>
-            <a role="menuitem" href={TRACKING_URL} className="block rounded-[8px] px-3 py-2 text-muted no-underline hover:text-fg">
+            <a role="menuitem" href={TRACKING_URL} className="block rounded-control px-3 py-2 text-muted no-underline hover:text-fg">
               Tracking
             </a>
           </div>
@@ -89,6 +90,11 @@ function UserMenu() {
   }, [open])
 
   const a = account.data
+  /* "Your fields" is for a person on some field's staff (M3 review M3). A path A leader or a plain player never sees
+   * it, so path B changes no path A screen. Same query key as the Fields page, so the list is read once. A failed
+   * read hides the item: the page is still reachable by its address. */
+  const fields = useQuery({ queryKey: ['fields'], queryFn: () => get<MyField[]>('/fields'), staleTime: 60_000, retry: false })
+  const runsAField = (fields.data?.length ?? 0) > 0
   const label = a ? (a.displayName?.trim().split(/\s+/)[0] ?? a.email.split('@')[0]) : '…'
 
   const signOut = () => {
@@ -121,23 +127,28 @@ function UserMenu() {
         <ChevronDown size={16} aria-hidden className="text-muted" />
       </button>
       {open && (
-        <div role="menu" className="absolute right-0 top-11 z-30 w-60 rounded-[10px] border border-line bg-panel p-1 shadow-xl">
+        <div role="menu" className="absolute right-0 top-11 z-30 w-60 rounded-note border border-line bg-panel p-1 shadow-xl">
           {a && (
             <div className="border-b border-line px-3 py-2">
               <div className="truncate font-semibold">{a.displayName ?? 'No name yet'}</div>
               <div className="truncate text-[13px] text-muted">{a.email}</div>
             </div>
           )}
-          <Link role="menuitem" to="/plans" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-[8px] px-3 py-2 text-fg no-underline hover:bg-raised md:hidden">
+          <Link role="menuitem" to="/plans" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-control px-3 py-2 text-fg no-underline hover:bg-raised md:hidden">
             <LayoutList size={16} aria-hidden /> My plans
           </Link>
-          <Link role="menuitem" to="/help" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-[8px] px-3 py-2 text-fg no-underline hover:bg-raised md:hidden">
+          <Link role="menuitem" to="/help" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-control px-3 py-2 text-fg no-underline hover:bg-raised md:hidden">
             <LifeBuoy size={16} aria-hidden /> Help
           </Link>
-          <Link role="menuitem" to="/settings/account" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-[8px] px-3 py-2 text-fg no-underline hover:bg-raised">
+          {runsAField && (
+            <Link role="menuitem" to="/fields" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-control px-3 py-2 text-fg no-underline hover:bg-raised">
+              <MapPin size={16} aria-hidden /> Your fields
+            </Link>
+          )}
+          <Link role="menuitem" to="/settings/account" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-control px-3 py-2 text-fg no-underline hover:bg-raised">
             <Settings size={16} aria-hidden /> Account settings
           </Link>
-          <button role="menuitem" type="button" onClick={signOut} className="flex w-full items-center gap-2 rounded-[8px] px-3 py-2 text-left text-fg hover:bg-raised">
+          <button role="menuitem" type="button" onClick={signOut} className="flex w-full items-center gap-2 rounded-control px-3 py-2 text-left text-fg hover:bg-raised">
             <LogOut size={16} aria-hidden /> Sign out of BLUFOR
           </button>
         </div>
@@ -196,7 +207,7 @@ export function SignedOutHeader() {
           </Link>
           <Link
             to="/sign-in?new=1"
-            className="hidden h-9 items-center rounded-[8px] bg-button px-6 text-[15px] font-semibold text-white no-underline hover:bg-button-hover md:inline-flex"
+            className="hidden h-9 items-center rounded-control bg-button px-6 text-[15px] font-semibold text-white no-underline hover:bg-button-hover md:inline-flex"
           >
             Create account
           </Link>

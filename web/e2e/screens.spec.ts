@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
-import { BARON, VIPER } from './fixture'
+import { BARON, SHADE, VIPER } from './fixture'
 
 /* THE SCREENSHOT HARNESS (#985).
  *
@@ -58,6 +58,7 @@ const BOARDS: Record<string, string> = {
   C03B: 'c03b-names-only-places-to-claim-facebook-list',
   C03: 'c03-plan-my-side-3-of-3-your-people-ticket-export',
   C03C: 'c03c-plan-my-side-3-of-3-paste-names-facebook-going-list',
+  C03D: 'c03d-paste-again-names-already-on-the-list',
   R03: 'r03-import-csv-match-columns',
   R04: 'r04-import-csv-check-rows',
   A05: 'a05-co-leader-invite-confirm-email-accept',
@@ -91,6 +92,9 @@ const BOARDS: Record<string, string> = {
   CM2: 'cm2-radio-raven-nets-channels-conflicts',
   G01: 'g01-send-raven-to-tracking-check-and-preview',
   G01R: 'g01-send-raven-to-tracking-check-and-preview',
+  G02: 'g02-send-raven-to-tracking-confirm-dialog-desktop-1440',
+  G02B: 'g02b-raven-send-scheduled-on-hold-desktop-1440',
+  G06: 'g06-send-update-to-raven-s-game-desktop-1440',
   G03: 'g03-raven-in-tracking-link-sign-ins-updates',
   G04: 'g04-sending-raven-one-part-failed',
   G05: 'g05-game-day-who-on-raven-is-ready-from-tracking',
@@ -101,6 +105,10 @@ const BOARDS: Record<string, string> = {
   B02: 'b02-briefing-player-view-desktop-1440',
   B03: 'b03-briefing-player-view-mobile-390',
   B04: 'b04-briefing-print-light-a4-794x1123',
+  K00: 'k00-path-b-small-field-annual-event-the-field-page-desktop-1440',
+  K01: 'k01-path-b-small-field-annual-event-copy-last-year-s-event-desktop-1440',
+  K02: 'k02-path-b-small-field-annual-event-event-page-desktop-1440',
+  K03: 'k03-path-b-small-field-annual-event-sign-up-page-desktop-1440',
 }
 
 for (const id of ONLY) {
@@ -158,6 +166,16 @@ async function shot(page: Page, id: string, w: number) {
   await page.screenshot({ path: `${DIR}/${id}-${w}.png`, fullPage: true })
 }
 
+/** A shot of a dialog. A dialog is fixed to the window, so a full-page shot puts it in the wrong place on a tall page.
+ * This makes the window tall enough for the dialog and takes the window. */
+async function shotDialog(page: Page, id: string, w: number, testId: string) {
+  if (!(id in BOARDS)) throw new Error(`shotDialog() called with '${id}', which is not in BOARDS`)
+  await page.setViewportSize({ width: w, height: w > 600 ? 1000 : 1500 })
+  await expect(page.getByTestId(testId)).toBeVisible()
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: `${DIR}/${id}-${w}.png` })
+}
+
 /** A shot of one element, for a board that is a part of a page (the settings row). */
 async function shotEl(page: Page, id: string, w: number, testId: string) {
   if (!(id in BOARDS)) throw new Error(`shotEl() called with '${id}', which is not in BOARDS`)
@@ -200,6 +218,90 @@ async function signIn(page: Page, email = BARON.email, password = BARON.password
   await page.waitForFunction(() => !!window.localStorage.getItem('fc_token'))
 }
 
+/**
+ * Signs out whoever is signed in, then signs in as SHADE, a plain player on Raven (#1047, review M1b m2).
+ *
+ * THE PLAYER BOARDS ARE SHOT AS A PLAIN PLAYER. They were shot as BARON, the owner, so a shot could not show
+ * what a player gets, and B1 (no player could open any player page) never showed in a screenshot. The check
+ * that the staff rows are not in the sidebar makes each player shot a test of B1 too.
+ */
+async function signInAsPlayer(page: Page) {
+  await page.evaluate(() => window.localStorage.clear())
+  await signIn(page, SHADE.email, SHADE.password)
+}
+
+/** A plain player's sidebar has no staff rows (#1245): they would open pages the API refuses. */
+async function expectPlayerShell(page: Page) {
+  await expect(page.getByRole('link', { name: 'My place' }).first()).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Recruiting' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Roster' })).toHaveCount(0)
+}
+
+/** Raven's plan id for whoever is signed in: a side they lead, or one they play in. */
+async function ravenPlanId(page: Page): Promise<string | null> {
+  await page.goto('/plan/plans')
+  return page.evaluate(async () => {
+    const token = window.localStorage.getItem('fc_token')
+    const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+    const body = (await res.json()) as { lead?: { id: string; sideName: string }[]; playIn?: { id: string; sideName: string }[] }
+    const all = [...(body.lead ?? []), ...(body.playIn ?? [])]
+    return all.find((x) => x.sideName.includes('Raven'))?.id ?? null
+  })
+}
+
+/**
+ * The join link of Raven, as the server made it (P01, P02a, P02b, P04).
+ *
+ * ASKED FOR, NOT TYPED IN. The link was `raven-kestrel-ridge` until M7 (#1230) put a random tail on it,
+ * so a guess cannot find a side. The harness kept the old fixed slug, got "no such link" and shot
+ * nothing. It signs in as BARON to ask, so a caller that needs nobody signed in clears storage after.
+ */
+async function ravenSlug(page: Page): Promise<string> {
+  await signIn(page)
+  const slug = await page.evaluate(async () => {
+    const h = { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}` }
+    const res = await fetch('/plan/api/plans', { headers: h })
+    if (!res.ok) return null
+    const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+    const id = body.lead.find((x) => x.sideName.includes('Raven'))?.id
+    if (!id) return null
+    // POST makes the link, or returns the one that exists.
+    const link = await fetch(`/plan/api/plans/${id}/recruiting/link`, { method: 'POST', headers: h })
+    return link.ok ? ((await link.json()) as { slug: string | null }).slug : null
+  })
+  if (!slug) throw new Error('Raven has no join link, so there is no join page to shoot')
+  return slug
+}
+
+/** G01 and G02 (#1050, #1054): gives Raven an AO, a passed tile test and a start time once, so the send check has rows to show. */
+async function giveRavenACheck(page: Page): Promise<string | null> {
+  return page.evaluate(async () => {
+    const token = window.localStorage.getItem('fc_token')
+    const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+    const res = await fetch('/plan/api/plans', { headers: h })
+    const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+    const id = body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
+    if (!id) return null
+    const base = `/plan/api/plans/${id}`
+    const summary = (await (await fetch(`${base}/map/summary`, { headers: h })).json()) as { hasAo: boolean }
+    if (!summary.hasAo) {
+      const ring = [[-97.8, 30.25], [-97.784, 30.25], [-97.784, 30.264], [-97.8, 30.264], [-97.8, 30.25]]
+      await fetch(`${base}/map/boundary`, { method: 'PUT', headers: h, body: JSON.stringify({ type: 'Polygon', coordinates: [ring] }) })
+      await fetch(`${base}/map/tile-test`, { method: 'POST', headers: h })
+    }
+    const plan = (await (await fetch(base, { headers: h })).json()) as Record<string, unknown>
+    /* No fixed fallback date (#1388): a fixed day passes, and then the shot shows an event that is over.
+     * The seed puts the event 9 days out, so a missing date gets the same distance. */
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
+    if (!plan.startsAtTime || !plan.endsAtTime || !plan.timeZone)
+      await fetch(base, {
+        method: 'PUT', headers: h,
+        body: JSON.stringify({ ...plan, startsOn: plan.startsOn ?? day(9), endsOn: plan.endsOn ?? day(10), startsAtTime: '09:00', endsAtTime: '13:00', timeZone: 'America/Chicago' }),
+      })
+    return id
+  })
+}
+
 /** Signs in and returns Task Force Raven's id. A hard-coded id shoots an error panel the day it drifts. */
 async function ravenPlan(page: Page): Promise<string> {
   await signIn(page)
@@ -232,6 +334,12 @@ for (const { w, h } of WIDTHS) {
       test.skip(!wanted('M01') && !wanted('M02'), 'not in SHOTS_BOARDS')
       await page.goto('/plan/')
       await expect(page.getByTestId('landing')).toBeVisible()
+
+      /* #1085: the product picture must have LOADED, not just be in the page. A 404 or a CSP block
+       * leaves a broken-image box that still counts as visible. */
+      const pic = page.getByTestId('landing-product').locator('img')
+      await pic.scrollIntoViewIfNeeded()
+      await expect.poll(() => pic.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0)
       await expect(page.getByRole('heading', { name: 'Run your side like a unit.' })).toBeVisible()
       // M01 is the desktop board, M02 the mobile one, and they carry DIFFERENT copy.
       if (wanted('M01')) await shot(page, 'M01', w)
@@ -282,9 +390,17 @@ for (const { w, h } of WIDTHS) {
           body: JSON.stringify({ email }),
         })
         if (!res.ok) return null
-        return (await res.json()).token as string
+        /* READ THE LINK FROM THE EMAIL, as the invitee does. The reply carried the token until B2
+         * (#1225): now the token goes out only by email, and the development outbox holds it. */
+        const box = await fetch(`/plan/api/dev/outbox?to=${encodeURIComponent(email)}`)
+        const mails = box.ok ? ((await box.json()) as { text: string }[]) : []
+        for (const m of mails) {
+          const found = /staff-invite\/([A-Za-z0-9_-]+)/.exec(m.text)
+          if (found) return found[1]
+        }
+        return null
       }, invitee)
-      if (!token) throw new Error('the invitation was not made, so there is no A05 to shoot')
+      if (!token) throw new Error('the invitation was not made or not emailed, so there is no A05 to shoot')
 
       // Now as the invited person, who has no account until they sign in.
       await page.context().clearCookies()
@@ -331,15 +447,22 @@ for (const { w, h } of WIDTHS) {
       await shot(page, 'S03', w)
     })
 
-    /* S04 (#1068), the Danger zone. The board draws a side that is IN TRACKING, and the dev seed has none (the
-     * dev Tracking is a stand-in for sign-in only, so it cannot take a send). So this asks the server what
-     * state the side is in and fails by name if it is not "inTracking": a shot of "not in Tracking yet" filed
-     * against this board would be a different screen. Put the side there first, in the dev database:
-     *   UPDATE "FactionPlans" SET "Status" = 2 WHERE "SideName" LIKE '%Raven%';
-     * The shot only reads; it never presses Withdraw. */
+    /* S04 (#1068), the Danger zone. The board draws a side that is IN TRACKING, and the dev seed has none. So
+     * this puts Raven there with the dev-only /api/dev/game-day route (state=changes: a finished send, the
+     * plan's date not moved) and takes it out again in `finally` (#1191). It still fails by name if the side
+     * is not "inTracking": a shot of "not in Tracking yet" filed against this board would be a different
+     * screen. The shot only reads; it never presses Withdraw. */
     test('S04 danger zone', async ({ page }) => {
       test.skip(!wanted('S04'), 'not in SHOTS_BOARDS')
       await signIn(page)
+      try {
+        await devState(page, 'changes')
+        await s04(page)
+      } finally {
+        await devState(page, null)
+      }
+    })
+    async function s04(page: Page): Promise<void> {
       await page.goto('/plan/plans')
       const planId = await page.evaluate(async () => {
         const token = window.localStorage.getItem('fc_token')
@@ -357,7 +480,7 @@ for (const { w, h } of WIDTHS) {
       ).toBeVisible()
       await expect(page.getByTestId('delete-card').getByRole('button', { name: /delete plan/i })).toBeDisabled()
       await shot(page, 'S04', w)
-    })
+    }
 
     /* E04 recruiting (#1003). BARON leads Raven, so this signs in as him and walks to the side's
      * Recruiting page the way a leader does. The plan sidebar is #1009's, so this shoots the
@@ -606,6 +729,38 @@ for (const { w, h } of WIDTHS) {
       await shot(page, 'C03C', w)
     })
 
+    /* C03d (#1147): BARON pastes the Going list again, with two names added. The first four must
+     * already be open places, so the setup pastes them through the real routes first. That commit
+     * is safe to repeat: the server skips names already on the list, which is what this board is
+     * about. The shot itself presses nothing, so a re-run changes nothing. */
+    test('C03d names already on the list', async ({ page }) => {
+      test.skip(!wanted('C03D'), 'not in SHOTS_BOARDS')
+      const planId = await ravenPlan(page)
+      const setup = await page.evaluate(async (id) => {
+        const auth = { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}` }
+        const pre = await fetch(`/plan/api/plans/${id}/import/preview-text`, {
+          method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: 'Omar Haddad\nTom Reed\nSam Patel\nRae Lin' }),
+        })
+        if (!pre.ok) return `preview failed: ${pre.status}`
+        const res = await fetch(`/plan/api/plans/${id}/import/commit`, {
+          method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' },
+          body: JSON.stringify(await pre.json()),
+        })
+        return res.ok ? 'ok' : `commit failed: ${res.status}`
+      }, planId)
+      expect(setup).toBe('ok')
+
+      await page.goto(`/plan/plans/${planId}/people`)
+      await expect(page.getByTestId('plan-step-people')).toBeVisible()
+      await page.getByTestId('source-paste').click()
+      await page.getByLabel(/Going/).fill('Omar Haddad\nTom Reed\nsam patel\nRae Lin\nJo Park\nLee Moss')
+
+      // The question must be on screen with the real names in it, or this is C03c again.
+      await expect(page.getByTestId('already-on-list-names')).toContainText('Sam Patel')
+      await shot(page, 'C03D', w)
+    })
+
     /* R03 and R04 (#1001). The plan sidebar around them is #1009's, so these shoot the panel, as
      * the E04 and S03 shots do. Neither step writes anything. */
     test('R03 match columns', async ({ page }) => {
@@ -642,6 +797,9 @@ for (const { w, h } of WIDTHS) {
       /* The swatches are read from the running stylesheet, so an empty list here means the tokens
        * did not resolve -- and a blank board PNG would otherwise look like a design decision. */
       await expect(page.getByTestId('color-count')).not.toHaveText('(0)')
+      /* #1118: the radius tokens were declared and then bypassed, so Tailwind pruned them and this
+       * group came up empty. Components now use them; an empty group means someone bypassed them again. */
+      await expect(page.getByTestId('radius-count')).not.toHaveText('(0)')
       await shot(page, 'DS1', w)
     })
 
@@ -802,12 +960,40 @@ for (const { w, h } of WIDTHS) {
     /* H01, the Units builder (#1020). BARON leads Raven, and the dev seed gives KESTREL RIDGE its
      * command element, a platoon and squads with players, so the shot shows a real structure. The
      * page edits, so it signs in as a leader (RequireStaff would show E03 to a unit leader). */
+    /* #1081: the shot adds platoons up to 10, so it shows the platoon picker that replaced the board's
+     * "Scroll right: 3 more platoons". It picks the first platoon, and deletes what it added. */
     test('H01 units builder', async ({ page }) => {
       test.skip(!wanted('H01'), 'not in SHOTS_BOARDS')
       const planId = await ravenPlan(page)
-      await page.goto(`/plan/plans/${planId}/units`)
-      await expect(page.getByTestId('units-page')).toBeVisible()
-      await shot(page, 'H01', w)
+      const added = await page.evaluate(async (planId) => {
+        const token = window.localStorage.getItem('fc_token')
+        const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+        const tree = (await (await fetch(`/plan/api/plans/${planId}/units`, { headers: h })).json()) as {
+          platoons: { isCommandElement: boolean }[]
+        }
+        const ids: string[] = []
+        for (let i = tree.platoons.filter((p) => !p.isCommandElement).length + 1; i <= 10; i++) {
+          const res = await fetch(`/plan/api/plans/${planId}/platoons`, { method: 'POST', headers: h, body: JSON.stringify({ name: `Platoon ${i}` }) })
+          const { id } = (await res.json()) as { id: string }
+          ids.push(id)
+          await fetch(`/plan/api/plans/${planId}/platoons/${id}/squads`, { method: 'POST', headers: h, body: JSON.stringify({ name: `${i}-1` }) })
+        }
+        return ids
+      }, planId)
+      try {
+        await page.goto(`/plan/plans/${planId}/units`)
+        await expect(page.getByTestId('platoon-picker')).toBeVisible()
+        const first = page.locator('section[data-testid^="platoon-"]').first()
+        const firstId = ((await first.getAttribute('data-testid')) ?? '').replace('platoon-', '')
+        if (w < 768) await page.getByTestId('platoon-pick-select').selectOption(firstId)
+        else await page.getByTestId(`platoon-pick-${firstId}`).click()
+        await shot(page, 'H01', w)
+      } finally {
+        await page.evaluate(async ({ planId, added }) => {
+          const token = window.localStorage.getItem('fc_token')
+          for (const id of added) await fetch(`/plan/api/plans/${planId}/platoons/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } })
+        }, { planId, added })
+      }
     })
 
     /* H02 (#1021). The move control open on a player. At 390 that is the bottom sheet the board draws; at
@@ -946,37 +1132,45 @@ for (const { w, h } of WIDTHS) {
         await shot(page, 'R05', w)
       }
       if (wanted('P08')) {
+        await signInAsPlayer(page)
+        if ((await ravenPlanId(page)) !== planId) throw new Error('SHADE is not on Raven, so there is no P08 to shoot')
         await page.goto(`/plan/plans/${planId}/request-change`)
         await expect(page.getByTestId('request-change')).toBeVisible()
+        await expectPlayerShell(page)
         const why = page.getByLabel('Why')
         if (await why.isVisible()) await why.fill('Please put me with my team Bravo-6 in 1-2.')
         await shot(page, 'P08', w)
       }
     })
 
-    /* P05 and P06, the player home (#1037). BARON's own row on Raven (Command, from the dev seed)
-     * is the assignment shown. P05 is the phone board and P06 the desktop one; both widths come out. */
+    /* P05 and P06, the player home (#1037). SHADE's own row on Raven (1-1 Viper, from the dev seed) is the
+     * assignment shown, in the shell a plain player gets. P05 is the phone board and P06 the desktop
+     * one; both widths come out. */
     test('P05 P06 player home', async ({ page }) => {
       test.skip(!wanted('P05') && !wanted('P06'), 'not in SHOTS_BOARDS')
-      await signIn(page)
-      await page.goto('/plan/plans')
-      const planId = await page.evaluate(async () => {
-        const token = window.localStorage.getItem('fc_token')
-        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
-        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
-        return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
-      })
-      if (!planId) throw new Error('this account leads no side, so there is no player home to shoot')
+      await signIn(page, SHADE.email, SHADE.password)
+      const planId = await ravenPlanId(page)
+      if (!planId) throw new Error('SHADE is on no side, so there is no player home to shoot')
       await page.goto(`/plan/plans/${planId}/home`)
       await expect(page.getByTestId('unit-card')).toBeVisible()
+      await expectPlayerShell(page)
       if (wanted('P05')) await shot(page, 'P05', w)
+      /* The narrow phones, 360 and 320 (#1080): the issue asks for P05 at both, next to the board. */
+      if (wanted('P05') && w <= 600) {
+        for (const n of [360, 320]) {
+          await page.setViewportSize({ width: n, height: 844 })
+          await expect(page.getByTestId('unit-card')).toBeVisible()
+          await shot(page, 'P05', n)
+        }
+        await page.setViewportSize({ width: w, height: 844 })
+      }
       if (wanted('P06')) await shot(page, 'P06', w)
     })
 
     /* B02 and B03, the briefing as a player reads it (#1024). The shot needs "changed" markers, which exist only
      * when a section was published AFTER the reader's last visit. So: make sure the briefing exists (B01's
-     * rows, if the side has none), record a visit, then publish Mission and Schedule again. BARON is staff, so he
-     * opens the reader at /briefing/read; the page is the same one a player gets. */
+     * rows, if the side has none), let SHADE record a visit, then publish Mission and Schedule again as BARON.
+     * SHADE, a plain player, reads it, in the shell a player gets (#1047, m2). */
     test('B02 B03 briefing player view', async ({ page }) => {
       test.skip(!wanted('B02') && !wanted('B03'), 'not in SHOTS_BOARDS')
       await signIn(page)
@@ -997,15 +1191,29 @@ for (const { w, h } of WIDTHS) {
           }
           rows = (await (await fetch(url, { headers: h })).json()) as Row[]
         }
-        await fetch(`${url}/visit`, { method: 'POST', headers: h })
-        for (const r of rows.filter((x) => x.title === 'Mission (OPORD)' || x.title === 'Schedule'))
-          await fetch(`${url}/${r.id}/publish`, { method: 'POST', headers: h })
         return id
       })
       if (!planId) throw new Error('this account leads no side, so there is no briefing to shoot')
+      // The marker is "changed since YOUR last visit", so the visit is SHADE's, before BARON publishes again.
+      await signInAsPlayer(page)
+      await page.evaluate(async (id) => {
+        const h = { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}` }
+        await fetch(`/plan/api/plans/${id}/info-sections/visit`, { method: 'POST', headers: h })
+      }, planId)
+      await page.evaluate(() => window.localStorage.clear())
+      await signIn(page)
+      await page.evaluate(async (id) => {
+        const h = { Authorization: `Bearer ${window.localStorage.getItem('fc_token')}` }
+        const url = `/plan/api/plans/${id}/info-sections`
+        const rows = (await (await fetch(url, { headers: h })).json()) as { id: string; title: string }[]
+        for (const r of rows.filter((x) => x.title === 'Mission (OPORD)' || x.title === 'Schedule'))
+          await fetch(`${url}/${r.id}/publish`, { method: 'POST', headers: h })
+      }, planId)
+      await signInAsPlayer(page)
       await page.goto(`/plan/plans/${planId}/briefing/read`)
       await expect(page.getByTestId('briefing-reader')).toBeVisible()
       await expect(page.getByTestId('briefing-sub')).toContainText('changed since your last visit')
+      await expectPlayerShell(page)
       if (wanted('B02')) await shot(page, 'B02', w)
       if (wanted('B03')) await shot(page, 'B03', w)
     })
@@ -1060,6 +1268,11 @@ for (const { w, h } of WIDTHS) {
       await expect(page.getByTestId('trace-status')).toContainText('3 of 3 pins placed')
       await page.waitForTimeout(1500)
       await shot(page, 'MP2', w)
+      /* The offline state (#1083): the same screen with the network cut, filed beside the board. */
+      await page.context().setOffline(true)
+      await expect(page.getByTestId('map-paused')).toBeVisible()
+      await page.screenshot({ path: `${DIR}/MP2-offline-${w}.png`, fullPage: true })
+      await page.context().setOffline(false)
     })
 
     /* MP1, the map page (#1027), on Raven's plan. The sample AO and two checkpoints are put back
@@ -1093,8 +1306,10 @@ for (const { w, h } of WIDTHS) {
       test.skip(!wanted('MP3'), 'not in SHOTS_BOARDS')
       await signIn(page)
       const planId = await resetSampleMap(page)
+      await signInAsPlayer(page)
       await page.goto(`/plan/plans/${planId}/map/player`)
       await expect(page.getByTestId('player-map-canvas').locator('canvas')).toBeVisible({ timeout: 20_000 })
+      await expectPlayerShell(page)
       await expect(page.getByTestId('map-point').filter({ hasText: /^CP[12]$/ })).toHaveCount(2)
       await page.waitForTimeout(1500)
       await shot(page, 'MP3', w)
@@ -1107,28 +1322,7 @@ for (const { w, h } of WIDTHS) {
       test.skip(!wanted('G01'), 'not in SHOTS_BOARDS')
       await signIn(page)
       await page.goto('/plan/plans')
-      const planId = await page.evaluate(async () => {
-        const token = window.localStorage.getItem('fc_token')
-        const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
-        const res = await fetch('/plan/api/plans', { headers: h })
-        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
-        const id = body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? body.lead[0]?.id ?? null
-        if (!id) return null
-        const base = `/plan/api/plans/${id}`
-        const summary = (await (await fetch(`${base}/map/summary`, { headers: h })).json()) as { hasAo: boolean }
-        if (!summary.hasAo) {
-          const ring = [[-97.8, 30.25], [-97.784, 30.25], [-97.784, 30.264], [-97.8, 30.264], [-97.8, 30.25]]
-          await fetch(`${base}/map/boundary`, { method: 'PUT', headers: h, body: JSON.stringify({ type: 'Polygon', coordinates: [ring] }) })
-          await fetch(`${base}/map/tile-test`, { method: 'POST', headers: h })
-        }
-        const plan = (await (await fetch(base, { headers: h })).json()) as Record<string, unknown>
-        if (!plan.startsAtTime || !plan.endsAtTime || !plan.timeZone)
-          await fetch(base, {
-            method: 'PUT', headers: h,
-            body: JSON.stringify({ ...plan, startsOn: plan.startsOn ?? '2026-12-12', endsOn: plan.endsOn ?? '2026-12-13', startsAtTime: '09:00', endsAtTime: '13:00', timeZone: 'America/Chicago' }),
-          })
-        return id
-      })
+      const planId = await giveRavenACheck(page)
       if (!planId) throw new Error('this account leads no side, so there is no check to shoot')
       await page.goto(`/plan/plans/${planId}/send`)
       await expect(page.getByTestId('check')).toBeVisible()
@@ -1189,6 +1383,90 @@ for (const { w, h } of WIDTHS) {
         }
       })
     }
+
+    /* G02, G02b and G06 (#1054, #1064 to #1066). G02 is the confirm dialog before a send, so it needs no seed. G02b needs
+     * a send that waits for its time and is on hold, and G06 needs a send that finished with changes since. Both come
+     * from the dev-only /api/dev/game-day route (state=hold, state=changes), which is removed again in `finally`. */
+    async function devState(page: Page, state: string | null): Promise<void> {
+      await page.goto('/plan/plans')
+      await page.evaluate(async (st) => {
+        const res = await fetch(st ? `/plan/api/dev/game-day?state=${st}` : '/plan/api/dev/game-day', { method: st ? 'POST' : 'DELETE' })
+        if (!res.ok) throw new Error(`the dev route answered ${res.status}; is Dev__Seed on?`)
+      }, state)
+    }
+    async function ravenId(page: Page): Promise<string> {
+      const id = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const res = await fetch('/plan/api/plans', { headers: { Authorization: `Bearer ${token}` } })
+        const body = (await res.json()) as { lead: { id: string; sideName: string }[] }
+        return body.lead.find((x) => x.sideName.includes('Raven'))?.id ?? null
+      })
+      if (!id) throw new Error('this account leads no Raven side')
+      return id
+    }
+
+    test('G02 confirm dialog', async ({ page }) => {
+      test.skip(!wanted('G02'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      try {
+        await devState(page, 'ready')
+        const planId = await giveRavenACheck(page)
+        await page.goto(`/plan/plans/${planId}/send`)
+        await expect(page.getByTestId('check')).toBeVisible()
+        /* NAME THE ROW THAT BLOCKS (#1191). "continue is disabled" did not say that the store-links row was red. */
+        const blocking = await page.locator('[data-testid^="row-"]').evaluateAll((rows) =>
+          rows.filter((r) => r.getAttribute('data-state') !== 'ok').map((r) => `${r.getAttribute('data-testid')}=${r.getAttribute('data-state')}: ${(r.textContent ?? '').slice(0, 80)}`))
+        await expect(page.getByTestId('continue'), `rows not ok: ${blocking.join(' | ')}`).toBeEnabled()
+        await page.getByTestId('continue').click()
+        await expect(page.getByTestId('confirm-dialog')).toBeVisible()
+        await shotDialog(page, 'G02', w, 'confirm-dialog')
+      } finally {
+        await devState(page, null)
+      }
+    })
+
+    test('G02B send on hold', async ({ page }) => {
+      test.skip(!wanted('G02B'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      try {
+        await devState(page, 'hold')
+        const planId = await ravenId(page)
+        await page.goto(`/plan/plans/${planId}/send`)
+        await expect(page.getByTestId('send-scheduled')).toBeVisible()
+        await expect(page.getByTestId('hold-banner')).toBeVisible()
+        await expect(page.getByTestId('send-card')).toHaveAttribute('data-state', 'hold')
+        await shot(page, 'G02B', w)
+      } finally {
+        await devState(page, null)
+      }
+    })
+
+    test('G06 send changes', async ({ page }) => {
+      test.skip(!wanted('G06'), 'not in SHOTS_BOARDS')
+      await signIn(page)
+      try {
+        const planId = await giveRavenACheck(page)
+        await devState(page, 'changes')
+        await page.goto(`/plan/plans/${planId}/tracking`)
+        await page.getByTestId('review-and-send').click()
+        await expect(page.getByTestId('send-changes')).toBeVisible()
+        await expect(page.getByTestId('change-list')).toBeVisible()
+        expect(await page.getByTestId('change').count()).toBeGreaterThanOrEqual(5)
+        /* The amber "moved in Tracking" row (#1219). It needs the fake Tracking game to answer the field-move read
+         * with Al Diaz in a different unit than the plan. If that read is empty the row is missing and this fails,
+         * so the shot can never quietly show a G06 without its conflict. */
+        await expect(page.getByTestId('conflict').first()).toBeVisible()
+        await expect(page.getByTestId('send-changes-button')).toBeVisible()
+        /* #1309: the screenshot must never show the two sentences no code keeps. Read the text before the shot. */
+        const text = (await page.getByTestId('send-changes').innerText()).toLowerCase()
+        expect(text).not.toContain('get a message')
+        expect(text).not.toContain('announcement draft')
+        await page.waitForTimeout(500)
+        await shotDialog(page, 'G06', w, 'send-changes')
+      } finally {
+        await devState(page, null)
+      }
+    })
 
     /* G04, a send that did not finish (#1052). The dev seed has a stopped send on BARON's second plan
      * (OP: COLD STEEL), so this reads a real job from the API, nothing Tracking-side is needed. */
@@ -1283,11 +1561,11 @@ for (const { w, h } of WIDTHS) {
       /* NOBODY IS SIGNED IN. That is the whole point of this page: it is a link in a Facebook
          group, opened by somebody who has no account yet. Signing in first would shoot a screen
          no new player ever sees. */
+      const slug = await ravenSlug(page)
       await page.context().clearCookies()
       await page.goto('/plan/')
       await page.evaluate(() => { window.localStorage.clear() })
 
-      const slug = 'raven-kestrel-ridge'
       await page.goto(`/plan/join/${slug}`)
       await expect(page.getByTestId('join-page')).toBeVisible()
 
@@ -1297,6 +1575,9 @@ for (const { w, h } of WIDTHS) {
       await expect(page.getByTestId('who-sees-what')).toBeVisible()
 
       if (wanted('P01') && w > 600) await shot(page, 'P01', w)
+
+      /* P02a is a phone board, but the issue (#1080) asks to see it at 1440 as well. */
+      if (wanted('P02A') && w > 600) await shot(page, 'P02A', w)
 
       if (wanted('P02A') && w <= 600) {
         await shot(page, 'P02A', w)
@@ -1310,6 +1591,10 @@ for (const { w, h } of WIDTHS) {
           document.documentElement.scrollWidth > document.documentElement.clientWidth)
         expect(overflows, 'the join page must not scroll sideways at 320 px').toBe(false)
 
+        await page.setViewportSize({ width: 360, height: 844 })
+        await expect(page.getByTestId('join-form-fields')).toBeVisible()
+        await shot(page, 'P02A', 360)
+        await page.setViewportSize({ width: 320, height: 844 })
         await shot(page, 'P02A', 320)
         await page.setViewportSize({ width: w, height: 844 })
       }
@@ -1321,10 +1606,10 @@ for (const { w, h } of WIDTHS) {
 
       /* A REAL ACCOUNT THAT HAS NOT CONFIRMED. The board's whole subject is the screen between
          a person and a side, so an already-confirmed account would shoot the wrong screen. */
+      const slug = await ravenSlug(page)
       await page.goto('/plan/')
       await page.evaluate(() => { window.localStorage.clear() })
 
-      const slug = 'raven-kestrel-ridge'
       await page.goto(`/plan/join/${slug}`)
       await expect(page.getByTestId('join-form-fields')).toBeVisible()
 
@@ -1365,19 +1650,17 @@ for (const { w, h } of WIDTHS) {
          The default account is used because /me needs a CONFIRMED email, as the join itself
          does. An unconfirmed account gets 403 there, the page falls back to the form, and the
          shot would be of the wrong screen. */
-      await signIn(page)
-
-      const slug = 'raven-kestrel-ridge'
+      const slug = await ravenSlug(page)
       await page.goto(`/plan/join/${slug}`)
 
-      const state = await page.evaluate(async () => {
+      const state = await page.evaluate(async (s) => {
         const token = window.localStorage.getItem('fc_token')
-        const res = await fetch('/plan/api/join/raven-kestrel-ridge/me', {
+        const res = await fetch(`/plan/api/join/${s}/me`, {
           headers: { Authorization: `Bearer ${token}` },
         })
         if (!res.ok) return `me failed: ${res.status}`
         return (await res.json()) as { status: string }
-      })
+      }, slug)
       if (typeof state === 'string') throw new Error(state)
 
       /* NAME THE STATE IN THE FAILURE. "No card visible" does not say whether the fixture
@@ -1653,6 +1936,212 @@ for (const { w, h } of WIDTHS) {
       expect(summary, `the summary should carry real counts, not zeros: ${summary}`).not.toMatch(/^0 on/)
 
       await shot(page, 'C04', w)
+    })
+
+    /* K00, the field page (#1087). A FRESH account owns the field, as on O02: the events here are
+     * plans, and making them as BARON would put three more plans on O01. BARON joins as staff.
+     * Each event is a new plan, so it is a draft; the board's "sign-up open" and "ended" need a
+     * side that recruited and played. */
+    test('K00 field page', async ({ page }) => {
+      test.skip(!wanted('K00'), 'not in SHOTS_BOARDS')
+      const email = `dee.marsh${w}.${Date.now() % 100000}@example.com`
+      await signIn(page, email, 'field-owner-password')
+      await expect(page.getByRole('heading', { name: 'Account made' })).toBeVisible()
+      await page.getByLabel('Name').fill('Dee Marsh')
+      await page.getByRole('button', { name: 'Continue' }).click()
+      await expect(page).not.toHaveURL(/welcome/)
+      const fieldId = await page.evaluate(async (staffEmail) => {
+        const token = window.localStorage.getItem('fc_token')
+        const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+        const ok = async (r: Promise<Response>, what: string) => {
+          const x = await r
+          if (!x.ok) throw new Error(`${what}: ${x.status} ${await x.text()}`)
+          return x
+        }
+        const field = (await (await ok(fetch('/plan/api/fields', { method: 'POST', headers: h, body: JSON.stringify({ name: 'Cedar Hill Airsoft', location: 'Bastrop, TX' }) }), 'field')).json()) as { id: string }
+        await ok(fetch(`/plan/api/fields/${field.id}`, {
+          method: 'PUT', headers: h,
+          body: JSON.stringify({ name: 'Cedar Hill Airsoft', location: 'Bastrop, TX', fpsLimits: 'AEG 400 · DMR 450, 30 m', eyeProtection: 'Full seal, ANSI Z87.1+', waiverUrl: 'cedarhill.example/waiver' }),
+        }), 'rules')
+        await ok(fetch(`/plan/api/fields/${field.id}/staff`, { method: 'POST', headers: h, body: JSON.stringify({ email: staffEmail }) }), 'staff')
+        let first = ''
+        for (const [name, day] of [['Winter Op 2025', '2025-01-18'], ['Winter Op 2026', '2026-01-17'], ['Winter Op 2027', '2027-01-16']]) {
+          const plan = (await (await ok(fetch('/plan/api/plans', {
+            method: 'POST', headers: h,
+            body: JSON.stringify({ eventName: name, startsOn: day, sideName: 'BLUFOR', cap: 120, fieldId: field.id }),
+          }), name)).json()) as { id: string }
+          if (!first) first = plan.id
+        }
+        // A six-point AO, as K00 draws, kept from the first event as the field map.
+        const ring = [[-97.8, 30.25], [-97.79, 30.249], [-97.782, 30.253], [-97.783, 30.262], [-97.792, 30.265], [-97.801, 30.259], [-97.8, 30.25]]
+        await ok(fetch(`/plan/api/plans/${first}/map/boundary`, { method: 'PUT', headers: h, body: JSON.stringify({ type: 'Polygon', coordinates: [ring] }) }), 'boundary')
+        await ok(fetch(`/plan/api/fields/${field.id}/map`, { method: 'PUT', headers: h, body: JSON.stringify({ planId: first }) }), 'map')
+        return field.id
+      }, BARON.email)
+      await page.goto(`/plan/fields/${fieldId}`)
+      await expect(page.getByTestId('field-page')).toBeVisible()
+      await expect(page.getByText('AO, 6 points, Satellite · reused by every event here')).toBeVisible()
+      await expect(page.getByTestId('field-events')).toContainText('Winter Op 2027')
+      await expect(page.getByTestId('field-staff')).toContainText('Staff · can run events')
+      await page.waitForTimeout(1500)
+      await shot(page, 'K00', w)
+    })
+
+    /* K01, copy last year's event (#1088). A fresh account, as for K00. Last year's Winter Op is made
+     * the way a field's first year is (the template), then given its caps and its players. */
+    test('K01 copy last year', async ({ page }) => {
+      test.skip(!wanted('K01'), 'not in SHOTS_BOARDS')
+      const email = `dee.k01.${w}.${Date.now() % 100000}@example.com`
+      await signIn(page, email, 'field-owner-password')
+      await expect(page.getByRole('heading', { name: 'Account made' })).toBeVisible()
+      await page.getByLabel('Name').fill('Dee Marsh')
+      await page.getByRole('button', { name: 'Continue' }).click()
+      await expect(page).not.toHaveURL(/welcome/)
+      const fieldId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+        const ok = async (r: Promise<Response>, what: string) => {
+          const x = await r
+          if (!x.ok) throw new Error(`${what}: ${x.status} ${await x.text()}`)
+          return x
+        }
+        const field = (await (await ok(fetch('/plan/api/fields', { method: 'POST', headers: h, body: JSON.stringify({ name: 'Cedar Hill Airsoft', location: 'Bastrop, TX' }) }), 'field')).json()) as { id: string }
+        await ok(fetch(`/plan/api/fields/${field.id}`, {
+          method: 'PUT', headers: h,
+          body: JSON.stringify({ name: 'Cedar Hill Airsoft', location: 'Bastrop, TX', fpsLimits: 'AEG 400 · DMR 450, 30 m', eyeProtection: 'Full seal, ANSI Z87.1+', waiverUrl: 'cedarhill.example/waiver' }),
+        }), 'rules')
+        const made = (await (await ok(fetch(`/plan/api/fields/${field.id}/events`, {
+          method: 'POST', headers: h,
+          body: JSON.stringify({ name: 'Cedar Hill Winter Op', startsOn: '2026-01-17', startsAtTime: '10:00', endsAtTime: '15:00', timeZone: 'America/Chicago' }),
+        }), 'last year')).json()) as { planIds: string[] }
+        const ring = [[-97.8, 30.25], [-97.79, 30.249], [-97.782, 30.253], [-97.783, 30.262], [-97.792, 30.265], [-97.801, 30.259], [-97.8, 30.25]]
+        await ok(fetch(`/plan/api/plans/${made.planIds[0]}/map/boundary`, { method: 'PUT', headers: h, body: JSON.stringify({ type: 'Polygon', coordinates: [ring] }) }), 'boundary')
+        await ok(fetch(`/plan/api/fields/${field.id}/map`, { method: 'PUT', headers: h, body: JSON.stringify({ planId: made.planIds[0] }) }), 'map')
+        // 60 places a side, and last year's 104 players: 52 a side, from a ticket export pasted in.
+        for (const [i, id] of made.planIds.entries()) {
+          const plan = await (await ok(fetch(`/plan/api/plans/${id}`, { headers: h }), 'plan')).json()
+          await ok(fetch(`/plan/api/plans/${id}`, { method: 'PUT', headers: h, body: JSON.stringify({ ...plan, cap: 60 }) }), 'cap')
+          const text = ['Name,Email', ...Array.from({ length: 52 }, (_, n) => `Player ${i}-${n},p${i}x${n}.${Date.now() % 100000}@example.com`)].join('\n')
+          const pre = await ok(fetch(`/plan/api/plans/${id}/import/preview-text`, { method: 'POST', headers: h, body: JSON.stringify({ text }) }), 'preview')
+          await ok(fetch(`/plan/api/plans/${id}/import/commit`, { method: 'POST', headers: h, body: JSON.stringify(await pre.json()) }), 'commit')
+        }
+        return field.id
+      })
+      await page.goto(`/plan/fields/${fieldId}/new-event`)
+      await expect(page.getByRole('heading', { name: 'New event at Cedar Hill Airsoft' })).toBeVisible()
+      await expect(page.getByTestId('kept')).toContainText('BLUFOR and OPFOR, 60 places each')
+      await expect(page.getByText("Email last year's 104 players when you publish sign-up")).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Create Cedar Hill Winter Op 2027' })).toBeVisible()
+      await page.waitForTimeout(800)
+      await shot(page, 'K01', w)
+    })
+
+    /* K02, the event page (#1089). Winter Op 2026 had 18 walk-ups; Winter Op 2027 is copied from it and
+     * has 96 sign-ups on BLUFOR, with 4 pairs of friends who named each other. The shot is taken after
+     * "Auto-balance", so the sides are 48 and 48 in squads of eight. */
+    test('K02 event page', async ({ page }) => {
+      test.skip(!wanted('K02'), 'not in SHOTS_BOARDS')
+      const email = `dee.k02.${w}.${Date.now() % 100000}@example.com`
+      await signIn(page, email, 'field-owner-password')
+      await expect(page.getByRole('heading', { name: 'Account made' })).toBeVisible()
+      await page.getByLabel('Name').fill('Dee Marsh')
+      await page.getByRole('button', { name: 'Continue' }).click()
+      await expect(page).not.toHaveURL(/welcome/)
+      const made = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+        const ok = async (r: Promise<Response>, what: string) => {
+          const x = await r
+          if (!x.ok) throw new Error(`${what}: ${x.status} ${await x.text()}`)
+          return x
+        }
+        const field = (await (await ok(fetch('/plan/api/fields', { method: 'POST', headers: h, body: JSON.stringify({ name: 'Cedar Hill Airsoft', location: 'Bastrop, TX' }) }), 'field')).json()) as { id: string }
+        const last = (await (await ok(fetch(`/plan/api/fields/${field.id}/events`, {
+          method: 'POST', headers: h,
+          body: JSON.stringify({ name: 'Winter Op 2026', startsOn: '2026-01-17', startsAtTime: '10:00', endsAtTime: '15:00', timeZone: 'America/Chicago' }),
+        }), 'last year')).json()) as { id: string; planIds: string[] }
+        const ring = [[-97.8, 30.25], [-97.79, 30.249], [-97.782, 30.253], [-97.783, 30.262], [-97.792, 30.265], [-97.801, 30.259], [-97.8, 30.25]]
+        await ok(fetch(`/plan/api/plans/${last.planIds[0]}/map/boundary`, { method: 'PUT', headers: h, body: JSON.stringify({ type: 'Polygon', coordinates: [ring] }) }), 'boundary')
+        await ok(fetch(`/plan/api/fields/${field.id}/map`, { method: 'PUT', headers: h, body: JSON.stringify({ planId: last.planIds[0] }) }), 'map')
+        for (const id of last.planIds) {
+          const plan = await (await ok(fetch(`/plan/api/plans/${id}`, { headers: h }), 'plan')).json()
+          await ok(fetch(`/plan/api/plans/${id}`, { method: 'PUT', headers: h, body: JSON.stringify({ ...plan, cap: 60 }) }), 'cap')
+        }
+        for (let n = 0; n < 18; n++)
+          await ok(fetch(`/plan/api/field-events/${last.id}/walk-ups`, { method: 'POST', headers: h, body: JSON.stringify({ name: `Walk-up ${n}`, callsign: `WU${n}` }) }), 'walk-up')
+        const now = (await (await ok(fetch(`/plan/api/fields/${field.id}/events`, {
+          method: 'POST', headers: h, body: JSON.stringify({ copyFrom: last.id, startsOn: '2027-01-16', emailPastPlayers: true }),
+        }), 'copy')).json()) as { id: string; planIds: string[] }
+        const stamp = Date.now() % 100000
+        const callsigns = ['VIPER', 'KITE', 'MAKO', 'RAZOR', 'ONYX', 'SABLE', 'TALON', 'EMBER', 'HAWK', 'BISON', 'COBRA', 'DUSK']
+        const rows = ['name,email,callsign,play with', ...Array.from({ length: 96 }, (_, n) => {
+          const cs = `${callsigns[n % 12]}${Math.floor(n / 12) + 1}`
+          const friend = n < 8 && n % 2 === 0 ? `${callsigns[(n + 1) % 12]}1` : ''
+          return `Player ${n + 1},k02.${n}.${stamp}@example.com,${cs},${friend}`
+        })]
+        const form = new FormData()
+        form.append('file', new Blob([rows.join('\n')], { type: 'text/csv' }), 'signups.csv')
+        await ok(fetch(`/plan/api/plans/${now.planIds[0]}/roster/commit`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form }), 'sign-ups')
+        return { fieldId: field.id, eventId: now.id }
+      })
+      await page.goto(`/plan/fields/${made.fieldId}/events/${made.eventId}`)
+      await expect(page.getByRole('heading', { name: 'Winter Op 2027' })).toBeVisible()
+      await page.getByRole('button', { name: 'Auto-balance' }).click()
+      await expect(page.getByTestId('friends-line')).toContainText('4 pairs moved to keep them together.')
+      await expect(page.getByTestId('event-sides')).toContainText('OPFOR · 48 players')
+      await page.waitForTimeout(800)
+      await shot(page, 'K02', w)
+    })
+
+    /* K03, the sign-up page (#1090). Winter Op 2027 at Cedar Hill, with the field's rules and waiver link, 60
+     * places a side and 48 taken on each, published by the organizer. Shot signed out: that is who opens it. */
+    test('K03 sign-up page', async ({ page }) => {
+      test.skip(!wanted('K03'), 'not in SHOTS_BOARDS')
+      const email = `dee.k03.${w}.${Date.now() % 100000}@example.com`
+      await signIn(page, email, 'field-owner-password')
+      await expect(page.getByRole('heading', { name: 'Account made' })).toBeVisible()
+      await page.getByLabel('Name').fill('Dee Marsh')
+      await page.getByRole('button', { name: 'Continue' }).click()
+      await expect(page).not.toHaveURL(/welcome/)
+      const eventId = await page.evaluate(async () => {
+        const token = window.localStorage.getItem('fc_token')
+        const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+        const ok = async (r: Promise<Response>, what: string) => {
+          const x = await r
+          if (!x.ok) throw new Error(`${what}: ${x.status} ${await x.text()}`)
+          return x
+        }
+        const field = (await (await ok(fetch('/plan/api/fields', { method: 'POST', headers: h, body: JSON.stringify({ name: 'Cedar Hill Airsoft', location: 'Bastrop, TX' }) }), 'field')).json()) as { id: string }
+        await ok(fetch(`/plan/api/fields/${field.id}`, {
+          method: 'PUT', headers: h,
+          body: JSON.stringify({
+            name: 'Cedar Hill Airsoft', location: 'Bastrop, TX', waiverUrl: 'https://cedarhill.example/waiver',
+            eyeProtection: 'Full-seal eye protection (ANSI Z87.1+)', fpsLimits: 'AEG max 400 FPS (0.20 g); DMR 450 FPS with 30 m minimum distance',
+          }),
+        }), 'rules')
+        const ev = (await (await ok(fetch(`/plan/api/fields/${field.id}/events`, {
+          method: 'POST', headers: h,
+          body: JSON.stringify({ name: 'Winter Op 2027', startsOn: '2027-01-16', startsAtTime: '10:00', endsAtTime: '15:00', timeZone: 'America/Chicago' }),
+        }), 'event')).json()) as { id: string; planIds: string[] }
+        for (const id of ev.planIds) {
+          const plan = await (await ok(fetch(`/plan/api/plans/${id}`, { headers: h }), 'plan')).json()
+          await ok(fetch(`/plan/api/plans/${id}`, { method: 'PUT', headers: h, body: JSON.stringify({ ...plan, cap: 60 }) }), 'cap')
+        }
+        const stamp = Date.now() % 100000
+        const rows = ['name,email,callsign', ...Array.from({ length: 96 }, (_, n) => `Player ${n + 1},k03.${n}.${stamp}@example.com,P${n}X${stamp}`)]
+        const form = new FormData()
+        form.append('file', new Blob([rows.join('\n')], { type: 'text/csv' }), 'signups.csv')
+        await ok(fetch(`/plan/api/plans/${ev.planIds[0]}/roster/commit`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form }), 'sign-ups')
+        await ok(fetch(`/plan/api/field-events/${ev.id}/balance`, { method: 'POST', headers: h }), 'balance')
+        await ok(fetch(`/plan/api/field-events/${ev.id}/publish-sign-up`, { method: 'POST', headers: h }), 'publish')
+        return ev.id
+      })
+      await page.evaluate(() => { window.localStorage.clear() })
+      await page.goto(`/plan/events/${eventId}/sign-up`)
+      await expect(page.getByRole('heading', { name: 'Winter Op 2027' })).toBeVisible()
+      await expect(page.getByTestId('places')).toContainText('48 of 60 taken')
+      await page.waitForTimeout(500)
+      await shot(page, 'K03', w)
     })
   })
 }
