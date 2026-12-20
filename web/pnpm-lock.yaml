@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@erichexter/map-editor':
+        specifier: 0.3.0
+        version: 0.3.0(maplibre-gl@5.24.1)(mgrs@2.2.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       '@fontsource/inter':
         specifier: 5.2.5
         version: 5.2.5
@@ -199,6 +202,14 @@ packages:
 
   '@emnapi/wasi-threads@1.2.0':
     resolution: {integrity: sha512-N10dEJNSsUx41Z6pZsXU8FjPjpBEplgH24sfkmITrBED1/U2Esum9F3lfLrMjKHHjmi557zQn7kR9R+XWXu5Rg==}
+
+  '@erichexter/map-editor@0.3.0':
+    resolution: {integrity: sha512-ivm7qikYDtuq7W10Nsy68CDldGx8eFdoascQEXCMFr8mshOUm/yrpgb3HPAAa92+MbndYI8+B79wxTpzRW5Idw==, tarball: https://npm.pkg.github.com/download/@erichexter/map-editor/0.3.0/f6bde914cbcd84580ea78c284ea838c7ccc026f0}
+    peerDependencies:
+      maplibre-gl: ^5.24.1
+      mgrs: ^2.2.0
+      react: ^18.3.1 || ^19.0.0
+      react-dom: ^18.3.1 || ^19.0.0
 
   '@eslint-community/eslint-utils@4.9.1':
     resolution: {integrity: sha512-phrYmNiYppR7znFEdqgfWHXR6NCkZEK7hwWDHZUjit/2/U0r6XvkDl0SYnoM51Hq7FhCGdLDT6zxCCOY1hexsQ==}
@@ -1921,6 +1932,13 @@ snapshots:
     dependencies:
       tslib: 2.8.1
     optional: true
+
+  '@erichexter/map-editor@0.3.0(maplibre-gl@5.24.1)(mgrs@2.2.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
+    dependencies:
+      maplibre-gl: 5.24.1
+      mgrs: 2.2.0
+      react: 19.2.4
+      react-dom: 19.2.4(react@19.2.4)
 
   '@eslint-community/eslint-utils@4.9.1(eslint@9.39.4(jiti@2.6.1))':
     dependencies:

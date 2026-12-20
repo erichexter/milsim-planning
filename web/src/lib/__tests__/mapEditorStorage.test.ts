@@ -17,6 +17,7 @@ const METHODS: Record<keyof MapEditorStorage, true> = {
   listStructures: true, createStructure: true, updateStructure: true, deleteStructure: true,
   listStreets: true, createStreet: true, updateStreet: true, deleteStreet: true,
   importOsm: true,
+  listPois: true, createPoi: true, updatePoi: true, deletePoi: true, listUnits: true,
 }
 
 describe('planningMapStorage', () => {
@@ -27,13 +28,13 @@ describe('planningMapStorage', () => {
     saveTokens({ accessToken: 'tok', refreshToken: 'r', expiresIn: 3600 })
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       calls.push(`${(init?.method ?? 'GET').toUpperCase()} ${String(input)}`)
-      return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+      return new Response('{"platoons":[]}', { status: 200, headers: { 'Content-Type': 'application/json' } })
     })
   })
 
   it('has every method of the package interface', () => {
     const names = Object.keys(METHODS)
-    expect(names.length).toBeGreaterThanOrEqual(20) // an empty list would pass the loop below
+    expect(names.length).toBeGreaterThanOrEqual(25) // an empty list would pass the loop below
     for (const n of names) expect(typeof (planningMapStorage as unknown as Record<string, unknown>)[n], n).toBe('function')
   })
 
@@ -60,6 +61,11 @@ describe('planningMapStorage', () => {
     await s.createStreet('p1', { name: 'Rd', geometry: line })
     await s.updateStreet('p1', 'r1', { name: 'Main' })
     await s.deleteStreet('p1', 'r1')
+    await s.listPois!('p1')
+    await s.createPoi!('p1', { name: 'CP', audience: { kind: 'All' } } as never)
+    await s.updatePoi!('p1', 4, { name: 'CP2' })
+    await s.deletePoi!('p1', 4)
+    await s.listUnits!('p1')
     const base = '/plan/api/plans/p1/map'
     expect(calls).toEqual([
       `GET ${base}/ao-config`,
@@ -81,8 +87,13 @@ describe('planningMapStorage', () => {
       `POST ${base}/streets`,
       `PATCH ${base}/streets/r1`,
       `DELETE ${base}/streets/r1`,
+      `GET ${base}/pois`,
+      `POST ${base}/pois`,
+      `PATCH ${base}/pois/4`,
+      `DELETE ${base}/pois/4`,
+      'GET /plan/api/plans/p1/units',
     ])
-    // 19 calls above plus importOsm, which is checked next: it must be every method but one.
+    // 24 calls above plus importOsm, which is checked next: it must be every method but one.
     expect(calls.length).toBe(Object.keys(METHODS).length - 1)
   })
 

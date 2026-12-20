@@ -15,6 +15,9 @@ import { api } from '@/vendor/map-editor/api'
  * `planningMapStorage` as the `storage` prop and the vendored copy goes. mapEditorStorage.test.ts holds this
  * adapter to the interface until then, so a package upgrade that adds a method fails here, not in a browser.
  *
+ * Package 0.3.0 (MapLibre 5, which Planning uses) adds saved points and units; they map to the same
+ * Planning routes as the vendored editor.
+ *
  * `importOsm` stays and refuses plainly (501, `notInPlanning`), exactly as the vendored adapter does.
  */
 export const planningMapStorage: MapEditorStorage = {
@@ -43,4 +46,11 @@ export const planningMapStorage: MapEditorStorage = {
   deleteStreet: (id, sid) => api.deleteStreet(id, sid),
 
   importOsm: (id, numbering) => api.importOsm(id, numbering),
+
+  // Saved points with an audience and the "Who sees it" units (package 0.3.0). Same Planning routes.
+  listPois: (id) => api.pois(id),
+  createPoi: (id, body) => api.createPoi(id, body),
+  updatePoi: (id, wireId, patch) => api.updatePoi(id, wireId, patch),
+  deletePoi: (id, wireId) => api.deletePoi(id, wireId),
+  listUnits: (id) => api.units(id),
 }
