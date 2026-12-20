@@ -31,5 +31,8 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
+    // The map-editor package is ESM and imports the CommonJS `mgrs` by name. Node cannot do that when
+    // vitest loads the package as an external dependency, so vitest transforms it like app code (#1046).
+    server: { deps: { inline: ['@erichexter/map-editor'] } },
   },
 })
