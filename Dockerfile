@@ -4,10 +4,16 @@
 
 FROM node:22-alpine AS web
 WORKDIR /web
-COPY web/package.json web/pnpm-lock.yaml ./
-RUN npx -y pnpm@10.11.0 install --frozen-lockfile
+# web/.npmrc points the @erichexter scope at GitHub Packages and reads the token from NODE_AUTH_TOKEN
+# (#1046). The token arrives as a BuildKit secret, so it is never in a layer, the image history or the
+# build log. Pass it with `--secret id=node_auth_token,env=NODE_AUTH_TOKEN` (docker-compose.yml and
+# deploy/wolf-prime/publish.sh do). The build step needs the variable SET, because pnpm reads .npmrc on
+# every command, but it downloads nothing, so a placeholder value is enough.
+COPY web/package.json web/pnpm-lock.yaml web/.npmrc ./
+RUN --mount=type=secret,id=node_auth_token \
+    NODE_AUTH_TOKEN="$(cat /run/secrets/node_auth_token)" npx -y pnpm@10.11.0 install --frozen-lockfile
 COPY web/ ./
-RUN npx -y pnpm@10.11.0 build
+RUN NODE_AUTH_TOKEN=not-needed-after-install npx -y pnpm@10.11.0 build
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS api
 WORKDIR /src

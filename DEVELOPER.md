@@ -53,6 +53,18 @@ npx vitest --run
 
 ---
 
+## The private map-editor package
+
+The web app depends on `@erichexter/map-editor`. Tracking's CI publishes it to GitHub Packages (airsoft-app#20).
+`web/package.json` pins one exact version. `web/.npmrc` sends that scope to GitHub Packages.
+
+- Before `pnpm install` or `docker compose up --build`, export `NODE_AUTH_TOKEN`. Use a personal token with `read:packages`.
+- Never write the token in `.npmrc` or any file in the repository.
+- To upgrade the package, change the exact version, run `pnpm install`, and commit `pnpm-lock.yaml`.
+- Planning still renders its vendored editor. The package is used for its pure helpers and for the storage interface.
+
+---
+
 ## Docker Compose
 
 ### Container Names and Ports

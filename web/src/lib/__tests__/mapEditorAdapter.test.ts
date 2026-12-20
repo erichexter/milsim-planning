@@ -23,7 +23,7 @@ describe('the vendored map editor', () => {
 
   it('loads MapLibre only through the CSP build, never the blob-worker one', () => {
     const files = readdirSync(DIR).filter((f) => /\.(ts|tsx)$/.test(f) && f !== 'maplibre.ts' && !f.endsWith('.d.ts'))
-    expect(files.length).toBeGreaterThan(5)
+    expect(files.length).toBeGreaterThanOrEqual(5) // ao, api, BaseLayerPanel, basemaps, Editor
     for (const f of files) {
       const imports = [...read(f).matchAll(/import\s+(type\s+)?[^;]*?from\s+'maplibre-gl([^']*)'/g)]
       for (const i of imports) {
@@ -32,6 +32,30 @@ describe('the vendored map editor', () => {
       }
     }
     expect(read('maplibre.ts')).toContain("from 'maplibre-gl/dist/maplibre-gl-csp'")
+  })
+
+  it("never loads the package's editor or its standard MapLibre build (#1046)", () => {
+    // The package's root export pulls in the editor, which imports the standard MapLibre build. Its worker
+    // starts from a blob: URL, which Planning's CSP refuses. A type import or a subpath of a pure helper
+    // (map/usng, objectiveState, ...) loads no MapLibre, so those are fine.
+    const SRC = join(__dirname, '../..')
+    const files = (readdirSync(SRC, { recursive: true }) as string[]).filter((f) => /\.(ts|tsx)$/.test(f))
+    expect(files.length).toBeGreaterThan(100) // a listing that came back short would pass everything below
+    const bad: string[] = []
+    let typeOnly = 0
+    for (const f of files) {
+      const text = readFileSync(join(SRC, f), 'utf8')
+      // Planning writes no semicolons, so find each statement by walking back from its `from` clause.
+      for (const m of text.matchAll(/from\s+'@erichexter\/map-editor'/g)) {
+        const head = text.slice(0, m.index)
+        const start = Math.max(head.lastIndexOf('\nimport '), head.lastIndexOf('\nexport '))
+        const statement = text.slice(start + 1, m.index! + m[0].length)
+        if (/^(import|export)\s+type\s/.test(statement)) typeOnly++
+        else bad.push(`${f}: ${statement.replace(/\s+/g, ' ')}`)
+      }
+    }
+    expect(typeOnly, 'the adapter imports the interface as a type').toBeGreaterThan(0)
+    expect(bad).toEqual([])
   })
 
   it('names its source and marks every Planning change', () => {
